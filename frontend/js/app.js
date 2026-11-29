@@ -10972,7 +10972,7 @@ function studentPaymentHtml(test) {
     .join("");
 
   if (!cardBlock && !providerButtons) {
-    return `<div class="notice">O'qituvchi hali to'lov usulini sozlamagan — u bilan bog'laning.</div>`;
+    return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme/Click ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
   }
   return `${cardBlock}${providerButtons}${providerButtons ? recheck : ""}`;
 }
@@ -11856,24 +11856,28 @@ function drawTeacherDashboard(me, stats, tests) {
     <div class="card tone-peach" style="cursor:default">
       <div class="card-body" style="width:100%">
         <div class="row-between">
-          <span class="card-title-row"><span class="card-title-icon">💳</span>Pullik test to'lovlari</span>
-          ${stats.pending_payments ? `<span class="badge badge-purple">${stats.pending_payments} ta ruxsat kutmoqda</span>` : ""}
+          <span class="card-title-row"><span class="card-title-icon">💳</span>Pullik test daromadi</span>
+          <b>${formatNumber(stats.balance || 0)} so'm</b>
         </div>
         <p>${
-          stats.card
-            ? `O'quvchilar pulni kartangizga o'tkazadi: <b>${escapeHtml(stats.card.number)}</b>`
-            : "Pullik test uchun karta raqamingizni kiriting — o'quvchilar pulni to'g'ridan-to'g'ri sizga o'tkazadi."
+          stats.payment_providers?.length
+            ? `O'quvchilar Payme yoki Click orqali to'laydi — pul balansingizga tushadi${
+                stats.commission_percent ? ` (platforma ulushi ${stats.commission_percent}%)` : ""
+              }, so'ng uni kartangizga yechib olasiz.`
+            : "Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmoqda."
+        }</p>
+        <p class="subtitle" style="margin:4px 0 8px">${
+          stats.card ? `Pul yechish kartasi: <b>${escapeHtml(stats.card.number)}</b>` : "Pul yechish uchun karta kiritilmagan."
         }</p>
         <div class="contact-actions">
-          <button class="btn ${stats.pending_payments ? "" : "btn-ghost"}" id="test-payments-button">🧾 Cheklar${stats.pending_payments ? ` (${stats.pending_payments})` : ""}</button>
+          ${stats.balance > 0 ? `<button class="btn" id="withdraw-button">💸 Yechish</button>` : ""}
           <button class="btn btn-ghost" id="card-settings-button">${stats.card ? "✏️ Karta" : "+ Karta qo'shish"}</button>
+          ${
+            stats.pending_payments
+              ? `<button class="btn" id="test-payments-button">🧾 Eski cheklar (${stats.pending_payments})</button>`
+              : ""
+          }
         </div>
-        ${
-          stats.balance > 0
-            ? `<div class="row-between" style="margin-top:10px"><span class="subtitle" style="margin:0">Payme/Click balansi: <b>${formatNumber(stats.balance)} so'm</b></span>
-               <button class="btn btn-ghost" id="withdraw-button" style="width:auto;padding:6px 12px;margin:0">💸 Yechish</button></div>`
-            : ""
-        }
       </div>
     </div>
     <div class="card tone-lilac" style="cursor:default">
@@ -11899,7 +11903,7 @@ function drawTeacherDashboard(me, stats, tests) {
     guarded(() => renderEditName(me, renderTeacherDashboard))
   );
   document.getElementById("withdraw-button")?.addEventListener("click", guarded(renderWithdrawalForm));
-  document.getElementById("test-payments-button").addEventListener("click", guarded(renderTestPaymentsPage));
+  document.getElementById("test-payments-button")?.addEventListener("click", guarded(renderTestPaymentsPage));
   document.getElementById("card-settings-button").addEventListener("click", () => openCardSettingsSheet(renderTeacherDashboard));
   // Obunasi faol o'qituvchi uchun oyna obuna tabida ochiladi (uzaytirish uchun)
   document
@@ -12955,7 +12959,7 @@ function renderNewTestForm(testType, draft = {}) {
              value="${draft.price || ""}" placeholder="5 000 — 100 000" style="margin:0" />
       <!-- O'quvchilar pulni o'qituvchi kartasiga o'tkazadi (pastda /api/teacher/card dan to'ldiriladi) -->
       <div class="row-between" style="margin-top:8px;gap:10px">
-        <span class="subtitle" id="price-card-summary" style="margin:0;min-width:0">💳 Karta tekshirilmoqda…</span>
+        <span class="subtitle" id="price-card-summary" style="margin:0;min-width:0">💳 Tekshirilmoqda…</span>
         <button type="button" class="btn btn-ghost" id="price-card-button" style="width:auto;padding:6px 12px;margin:0">Karta</button>
       </div>
     </div>
@@ -13262,18 +13266,19 @@ function renderNewTestForm(testType, draft = {}) {
     renderNewTestKindChoice(carried, document.getElementById("field-type").value);
   });
 
-  // Pullik test: o'quvchilar pulni shu kartaga o'tkazadi — karta bo'lmasa, shu yerda kiritiladi
+  // Pullik test: o'quvchilar Payme/Click orqali to'laydi — pul o'qituvchi balansiga tushadi; karta — pul yechish uchun
   const priceCardSummary = document.getElementById("price-card-summary");
   const priceCardButton = document.getElementById("price-card-button");
   const refreshPriceCard = async () => {
     const card = await api("/api/teacher/card").catch(() => null);
     if (!priceCardSummary.isConnected) return;
-    newTestHasCard = Boolean(card?.card_number);
-    priceCardSummary.innerHTML = newTestHasCard
-      ? `💳 Pul shu kartaga tushadi: <b>${escapeHtml(card.card_number.replace(/(\d{4})(?=\d)/g, "$1 "))}</b>`
-      : `⚠️ Karta raqamingizni kiriting — o'quvchilar pulni unga o'tkazadi`;
-    priceCardButton.textContent = newTestHasCard ? "✏️ Karta" : "+ Karta kiritish";
-    priceCardButton.classList.toggle("btn-ghost", newTestHasCard);
+    newTestCanSell = Boolean(card?.payment_providers?.length);
+    const share = card?.commission_percent ? ` (platforma ulushi ${card.commission_percent}%)` : "";
+    priceCardSummary.innerHTML = newTestCanSell
+      ? `💳 O'quvchilar Payme/Click orqali to'laydi — pul balansingizga tushadi${share}`
+      : `⚠️ Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan`;
+    priceCardButton.textContent = card?.card_number ? "✏️ Yechish kartasi" : "+ Yechish kartasi";
+    priceCardButton.classList.toggle("btn-ghost", true);
   };
   refreshPriceCard();
   priceCardButton.addEventListener("click", () => openCardSettingsSheet(refreshPriceCard));
@@ -13683,7 +13688,7 @@ function handleAnswerCellTap(event) {
 
 // Test yaratish formasida tanlangan bo'limlar (saqlashda testga yoziladi)
 let newTestSections = { text: "", picked: [], pickedName: "Geometriya", restName: "Algebra" };
-let newTestHasCard = false; // pullik test uchun o'qituvchi kartasi kiritilganmi
+let newTestCanSell = false; // pullik test sotish mumkinmi (Payme/Click ulangan)
 
 async function saveNewTest() {
   const titleValue = document.getElementById("field-title").value.trim();
@@ -13706,8 +13711,8 @@ async function saveNewTest() {
     throw new Error("Pullik test uchun narxini kiriting");
   }
   if (isPaid) checkPrice(price);
-  if (isPaid && !newTestHasCard) {
-    throw new Error("Pullik test uchun avval karta raqamingizni kiriting (narx ostidagi «+ Karta kiritish»)");
+  if (isPaid && !newTestCanSell) {
+    throw new Error("Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan");
   }
 
   // Esse — faqat esseli fanda va Milliy sertifikat formatida; o'qituvchi YOKI AI tekshiradi

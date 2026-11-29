@@ -471,7 +471,7 @@ def test_pullik_test_tolov_tizimisiz_yaratilmaydi():
             },
             headers=as_user(555),
         )
-        assert response.status_code == 422 and "karta" in response.text, response.text
+        assert response.status_code == 422 and "Payme/Click" in response.text, response.text
     finally:
         main.PAYME_MERCHANT_ID = original
         main.CLICK_SERVICE_ID = original_click
@@ -4216,7 +4216,6 @@ class CardPaymentTelegramStub:
 
         main._send_test_receipt_to_teacher = send
         main._notify_user = lambda chat_id, text: self.messages.append((chat_id, text))
-        main._enabled_providers = lambda: []  # Payme/Click ulanmagan — faqat karta
         return self
 
     def __exit__(self, *exc):
@@ -4227,47 +4226,62 @@ def _pay_card(code: str, tg_id: int, receipt: str = FAKE_RECEIPT):
     return client.post(f"/api/tests/{code}/pay-card", json={"receipt_base64": receipt}, headers=as_user(tg_id))
 
 
-def test_pullik_test_oquvchi_oqituvchi_kartasiga_tolaydi():
+def _legacy_card_payment(code: str, tg_id: int) -> int:
+    """Karta orqali to'lov o'chirilishidan OLDIN yuborilgan chek (bazada "pending") — tasdiqlash/eslatish uchun."""
+    from backend.database import Payment, Test, User
+
+    client.get(f"/api/tests/{code}", headers=as_user(tg_id))  # foydalanuvchi yaratiladi
+    with SessionLocal() as session:
+        test = session.query(Test).filter_by(code=code).one()
+        user = session.query(User).filter_by(tg_id=tg_id).one()
+        payment = Payment(user_id=user.id, test_id=test.id, amount=test.price, status="pending", provider="card",
+                          receipt_file_id=f"file-{tg_id}")
+        session.add(payment)
+        session.commit()
+        return payment.id
+
+
+def test_pullik_test_faqat_payme_click_orqali_tolanadi():
+    """O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov yo'q: pullik test faqat Payme/Click orqali; karta — pul yechish
+    uchun. Oldin (karta orqali) yuborilgan cheklarni o'qituvchi baribir tasdiqlaydi yoki rad etadi."""
     reset_database()
     register_teacher(tg_id=555)
     register_teacher(tg_id=556)
     credits_before = credits_of(555)
+    key = [{"number": 1, "question_type": "single", "option_count": 4, "correct": "B"}]
+
+    # Payme/Click ulanmagan — karta kiritilgan bo'lsa ham pullik test yaratilmaydi
+    card = client.put("/api/teacher/card", json={"card_number": "8600-1234 5678 9012", "card_expiry": "12/30",
+                                                 "card_holder": "  Ali   Valiyev "}, headers=as_user(555))
+    assert card.status_code == 200 and card.json() == {"card_number": "8600123456789012", "card_expiry": "12/30",
+                                                       "card_holder": "Ali Valiyev"}
+    assert client.put("/api/teacher/card", json={"card_number": "8600 1234 5678", "card_expiry": "12/30",
+                                                 "card_holder": "Ali Valiyev"}, headers=as_user(555)).status_code == 422
+    original = main._enabled_providers
+    main._enabled_providers = lambda: []
+    try:
+        blocked = client.post("/api/teacher/tests", headers=as_user(555), json={
+            "title": "Pullik", "subject": "Matematika", "mode": "key", "price": 15000, "key_questions": key})
+        assert blocked.status_code == 422 and "Payme/Click" in blocked.text, blocked.text
+        assert client.get("/api/teacher/card", headers=as_user(555)).json()["payment_providers"] == []
+    finally:
+        main._enabled_providers = original
+
+    # Ulangan — yaratiladi; o'quvchiga karta ko'rsatilmaydi, faqat Payme/Click; chek qabul qilinmaydi
+    teacher_card = client.get("/api/teacher/card", headers=as_user(555)).json()
+    assert teacher_card["payment_providers"] and teacher_card["commission_percent"] == 30
+    code = create_test(tg_id=555, price=15000)["code"]
+    info = client.get(f"/api/tests/{code}", headers=as_user(901)).json()
+    assert info["paid"] is False and info["teacher_card"] is None and info["payment_providers"], info
+    assert "8600" not in json.dumps(info)
+    assert client.post(f"/api/tests/{code}/start", json={}, headers=as_user(901)).status_code == 402
+    refused = _pay_card(code, 901)
+    assert refused.status_code == 409 and "Payme" in refused.text, refused.text
+    assert client.get("/api/me", headers=as_user(555)).json()["pending_payments"] == 0
 
     with CardPaymentTelegramStub() as tg:
-        # Karta yo'q — pullik test yaratilmaydi; noto'g'ri karta qabul qilinmaydi
-        no_card = client.post("/api/teacher/tests", headers=as_user(555), json={
-            "title": "Pullik", "subject": "Matematika", "mode": "key", "price": 15000,
-            "key_questions": [{"number": 1, "question_type": "single", "option_count": 4, "correct": "B"}]})
-        assert no_card.status_code == 422 and "karta" in no_card.text, no_card.text
-        assert client.put("/api/teacher/card", json={"card_number": "8600 1234 5678", "card_expiry": "12/30", "card_holder": "Ali Valiyev"},
-                          headers=as_user(555)).status_code == 422
-        card = client.put("/api/teacher/card", json={"card_number": "8600-1234 5678 9012", "card_expiry": "12/30", "card_holder": "  Ali   Valiyev "},
-                          headers=as_user(555))
-        assert card.status_code == 200 and card.json() == {"card_number": "8600123456789012", "card_expiry": "12/30", "card_holder": "Ali Valiyev"}
-
-        created = create_test(tg_id=555, price=15000)
-        code = created["code"]
-
-        # O'quvchi test kartasida o'qituvchi kartasini ko'radi; to'lamasdan boshlay olmaydi
-        info = client.get(f"/api/tests/{code}", headers=as_user(901)).json()
-        assert info["paid"] is False and info["card_payment_pending"] is False
-        assert info["teacher_card"] == {"number": "8600 1234 5678 9012", "holder": "Ali Valiyev"}, info
-        assert client.post(f"/api/tests/{code}/start", json={}, headers=as_user(901)).status_code == 402
-
-        # Rasm bo'lmagan chek rad etiladi
-        bad = _pay_card(code, 901, base64.b64encode(b"not an image" * 20).decode())
-        assert bad.status_code == 422, bad.text
-
-        # Chek yuboriladi — o'qituvchiga boradi, ikkinchisi kutish paytida qabul qilinmaydi
-        sent = _pay_card(code, 901)
-        assert sent.status_code == 200 and sent.json()["pending"] is True, sent.text
-        payment_id = sent.json()["payment_id"]
-        assert tg.receipts and tg.receipts[0][0] == 555 and "15 000" in tg.receipts[0][1], tg.receipts
-        assert _pay_card(code, 901).status_code == 409
-        assert client.get(f"/api/tests/{code}", headers=as_user(901)).json()["card_payment_pending"] is True
-        assert client.post(f"/api/tests/{code}/start", json={}, headers=as_user(901)).status_code == 402
-
-        # Payme/Click bu to'lovni to'lay olmaydi (ikki marta to'lanmasin)
+        # Oldin yuborilgan chek: Payme/Click uni to'lay olmaydi (ikki marta to'lanmasin)
+        payment_id = _legacy_card_payment(code, 901)
         with SessionLocal() as session:
             assert main._payme_find_order_by_account({"account": {"payment_id": payment_id}}, session) is None
             assert main._click_find_order(session, f"t{payment_id}") is None
@@ -4277,7 +4291,6 @@ def test_pullik_test_oquvchi_oqituvchi_kartasiga_tolaydi():
         with SessionLocal() as session:
             ok, _ = main.decide_test_payment(session, payment_id, approve=True, teacher_tg_id=556)
             assert ok is False
-        assert client.get(f"/api/tests/{code}", headers=as_user(901)).json()["paid"] is False
 
         # O'z o'qituvchisi ro'yxatda ko'radi va tasdiqlaydi — o'quvchiga xabar, test ochiladi
         listing = client.get("/api/teacher/test-payments", headers=as_user(555)).json()
@@ -4293,25 +4306,19 @@ def test_pullik_test_oquvchi_oqituvchi_kartasiga_tolaydi():
         assert started.status_code == 200, started.text
         sent_notices, restore = _capture_result_notices()
         try:
-            client.post(f"/api/attempts/{started.json()['attempt_id']}/finish", json={"answers": {"1": "B"}}, headers=as_user(901))
+            client.post(f"/api/attempts/{started.json()['attempt_id']}/finish", json={"answers": {"1": "B"}},
+                        headers=as_user(901))
         finally:
             restore()
         balance = client.get("/api/teacher/balance", headers=as_user(555)).json()
         assert balance["credits"] == credits_before and balance["balance"] == 0, balance
 
-        # Rad etilsa — o'quvchiga xabar, test yopiq qoladi, qayta chek yuborish mumkin
-        second = _pay_card(code, 902).json()["payment_id"]
+        # Rad etilsa — o'quvchiga xabar, test yopiq qoladi (endi Payme/Click orqali to'laydi)
+        second = _legacy_card_payment(code, 902)
         rejected = client.post(f"/api/teacher/test-payments/{second}/reject", headers=as_user(555))
         assert rejected.status_code == 200 and tg.messages[-1][0] == 902 and "tasdiqlanmadi" in tg.messages[-1][1]
         assert client.get(f"/api/tests/{code}", headers=as_user(902)).json()["paid"] is False
-        assert _pay_card(code, 902).status_code == 200
-
-    # Chek o'qituvchiga yetmasa — saqlanmaydi, o'quvchi qayta urina oladi
-    with CardPaymentTelegramStub(fail=True):
-        failed = _pay_card(code, 903)
-        assert failed.status_code == 502, failed.text
-    with CardPaymentTelegramStub():
-        assert _pay_card(code, 903).status_code == 200
+        assert _pay_card(code, 902).status_code == 409
 
 
 def _subject_key(subject: str) -> list[dict]:
@@ -4981,7 +4988,7 @@ def test_chek_eslatmalari_oqituvchi_etiboridan_chetda_qolmaydi():
         client.put("/api/teacher/card", json={"card_number": "8600123456789012", "card_expiry": "12/30", "card_holder": "Ali Valiyev"},
                    headers=as_user(555))
         code = create_test(tg_id=555, price=10000)["code"]
-        payment_id = _pay_card(code, 901).json()["payment_id"]
+        payment_id = _legacy_card_payment(code, 901)
 
         sent = []
         original_post = main.httpx.post
@@ -5054,7 +5061,7 @@ def test_bot_xabarlari_oxirida_kutilayotgan_chek_eslatiladi():
         client.put("/api/teacher/card", json={"card_number": "8600123456789012", "card_expiry": "12/30", "card_holder": "Ali Valiyev"},
                    headers=as_user(555))
         code = create_test(tg_id=555, price=10000)["code"]
-        _pay_card(code, 901)
+        _legacy_card_payment(code, 901)
 
     sent = []
     originals = (main._telegram_send_message, main.NOTICE_BATCH_WINDOW, main.WEBAPP_URL)
@@ -5154,15 +5161,11 @@ def test_karta_muddati_kiritiladi_oquvchiga_korinmaydi():
     assert saved["card_expiry"] == "08/30", saved
     assert client.get(url, headers=as_user(555)).json()["card_expiry"] == "08/30"
 
-    original = main._enabled_providers
-    main._enabled_providers = lambda: []
-    try:
-        created = create_test(price=10_000)
-        info = client.get(f"/api/tests/{created['code']}", headers=as_user(901)).json()
-    finally:
-        main._enabled_providers = original
-    assert info["teacher_card"] == {"number": "8600 1234 1234 1234", "holder": "Ali Valiyev"}, info
-    assert "08/30" not in json.dumps(info)
+    # O'quvchiga karta umuman ko'rsatilmaydi (to'lov faqat Payme/Click orqali)
+    created = create_test(price=10_000)
+    info = client.get(f"/api/tests/{created['code']}", headers=as_user(901)).json()
+    assert info["teacher_card"] is None, info
+    assert "08/30" not in json.dumps(info) and "8600" not in json.dumps(info)
 
 
 def test_sozli_javob_chiziqcha_va_rim_raqami_bilan_ham_togri():

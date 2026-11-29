@@ -8136,7 +8136,10 @@ def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Sessio
         "subscription_until": teacher.subscription_until,
         "subscription_active": _subscription_active(teacher),
         "referral": _referral_view(db, teacher),
-        # Pullik test: karta kiritilganmi va nechta chek tasdiq kutyapti
+        # Pullik test: Payme/Click orqali sotiladi (ulangan tizimlar, platforma ulushi); karta — pul yechish uchun;
+        # nechta eski (karta orqali yuborilgan) chek hali tasdiq kutyapti
+        "payment_providers": _enabled_providers(),
+        "commission_percent": _commission_percent(db, teacher),
         "card": _teacher_card_view(teacher),
         "pending_payments": db.scalar(
             select(func.count()).select_from(Payment).join(Test, Test.id == Payment.test_id)
@@ -8606,7 +8609,7 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
         # Titulda bir qatorga ko'pi bilan 6 ta doiracha (A–F) sig'adi
         raise HTTPException(status_code=422, detail=f"Offline testda variantlar ko'pi bilan {OFFLINE_MAX_OPTIONS} ta (A–F)")
     if body.price > 0 and not _can_sell_tests(teacher):
-        raise HTTPException(status_code=422, detail="Pullik test uchun avval karta raqamingizni kiriting")
+        raise HTTPException(status_code=422, detail="Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan")
 
     # Tugash vaqti o'tib ketgan test darhol o'zi yopilib, o'quvchilarga "Test yakunlangan" chiqardi
     # (masalan soatda 15:00 o'rniga 03:00 tanlansa) — yaratishda ham tahrirlashdagidek tekshiriladi
@@ -10777,7 +10780,7 @@ def update_test_price(
     if body.price > 0 and test.enrollment_type == "closed":
         raise HTTPException(status_code=422, detail="Offline testni pullik qilib bo'lmaydi")
     if body.price > 0 and not _can_sell_tests(teacher):
-        raise HTTPException(status_code=422, detail="Pullik test uchun avval karta raqamingizni kiriting")
+        raise HTTPException(status_code=422, detail="Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan")
 
     test.price = body.price
     db.commit()
@@ -11592,7 +11595,7 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "paid": _is_paid(db, user, test),
         # Karta orqali to'lov: o'qituvchi kartasi va o'quvchining tekshirilayotgan cheki
         # Click/Payme ulangan bo'lsa pul platformaga tushadi — karta ko'rsatilmaydi
-        "teacher_card": _teacher_card_view(test.teacher) if test.price > 0 and not _enabled_providers() else None,
+        "teacher_card": None,  # o'qituvchi kartasiga to'g'ridan-to'g'ri to'lov o'chirilgan — faqat Payme/Click
         "card_payment_pending": pending is not None,
         "card_payment_since": pending.created_at if pending else None,  # "eslatish" tugmasi uchun
         "enrollment_type": test.enrollment_type,
@@ -11666,8 +11669,11 @@ def _format_card(number: str) -> str:
 
 
 def _can_sell_tests(teacher: Teacher) -> bool:
-    """Pullik test: karta raqami kiritilgan (yoki Payme/Click ulangan) bo'lsa."""
-    return bool(teacher.card_number and BOT_TOKEN) or bool(_enabled_providers())
+    """
+    Pullik test faqat Payme yoki Click orqali sotiladi: pul platformaga tushadi, o'qituvchi ulushi uning
+    balansiga yoziladi (keyin kartasiga yechib oladi). O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov — yo'q.
+    """
+    return bool(_enabled_providers())
 
 
 def _teacher_card_view(teacher: Teacher | None) -> dict | None:
@@ -11688,9 +11694,11 @@ def _pending_card_payment(db: Session, user: User, test: Test) -> Payment | None
 
 
 @app.get("/api/teacher/card")
-def get_teacher_card(teacher: Teacher = Depends(get_current_teacher)):
+def get_teacher_card(teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    """Pul yechish kartasi; pullik test sotish mumkinmi (Payme/Click ulangan) va platforma ulushi."""
     return {"card_number": teacher.card_number or "", "card_holder": teacher.card_holder or "",
-            "card_expiry": teacher.card_expiry or ""}
+            "card_expiry": teacher.card_expiry or "", "payment_providers": _enabled_providers(),
+            "commission_percent": _commission_percent(db, teacher)}
 
 
 @app.put("/api/teacher/card")
@@ -11845,46 +11853,17 @@ def _notify_user(chat_id: int, text: str) -> None:
 
 @app.post("/api/tests/{code}/pay-card")
 def pay_test_by_card(code: str, body: TestCardPaymentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """O'quvchi o'qituvchi kartasiga pul o'tkazgach, chek rasmini yuboradi."""
+    """
+    O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov (chek bilan) o'chirilgan: pullik test faqat Payme yoki Click orqali
+    to'lanadi. Eski ilova shu manzilga chek yuborsa — tushunarli xabar qaytadi.
+    """
 
     test = _get_test_by_code(db, code, user)
     if test.price <= 0:
         raise HTTPException(status_code=400, detail="Bu test bepul — to'lov kerak emas")
     if _is_paid(db, user, test):
         return {"paid": True}
-    if test.enrollment_type == "closed" or test.status == "closed" or (test.end_time and utcnow() > test.end_time):
-        raise HTTPException(status_code=403, detail="Bu testga to'lov qabul qilinmaydi (yopiq yoki tugagan)")
-    if _enabled_providers():
-        raise HTTPException(status_code=409, detail="Bu testga Click yoki Payme orqali to'lang")
-    teacher = test.teacher
-    if not teacher or not teacher.card_number or not BOT_TOKEN:
-        raise HTTPException(status_code=409, detail="O'qituvchi karta raqamini kiritmagan — u bilan bog'laning")
-
-    # Bir vaqtda bitta tekshirilayotgan chek — bir xil chekni qayta-qayta yuborib bo'lmasin
-    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
-    if _pending_card_payment(db, user, test):
-        raise HTTPException(status_code=409, detail="Chekingiz o'qituvchiga yuborilgan — u tasdiqlashini kuting")
-
-    image, mime, extension = _decode_receipt(body.receipt_base64)
-    payment = Payment(user_id=user.id, test_id=test.id, amount=test.price, status="pending", provider="card")
-    db.add(payment)
-    db.commit()
-
-    try:
-        payment.receipt_file_id = _send_test_receipt_to_teacher(payment, test, user, image, mime, extension)
-        db.commit()
-    except Exception:
-        # O'qituvchi chekni ko'rmasa, hech qachon tasdiqlanmaydi — so'rov iz sifatida qoladi
-        logging.getLogger("backend").warning("Test cheki o'qituvchiga yuborilmadi", exc_info=True)
-        payment.status = "failed"
-        db.commit()
-        raise HTTPException(
-            status_code=502,
-            detail="Chek o'qituvchiga yetmadi (u botni ishga tushirmagan bo'lishi mumkin). Biroz keyin qayta urinib ko'ring",
-        )
-
-    logging.getLogger("backend").info("Test cheki yuborildi: payment=%s test=%s user=%s", payment.id, test.id, user.id)
-    return {"paid": False, "pending": True, "payment_id": payment.id}
+    raise HTTPException(status_code=409, detail="Bu testga Click yoki Payme orqali to'lang")
 
 
 STUDENT_REMIND_AFTER = timedelta(minutes=10)
