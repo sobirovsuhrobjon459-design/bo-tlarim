@@ -10574,7 +10574,11 @@ async function renderStudentHome() {
   await renderWithCache("student-home", fetchStudentHomeData, (data) => drawStudentHome(...data), "#find-test-button");
 }
 
+// O'quvchi bosh sahifasi: "Jarayondagi" va "Yakunlangan" testlar — alohida tablarda
+let studentHomeTab = null; // null — jarayondagi test bo'lsa o'sha, bo'lmasa yakunlanganlar ochiladi
+
 function drawStudentHome(me, attempts) {
+  const tab = studentHomeTab || (attempts.in_progress.length || !attempts.completed.length ? "progress" : "done");
   const inProgressRows =
     attempts.in_progress
       .map(
@@ -10630,12 +10634,22 @@ function drawStudentHome(me, attempts) {
       </div>
       <span aria-hidden="true">›</span>
     </div>
-    <h3>Jarayondagi testlar</h3>
-    ${inProgressRows}
-    <h3>Yakunlangan testlar</h3>
-    ${completedRows}
+    <div class="tabs student-tabs" style="margin-top:14px">
+      <button class="tab ${tab === "progress" ? "active" : ""}" data-home-tab="progress">⏳ Jarayondagi (${attempts.in_progress.length})</button>
+      <button class="tab ${tab === "done" ? "active" : ""}" data-home-tab="done">✅ Yakunlangan (${attempts.completed.length})</button>
+    </div>
+    <div data-home-panel="progress" ${tab === "progress" ? "" : "hidden"}>${inProgressRows}</div>
+    <div data-home-panel="done" ${tab === "done" ? "" : "hidden"}>${completedRows}</div>
   `);
 
+  // Tab almashganda faqat ro'yxat almashadi (ma'lumot allaqachon yuklangan); tanlov eslab qolinadi
+  document.querySelectorAll("[data-home-tab]").forEach((button) =>
+    button.addEventListener("click", () => {
+      studentHomeTab = button.dataset.homeTab;
+      document.querySelectorAll("[data-home-tab]").forEach((item) => item.classList.toggle("active", item === button));
+      document.querySelectorAll("[data-home-panel]").forEach((panel) => (panel.hidden = panel.dataset.homePanel !== studentHomeTab));
+    })
+  );
   document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
   document.getElementById("find-test-button").addEventListener("click", renderTestCodeSearch);
   document.getElementById("pupil-entry-card").addEventListener("click", guarded(renderPupilEntry));
