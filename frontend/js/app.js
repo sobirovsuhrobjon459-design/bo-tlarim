@@ -11275,6 +11275,7 @@ function renderFullQuizQuestion() {
     .join("");
 
   showPage(`
+    ${quizExitButtonHtml()}
     <div class="row-between">
       <b>Savol ${quizState.index + 1} / ${total}</b>
       <b id="quiz-timer"></b>
@@ -11286,6 +11287,7 @@ function renderFullQuizQuestion() {
   `);
 
   setExitProtection(true); // test paytida Mini App tasodifan yopilmasin
+  wireQuizExit();
 
   document.querySelectorAll("#options-container .option").forEach((optionEl) => {
     optionEl.addEventListener("click", () => {
@@ -11408,6 +11410,7 @@ function renderKeyQuizQuestion() {
   const hasMulti = quizState.questions.some((question) => question.question_type === "multi");
 
   showPage(`
+    ${quizExitButtonHtml()}
     <div class="quiz-sticky">
       <div class="row-between">
         <b id="answered-counter"></b>
@@ -11426,6 +11429,7 @@ function renderKeyQuizQuestion() {
 
   updateAnsweredCounter();
   setExitProtection(true); // test paytida Mini App tasodifan yopilmasin
+  wireQuizExit();
   document.getElementById("jump-unanswered").addEventListener("click", jumpToUnanswered);
 
   const essayInput = document.getElementById("quiz-essay");
@@ -11643,6 +11647,33 @@ async function updateQuizTimer() {
   if (secondsLeft <= 0 && !quizState.finished) {
     await finishQuiz();
   }
+}
+
+// Testni yakunlamasdan chiqish: javoblar darhol saqlanadi, test "Jarayondagi testlar"da qoladi — keyin davom
+// ettiriladi. Vaqt to'xtamaydi (tugasa — server testni o'zi yakunlaydi)
+function quizExitButtonHtml() {
+  return `<button type="button" class="btn btn-ghost" id="quiz-exit-button"
+            style="width:auto;padding:6px 14px;margin:0 0 10px">← Chiqish (keyin davom ettirish)</button>`;
+}
+
+function wireQuizExit() {
+  document.getElementById("quiz-exit-button")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const confirmed = await askConfirm(
+        "Test yakunlanmaydi — javoblaringiz saqlanadi va «Jarayondagi» testlardan davom ettirasiz. " +
+          "Vaqt to'xtamaydi: tugasa, test o'zi yakunlanadi. Chiqasizmi?"
+      );
+      if (!confirmed || !quizState || quizState.finished) return;
+      clearTimeout(quizState.saveTimerId);
+      quizState.saveTimerId = null;
+      await saveAnswersNow();
+      clearInterval(quizTimerId);
+      quizState = null; // fonda saqlash va taymer to'xtaydi
+      showToast("💾 Javoblar saqlandi — testni keyin davom ettirasiz");
+      await loadHome();
+    })
+  );
 }
 
 async function finishQuiz() {
