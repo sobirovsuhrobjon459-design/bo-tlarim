@@ -446,6 +446,8 @@ class Attempt(Base):
     # AI taklifi (o'qituvchi so'raganda): ball va izoh. Ballni baribir o'qituvchi qo'yadi
     essay_ai_score: Mapped[int | None] = mapped_column(default=None)
     essay_ai_comment: Mapped[str | None] = mapped_column(Text, default=None)
+    # Bepul testda AI esse bahosi uchun test tuzuvchining pul balansidan to'lov olinganmi (bir esse — bir marta)
+    essay_ai_paid: Mapped[bool] = mapped_column(default=False)
 
 
 class StudentAnswer(Base):

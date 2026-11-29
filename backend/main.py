@@ -288,6 +288,7 @@ def _add_missing_columns() -> None:
             "offline_name": "VARCHAR(200)", "saved_answers": "TEXT", "sheet_number": "INTEGER", "variant": "VARCHAR(2)",
             "class_student_id": "INTEGER", "essay_text": "TEXT", "essay_score": "INTEGER", "dtm_certificates": "TEXT",
             "essay_ai_score": "INTEGER", "essay_ai_comment": "TEXT", "offline_mark": "VARCHAR(20)",
+            "essay_ai_paid": "BOOLEAN DEFAULT FALSE",
         },
         "users": {"username": "VARCHAR(64)", "photo_url": "VARCHAR(500)", "deleted_at": "TIMESTAMP",
                   "deleted_tg_hash": "VARCHAR(64)"},
@@ -6348,6 +6349,8 @@ def _purchase_label(purchase: CreditPurchase) -> str:
         return f"«{purchase.school.name}» — ✓ tasdiq belgisi" if purchase.school else "✓ Tasdiq belgisi"
     if purchase.kind == "subscription":
         return f"{purchase.months} oylik obuna"
+    if purchase.kind == "balance":
+        return f"Balansni to'ldirish — {purchase.amount:,} so'm".replace(",", " ")
     return f"{purchase.credits} ta token"
 
 
@@ -6376,6 +6379,9 @@ def _grant_purchase(purchase: CreditPurchase) -> None:
         if school and school.verified_at is None:
             school.verified_at = utcnow()
         return
+    if purchase.kind == "balance":
+        add_balance(teacher, purchase.amount)  # pul balansi (AI esse tekshiruvi va h.k. shundan to'lanadi)
+        return
     if purchase.kind != "subscription":
         add_credits(teacher, purchase.credits)
         return
@@ -6400,6 +6406,9 @@ def _revoke_purchase(purchase: CreditPurchase) -> None:
         if school:
             school.verified_at = None
         return
+    if purchase.kind == "balance":
+        add_balance(teacher, -purchase.amount)
+        return
     if purchase.kind != "subscription":
         add_credits(teacher, -purchase.credits)
         return
@@ -6415,6 +6424,9 @@ def _purchase_granted_text(purchase: CreditPurchase, teacher: Teacher) -> str:
         return f"📢 {_purchase_label(purchase)} to'landi — bot foydalanuvchilariga yuborilmoqda."
     if purchase.kind == "verify":
         return f"✅ {_purchase_label(purchase)} faollashdi — muassasa nomi yonida ko'k ✓ belgisi chiqadi."
+    if purchase.kind == "balance":
+        return (f"💰 Balansingizga {purchase.amount:,} so'm qo'shildi.\nJoriy balans: {teacher.balance:,} so'm"
+                .replace(",", " "))
     if purchase.kind == "subscription":
         until = (teacher.subscription_until + TASHKENT_OFFSET).strftime("%d.%m.%Y")
         return f"⭐ {purchase.months} oylik obuna faollashdi — {until} gacha tekshiruvlar cheksiz, token yechilmaydi."
@@ -8750,6 +8762,31 @@ def _start_broadcast(test_id: int) -> None:
     threading.Thread(target=_run_broadcast, args=(test_id,), name=f"broadcast-{test_id}", daemon=True).start()
 
 
+# ---------- Pul balansini to'ldirish (Payme/Click) ----------
+# O'qituvchining so'mdagi balansi: pullik testlardan tushgan ulush va o'zi to'ldirgan pul. Bepul testda AI esse
+# tekshiruvi (har esse — AI_ESSAY_PRICE so'm) shu balansdan to'lanadi.
+
+AI_ESSAY_PRICE = 1000          # bepul testda AI tekshirgan bitta esse narxi, so'm
+BALANCE_TOPUP_MIN, BALANCE_TOPUP_MAX = 5_000, 2_000_000
+
+
+class BalanceTopUpIn(BaseModel):
+    amount: int = Field(ge=BALANCE_TOPUP_MIN, le=BALANCE_TOPUP_MAX)
+    provider: str = Field(default="payme", pattern="^(payme|click)$")
+
+
+@app.post("/api/teacher/balance/topup")
+def topup_balance(body: BalanceTopUpIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    """Pul balansini Payme yoki Click orqali to'ldirish: to'lov o'tgach summa balansga qo'shiladi."""
+
+    _require_provider(body.provider)
+    purchase = CreditPurchase(teacher_id=teacher.id, kind="balance", credits=0, amount=body.amount,
+                              method=body.provider)
+    db.add(purchase)
+    db.commit()
+    return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(body.provider, purchase, body.amount)}
+
+
 @app.post("/api/teacher/tests/{test_id}/broadcast")
 def broadcast_test(test_id: int, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
     """Testni bot foydalanuvchilarining barchasiga e'lon qiladi — har bir test uchun bir marta."""
@@ -9396,6 +9433,9 @@ def _essay_review(test: Test, attempt: Attempt) -> dict | None:
         "ai_auto": bool(test.essay_ai),  # AI baholaydigan test: topshirilgach ballni AI o'zi qo'yadi
         "ai_score": attempt.essay_ai_score,
         "ai_comment": attempt.essay_ai_comment,
+        # Bepul testda AI tekshiruvi pullik: har esse — AI_ESSAY_PRICE so'm (test tuzuvchi balansidan, bir marta)
+        "ai_fee": AI_ESSAY_PRICE if test.price == 0 else 0,
+        "ai_paid": bool(attempt.essay_ai_paid),
     }
 
 
@@ -9406,16 +9446,48 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
     So'zlar soniga qat'iy chegara yo'q — qisqa esseni AI o'zi past baholaydi. AI xatosi — AIReadError.
     """
 
-    from .ai_reader import grade_essay
+    from .ai_reader import AIReadError, grade_essay
 
     text_value = (attempt.essay_text or "").strip()
-    score, comment = grade_essay(test.subject, text_value, test.essay_max, test.essay_topic or "")
+    charged = _charge_essay_ai(db, test, attempt)
+    try:
+        score, comment = grade_essay(test.subject, text_value, test.essay_max, test.essay_topic or "")
+    except AIReadError:
+        if charged:  # AI baholay olmadi — pul qaytariladi (qayta so'ralganda yana yechiladi)
+            db.refresh(attempt)
+            attempt.essay_ai_paid = False
+            add_balance(test.teacher, AI_ESSAY_PRICE)
+            db.commit()
+        raise
     db.refresh(attempt)  # AI o'qiyotganda o'qituvchi ball qo'ygan bo'lishi mumkin — bazadagisi olinadi
     attempt.essay_ai_score, attempt.essay_ai_comment = score, comment
     if overwrite or attempt.essay_score is None:
         attempt.essay_score = score
     db.commit()
     return score, comment
+
+
+class EssayFeeError(Exception):
+    """Bepul testda AI esse tekshiruvi uchun test tuzuvchining balansida mablag' yetmaydi."""
+
+
+def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> bool:
+    """
+    Bepul testda AI bahosi: test tuzuvchining pul balansidan AI_ESSAY_PRICE so'm yechiladi — bitta essega bir marta
+    (qayta baholash bepul). Pullik testda olinmaydi. Yetmasa — EssayFeeError (AI baholamaydi, o'qituvchi o'zi
+    baholaydi). Natija: shu chaqiruvda pul yechildimi.
+    """
+
+    if test.price > 0 or attempt.essay_ai_paid or not test.teacher:
+        return False
+    if not withdraw_balance(test.teacher, AI_ESSAY_PRICE):
+        raise EssayFeeError(
+            f"Balansingizda mablag' yetarli emas — AI tekshiruvi {AI_ESSAY_PRICE:,} so'm (har bir esse). "
+            "Bosh sahifada «Pul hisobi» → «To'ldirish», yoki esseni o'zingiz baholang".replace(",", " ")
+        )
+    attempt.essay_ai_paid = True
+    db.commit()  # pul yechildi — AI javobini kutayotganda boshqa so'rov ikkinchi marta yechmasin
+    return True
 
 
 @event.listens_for(Session, "after_commit")
@@ -9453,6 +9525,8 @@ def _ai_grade_essay(attempt_id: int) -> None:
                 _ai_grade_essay_now(db, test, attempt, overwrite=False)
             except AIReadError as error:
                 logger.warning("AI esseni baholay olmadi (o'quvchi %s): %s", attempt_id, error)
+            except EssayFeeError:
+                logger.info("AI esse: test tuzuvchi balansida mablag' yetmadi (o'quvchi %s)", attempt_id)
     except Exception:  # noqa: BLE001 — fondagi ish: xato bo'lsa esseni o'qituvchi baholaydi
         logger.exception("AI esse baholashda kutilmagan xato (o'quvchi %s)", attempt_id)
 
@@ -9484,6 +9558,8 @@ def essay_ai_grade(
 
     try:
         score, comment = _ai_grade_essay_now(db, test, attempt, overwrite=True)
+    except EssayFeeError as error:
+        raise HTTPException(status_code=402, detail=str(error)) from error
     except AIReadError as error:
         raise HTTPException(status_code=502, detail=f"AI baholay olmadi: {error}") from error
     return {"ok": True, "score": score, "comment": comment}

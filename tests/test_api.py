@@ -4720,6 +4720,15 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
     sent, restore = _capture_result_notices()
     attempts = {}
     long_essay = ("Ilm " * 150).strip()
+
+    def set_balance(value):
+        # Bepul testda AI tekshirgan har esse — 1 000 so'm, test tuzuvchining pul balansidan
+        with SessionLocal() as session:
+            session.query(Teacher).filter(Teacher.user_id == session.query(main.User).filter_by(tg_id=555).one().id) \
+                .update({"balance": value})
+            session.commit()
+
+    set_balance(2000)  # ikkita esse uchun
     try:
         for name, created, user, text_value in (("ai", with_ai, 7500, long_essay), ("teacher", by_teacher, 7501, long_essay),
                                                 ("short", with_ai, 7502, "Qisqa esse"), ("empty", with_ai, 7503, "")):
@@ -4744,6 +4753,7 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
         assert sorted(calls) == sorted([("Ona tili va adabiyot", long_essay, 24, topic),
                                         ("Ona tili va adabiyot", "Qisqa esse", 24, topic)]), calls
         assert client.get(url("empty"), headers=teacher).json()["essay"]["score"] is None
+        assert balance_of() == 0 and essay["ai_fee"] == 1000 and essay["ai_paid"] is True  # 2 esse × 1 000 so'm
 
         # O'qituvchi baholaydigan testda AI ishlamaydi
         teacher_essay = client.get(url("teacher"), headers=teacher).json()["essay"]
@@ -4764,6 +4774,7 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
         regraded = client.post(url("ai", "essay/ai"), headers=teacher)
         assert regraded.status_code == 200 and regraded.json()["score"] == 22, regraded.text
         assert client.get(url("ai"), headers=teacher).json()["essay"]["score"] == 22
+        assert balance_of() == 0  # qayta baholash — bepul (bitta esse uchun bir marta to'lanadi)
 
         # Yozilmagan esse — AI'ga yuborilmaydi; AI xatosi — 502, ball o'zgarmaydi
         assert client.post(url("empty", "essay/ai"), headers=teacher).status_code == 400
@@ -4773,6 +4784,29 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
         ai_reader.grade_essay = fail
         assert client.post(url("ai", "essay/ai"), headers=teacher).status_code == 502
         assert client.get(url("ai"), headers=teacher).json()["essay"]["score"] == 22
+
+        def new_essay(name, user):
+            started = client.post(f"/api/tests/{with_ai['code']}/start", json={}, headers=as_user(user)).json()
+            attempts[name] = (with_ai["id"], started["attempt_id"])
+            client.post(f"/api/attempts/{started['attempt_id']}/finish", headers=as_user(user),
+                        json={"answers": {"essay": long_essay}})
+
+        # Balans tugagan — AI baholamaydi (esse o'qituvchiga qoladi), tugma — 402; to'ldirilgach baholaydi
+        ai_reader.grade_essay = lambda subject, text, max_score, topic: (12, "Yaxshi")
+        new_essay("poor", 7504)
+        poor = client.post(url("poor", "essay/ai"), headers=teacher)
+        assert poor.status_code == 402 and "Balans" in poor.text, poor.text
+        set_balance(1000)
+        assert client.post(url("poor", "essay/ai"), headers=teacher).status_code == 200
+        assert _wait_essay(url("poor"), teacher)["ai_score"] == 12 and balance_of() == 0
+
+        # AI xato bersa — yechilgan pul qaytariladi
+        ai_reader.grade_essay = fail
+        set_balance(1000)
+        new_essay("refund", 7505)
+        assert client.post(url("refund", "essay/ai"), headers=teacher).status_code == 502
+        refund = client.get(url("refund"), headers=teacher).json()["essay"]
+        assert balance_of() == 1000 and refund["ai_paid"] is False and refund["ai_score"] is None
 
         # Boshqa o'qituvchi so'ray olmaydi; AI ulanmagan bo'lsa — aniq xabar
         register_teacher(556)

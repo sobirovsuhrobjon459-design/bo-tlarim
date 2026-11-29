@@ -11901,7 +11901,7 @@ function drawTeacherDashboard(me, stats, tests) {
     <div class="card tone-peach" style="cursor:default">
       <div class="card-body" style="width:100%">
         <div class="row-between">
-          <span class="card-title-row"><span class="card-title-icon">💳</span>Pullik test daromadi</span>
+          <span class="card-title-row"><span class="card-title-icon">💳</span>Pul hisobi</span>
           <b>${formatNumber(stats.balance || 0)} so'm</b>
         </div>
         <p>${
@@ -11914,7 +11914,9 @@ function drawTeacherDashboard(me, stats, tests) {
         <p class="subtitle" style="margin:4px 0 8px">${
           stats.card ? `Pul yechish kartasi: <b>${escapeHtml(stats.card.number)}</b>` : "Pul yechish uchun karta kiritilmagan."
         }</p>
+        <p class="subtitle" style="margin:0 0 8px">Bepul testda AI esse tekshiruvi (har esse — 1 000 so'm) shu hisobdan to'lanadi.</p>
         <div class="contact-actions">
+          ${stats.payment_providers?.length ? `<button class="btn btn-ghost" id="topup-button">➕ To'ldirish</button>` : ""}
           ${stats.balance > 0 ? `<button class="btn" id="withdraw-button">💸 Yechish</button>` : ""}
           <button class="btn btn-ghost" id="card-settings-button">${stats.card ? "✏️ Karta" : "+ Karta qo'shish"}</button>
           ${
@@ -11948,6 +11950,7 @@ function drawTeacherDashboard(me, stats, tests) {
     guarded(() => renderEditName(me, renderTeacherDashboard))
   );
   document.getElementById("withdraw-button")?.addEventListener("click", guarded(renderWithdrawalForm));
+  document.getElementById("topup-button")?.addEventListener("click", () => openBalanceTopUpSheet(stats.payment_providers));
   document.getElementById("test-payments-button")?.addEventListener("click", guarded(renderTestPaymentsPage));
   document.getElementById("card-settings-button").addEventListener("click", () => openCardSettingsSheet(renderTeacherDashboard));
   // Obunasi faol o'qituvchi uchun oyna obuna tabida ochiladi (uzaytirish uchun)
@@ -11996,6 +11999,40 @@ function drawTeacherTests(tests) {
   O'qituvchining kartasi — pullik test pullari shu kartaga to'g'ridan-to'g'ri
   o'tkaziladi (platforma pulni ushlamaydi, token ishlatilmaydi).
 */
+// Pul hisobini to'ldirish (Payme/Click): summa tanlanadi, to'lov sahifasi ochiladi — to'lov o'tgach balansga qo'shiladi
+function openBalanceTopUpSheet(providers) {
+  const presets = [10000, 20000, 50000, 100000];
+  const { sheet, close } = openSheet(`
+    <div class="broadcast-sheet">
+      <div class="broadcast-icon">💰</div>
+      <h3>Hisobni to'ldirish</h3>
+      <p class="subtitle">AI esse tekshiruvi (har esse — 1 000 so'm) shu hisobdan to'lanadi</p>
+      <div class="row-between" style="gap:6px;flex-wrap:wrap;margin:0 0 10px">
+        ${presets.map((value) => `<button type="button" class="btn btn-ghost" data-topup="${value}" style="flex:1;min-width:70px;margin:0;padding:8px 4px">${formatNumber(value)}</button>`).join("")}
+      </div>
+      <input class="input" id="topup-amount" inputmode="numeric" placeholder="Summa: 5 000 — 2 000 000 so'm" value="20000" />
+      ${(providers || [])
+        .map((provider) => `<button class="btn" data-topup-pay="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+        .join("")}
+      <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+    </div>`);
+  const input = sheet.querySelector("#topup-amount");
+  sheet.querySelectorAll("[data-topup]").forEach((button) => button.addEventListener("click", () => (input.value = button.dataset.topup)));
+  sheet.querySelectorAll("[data-topup-pay]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const amount = Number(String(input.value).replace(/\D/g, ""));
+        if (!amount || amount < 5000 || amount > 2000000) throw new Error("Summa 5 000 dan 2 000 000 so'mgacha bo'lsin");
+        const order = await api("/api/teacher/balance/topup", { method: "POST", body: { amount, provider: button.dataset.topupPay } });
+        close();
+        openExternalLink(order.checkout_url);
+        showToast("💳 To'lov sahifasi ochildi — to'lov o'tgach summa hisobingizga qo'shiladi va botga xabar keladi");
+      })
+    )
+  );
+}
+
 async function openCardSettingsSheet(onSaved) {
   const current = await api("/api/teacher/card");
   const formatCard = (value) => value.replace(/\D/g, "").slice(0, 16).replace(/(\d{4})(?=\d)/g, "$1 ");
@@ -13114,7 +13151,8 @@ function renderNewTestForm(testType, draft = {}) {
           offline
             ? ""
             : `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;color:#d97706;${essayMode === "ai" ? "" : "display:none"}">⚠️ <b>Pullik xizmat.</b>
-          AI orqali tekshirish pullik xizmat hisoblanadi. Narxi va to'lov tartibi alohida e'lon qilinadi.
+          Bepul testda AI tekshirgan har bir esse — 1 000 so'm, pul hisobingizdan (bosh sahifadagi «Pul hisobi») yechiladi.
+          Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.
           AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>`
         }
       </div>
@@ -17956,13 +17994,22 @@ function essayAiHtml(essay) {
              <p class="subtitle" style="margin:0 0 8px;white-space:pre-wrap;line-height:1.45">${escapeHtml(essay.ai_comment || "")}</p>
              <button type="button" class="btn btn-ghost" id="essay-ai-button" style="margin:0">🔄 AI bilan qayta baholash</button>`
           : essay.ai_enabled
-            ? `<p class="subtitle" style="margin:0 0 8px">⏳ AI esseni baholamoqda — birozdan keyin sahifani yangilang.
-                 Uzoq kutilsa, quyidagi tugmani bosing.</p>
-               <button type="button" class="btn btn-ghost" id="essay-ai-button" style="margin:0">🤖 AI bilan baholash</button>`
+            ? `<p class="subtitle" style="margin:0 0 8px">${
+                essay.ai_fee && !essay.ai_paid
+                  ? `AI hali baholamagan. Balansingizda mablag' yetmagan bo'lishi mumkin — to'ldiring yoki esseni o'zingiz baholang.`
+                  : "⏳ AI esseni baholamoqda — birozdan keyin sahifani yangilang. Uzoq kutilsa, quyidagi tugmani bosing."
+              }</p>
+               <button type="button" class="btn btn-ghost" id="essay-ai-button" style="margin:0">🤖 AI bilan baholash${
+                 essay.ai_fee && !essay.ai_paid ? ` · ${formatNumber(essay.ai_fee)} so'm` : ""
+               }</button>`
             : `<p class="subtitle" style="margin:0">AI ulanmagan — bu esseni o'zingiz baholang.</p>`
       }
-      <p class="subtitle" style="margin:6px 0 0;font-size:12px">Ballni AI o'zi qo'yadi — kerak bo'lsa pastda o'zgartiring.
-        <span style="color:#d97706">⚠️ AI orqali tekshirish — pullik xizmat.</span></p>
+      <p class="subtitle" style="margin:6px 0 0;font-size:12px">Ballni AI o'zi qo'yadi — kerak bo'lsa pastda o'zgartiring.${
+        essay.ai_fee
+          ? ` <span style="color:#d97706">💰 AI tekshiruvi — har bir esse ${formatNumber(essay.ai_fee)} so'm, pul hisobingizdan
+             (qayta baholash bepul).</span>`
+          : ""
+      }</p>
     </div>`;
 }
 
