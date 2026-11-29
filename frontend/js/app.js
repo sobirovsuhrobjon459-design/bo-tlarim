@@ -17048,7 +17048,7 @@ function testMenuHtml(test, groups, isClosedTest, isFinished) {
     group("key"),
     group("students"),
     !isFinished && !isClosedTest && !test.broadcast_at
-      ? testMenuButton('id="broadcast-button"', "📢", test.broadcast_price ? `E'lon qilish · ${formatNumber(test.broadcast_price)} so'm` : "E'lon qilish")
+      ? testMenuButton('id="broadcast-button"', "📢", "E'lon qilish") // narxi — bosilgach oynada
       : "",
     isFinished ? testMenuButton('id="reopen-button"', "🔓", "Qayta ochish") : testMenuButton('id="finish-button"', "🏁", "Yakunlash"),
   ].filter(Boolean);
@@ -17087,6 +17087,43 @@ function wireTestMenu(groups) {
           document.getElementById(item.dataset.menuProxy)?.click();
         })
       );
+    });
+  });
+}
+
+// Testni e'lon qilish oynasi: nima yuboriladi va narxi (alohida, katta). Natija: true — davom etish
+function askBroadcast(test) {
+  const price = test.broadcast_price || 0;
+  return new Promise((resolve) => {
+    let answer = false;
+    const { sheet, close } = openSheet(
+      `
+      <div class="broadcast-sheet">
+        <div class="broadcast-icon">📢</div>
+        <h3>Testni e'lon qilish</h3>
+        <p class="subtitle">Test botning barcha foydalanuvchilariga yuboriladi</p>
+        <ul class="broadcast-points">
+          <li>Test nomi, kodi va ${test.price ? "narxi" : "bepul ekani"}</li>
+          <li>Sizning profilingiz</li>
+          <li>Har bir test uchun faqat bir marta</li>
+        </ul>
+        ${
+          price
+            ? `<div class="broadcast-price">
+                 <small>E'lon narxi</small>
+                 <b>${formatNumber(price)}<span>so'm</span></b>
+                 <small>Payme orqali · to'lov o'tishi bilan e'lon o'zi yuboriladi</small>
+               </div>`
+            : `<div class="broadcast-price is-free"><small>E'lon narxi</small><b>Bepul</b></div>`
+        }
+        <button class="btn" id="broadcast-go">${price ? "💳 Payme orqali to'lash" : "📢 Yuborish"}</button>
+        <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+      </div>`,
+      { onClose: () => resolve(answer) }
+    );
+    sheet.querySelector("#broadcast-go").addEventListener("click", () => {
+      answer = true;
+      close();
     });
   });
 }
@@ -17298,14 +17335,7 @@ async function renderTestDetail(testId) {
   document.getElementById("broadcast-button")?.addEventListener(
     "click",
     guarded(async () => {
-      const price = test.broadcast_price || 0;
-      const question =
-        "Test bot foydalanuvchilarining barchasiga yuboriladi: nomi, pullik yoki bepulligi, kodi va sizning profilingiz. " +
-        "Har bir test uchun faqat bir marta. " +
-        (price
-          ? `E'lon narxi — ${formatNumber(price)} so'm, Payme orqali to'lanadi. To'lov o'tishi bilan e'lon o'zi yuboriladi. To'lashga o'tilsinmi?`
-          : "Yuborilsinmi?");
-      if (!(await askConfirm(question))) return;
+      if (!(await askBroadcast(test))) return;
       const sent = await api(`/api/teacher/tests/${testId}/broadcast`, { method: "POST", body: {} });
       if (sent.payment_required) {
         openExternalLink(sent.checkout_url);
