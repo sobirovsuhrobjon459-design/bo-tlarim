@@ -3507,17 +3507,18 @@ async function renderClassResultsTab(schoolClass) {
         <button class="tab ${active === "scanned" ? "active" : ""}" data-results-tab="scanned">📷 Skanerlangan <span id="scanned-count"></span></button>
         <button class="tab ${active === "manual" ? "active" : ""}" data-results-tab="manual">✍️ Qo'lda kiritilgan <span id="manual-count"></span></button>
       </div>
+      <!-- Avval natijalar ro'yxati, tugmalar esa ro'yxat ostida -->
       <div data-results-panel="scanned" ${active === "scanned" ? "" : "hidden"}>
-        <div class="row-between" style="gap:8px">
+        <div id="class-center-tests"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
+        <div class="row-between" style="gap:8px;margin-top:12px">
           <button class="btn" id="class-new-exam-button" style="margin:0">📝 Yangi imtihon</button>
           <button class="btn btn-ghost" id="class-attach-exam-button" style="margin:0">🔗 Testni biriktirish</button>
         </div>
         <p class="subtitle" style="margin:6px 0 0">Titul bilan o'tkaziladigan imtihon shu sinfga biriktiriladi: o'quvchilar ID raqami bilan ro'yxatga qo'shiladi, skanerlangan natijalar shu yerga yoziladi.</p>
-        <div id="class-center-tests" style="margin-top:10px"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
       </div>
       <div data-results-panel="manual" ${active === "manual" ? "" : "hidden"}>
-        <button class="btn btn-ghost" id="add-class-test-button" style="margin-top:0">+ Natijani qo'lda kiritish</button>
-        <div id="class-tests" style="margin-top:10px"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
+        <div id="class-tests"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
+        <button class="btn btn-ghost" id="add-class-test-button" style="margin-top:12px">+ Natijani qo'lda kiritish</button>
       </div>
     </div>
   `);
