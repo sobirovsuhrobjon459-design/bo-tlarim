@@ -933,13 +933,20 @@ def _copy_backup_part(source, target: Path) -> None:
             remaining -= len(chunk)
 
 
-def _send_backup_part(admin_id: int, file_name: str, path: Path, caption: str) -> bool:
-    """Bitta qism: tarmoq uzilsa qayta urinadi — bitta qism yetmasa, butun nusxa yaroqsiz bo'lardi."""
+def _send_backup_part(admin_id: int, file_name: str, path: Path, caption: str,
+                      file_id: str | None = None) -> "str | bool":
+    """
+    Bitta qism: tarmoq uzilsa qayta urinadi — bitta qism yetmasa, butun nusxa yaroqsiz bo'lardi.
+    file_id berilsa (fayl boshqa adminga allaqachon yuklangan), qayta yuklanmaydi — Telegram'dagi
+    nusxa yuboriladi. Muvaffaqiyatda file_id (yoki True), xatoda False qaytaradi.
+    """
 
     for attempt in range(1, BACKUP_SEND_ATTEMPTS + 1):
         try:
-            _send_pdf_to_telegram(admin_id, file_name, path, caption=caption, mime="application/gzip")
-            return True
+            if file_id:
+                _send_document_by_file_id(admin_id, file_id, caption=caption)
+                return file_id
+            return _send_pdf_to_telegram(admin_id, file_name, path, caption=caption, mime="application/gzip") or True
         except Exception:
             logging.getLogger("backend").warning("Zaxira nusxa %s ga yuborilmadi (%s-urinish)", admin_id, attempt, exc_info=True)
             if attempt < BACKUP_SEND_ATTEMPTS:
@@ -982,8 +989,15 @@ def send_backup_to_admin(db: Session) -> bool:
                         "Bu faylni saqlab qo'ying — baza bilan nimadir bo'lsa, hammasi shundan tiklanadi."
                     )
                     caption = f"{title}\n\nSana: {now:%d.%m.%Y %H:%M}\nJami yozuvlar: {row_count} ta\n\n{advice}"
-                    receivers = [admin_id for admin_id in receivers
-                                 if _send_backup_part(admin_id, file_name, part_path, caption)]
+                    # Fayl Telegram'ga bir marta yuklanadi, qolgan adminlarga file_id bilan boradi
+                    file_id, delivered = None, []
+                    for admin_id in receivers:
+                        sent = _send_backup_part(admin_id, file_name, part_path, caption, file_id)
+                        if sent:
+                            delivered.append(admin_id)
+                            if isinstance(sent, str):
+                                file_id = sent
+                    receivers = delivered
                     part_path.unlink()
                     if not receivers:
                         _warn_admins_backup_failed(
@@ -1428,8 +1442,16 @@ def _auto_cleanup_tests_once() -> None:
                 logger.warning("Test arxivi yuborilmadi — ertaga qayta uriniladi (test %s)", test.id, exc_info=True)
 
 
-BACKUP_INTERVAL_SECONDS = 6 * 60 * 60  # kuniga 4 marta
-FIRST_BACKUP_DELAY_SECONDS = 10 * 60   # server ishga tushgandan 10 daqiqa keyin
+# Render'ning bepul tarifida oyiga 5 GB chiquvchi trafik bor va zaxira nusxa uning asosiy iste'molchisi
+# edi (2026-noyabrda workspace shu sabab to'xtatildi): nusxa har 6 soatda VA har deploydan keyin yuborilardi,
+# oyiga 130+ deploy bo'lgani uchun nusxalar soni 200 dan oshardi. Endi:
+#  - nusxa har 12 soatda (BACKUP_INTERVAL_HOURS bilan o'zgartiriladi);
+#  - deploy/qayta ishga tushish yangi nusxa yubormaydi — oxirgi nusxa vaqti bazada saqlanadi
+#    va jadval shundan davom etadi;
+#  - bir nechta admin bo'lsa, fayl Telegram'ga bir marta yuklanadi, qolganlarga file_id bilan boradi.
+BACKUP_INTERVAL_SECONDS = max(1, int(os.getenv("BACKUP_INTERVAL_HOURS", "12") or 12)) * 60 * 60
+FIRST_BACKUP_DELAY_SECONDS = 10 * 60   # server ishga tushgandan kamida 10 daqiqa keyin
+LAST_BACKUP_SETTING_KEY = "last_backup_at"  # AppSetting: oxirgi muvaffaqiyatli nusxa vaqti (UTC, ISO)
 
 
 def _warn_if_storage_is_temporary() -> None:
@@ -1465,7 +1487,7 @@ async def _daily_backup_loop() -> None:
     ma'lumot xavf ostida qolsin.
     """
 
-    delay = FIRST_BACKUP_DELAY_SECONDS
+    delay = await asyncio.to_thread(_first_backup_delay)
     while True:
         await asyncio.sleep(delay)
         delay = BACKUP_INTERVAL_SECONDS
@@ -1478,6 +1500,47 @@ async def _daily_backup_loop() -> None:
             logging.getLogger("backend").warning("Zaxira nusxa vazifasi bajarilmadi", exc_info=True)
 
 
+def _first_backup_delay() -> float:
+    """
+    Server ishga tushgach birinchi nusxagacha kutish: oxirgi nusxadan BACKUP_INTERVAL o'tmagan bo'lsa,
+    qolgan vaqt kutiladi — har deploy yangi nusxa yuborib, trafikni yemasin.
+    """
+
+    session = SessionLocal()
+    try:
+        row = session.get(AppSetting, LAST_BACKUP_SETTING_KEY)
+        last = datetime.fromisoformat(row.value) if row and row.value else None
+    except Exception:
+        logging.getLogger("backend").warning("Oxirgi nusxa vaqti o'qilmadi", exc_info=True)
+        last = None
+    finally:
+        session.close()
+    if last is None:
+        return FIRST_BACKUP_DELAY_SECONDS
+    if last.tzinfo is not None:
+        last = last.astimezone(timezone.utc).replace(tzinfo=None)
+    now = utcnow()
+    if now.tzinfo is not None:
+        now = now.astimezone(timezone.utc).replace(tzinfo=None)
+    remaining = BACKUP_INTERVAL_SECONDS - (now - last).total_seconds()
+    return max(FIRST_BACKUP_DELAY_SECONDS, remaining)
+
+
+def _remember_backup_time(db: Session) -> None:
+    try:
+        value = utcnow().isoformat()
+        row = db.get(AppSetting, LAST_BACKUP_SETTING_KEY)
+        if row:
+            row.value = value
+            row.updated_at = utcnow()
+        else:
+            db.add(AppSetting(key=LAST_BACKUP_SETTING_KEY, value=value))
+        db.commit()
+    except Exception:
+        db.rollback()
+        logging.getLogger("backend").warning("Oxirgi nusxa vaqti saqlanmadi", exc_info=True)
+
+
 _backup_lock = threading.Lock()  # bir vaqtda bitta nusxa (tugma va jadval ustma-ust tushmasin)
 
 
@@ -1486,7 +1549,8 @@ def _send_backup_once() -> None:
         return
     session = SessionLocal()
     try:
-        send_backup_to_admin(session)
+        if send_backup_to_admin(session):
+            _remember_backup_time(session)
     finally:
         session.close()
         _backup_lock.release()
@@ -6554,7 +6618,7 @@ def _send_withdrawal_notice(admin_id: int, request: WithdrawalRequest, teacher: 
 
 
 def _send_pdf_to_telegram(chat_id: int, file_name: str, pdf_bytes: "bytes | Path", caption: str = "",
-                          mime: str = "application/pdf") -> None:
+                          mime: str = "application/pdf") -> str | None:
     """
     Tayyor faylni (PDF, Excel, ZIP) bot orqali foydalanuvchining shaxsiy chatiga yuboradi.
     Katta fayl (masalan test arxivi) diskdagi yo'li (Path) bilan beriladi — xotiraga to'liq yuklanmaydi.
@@ -6580,6 +6644,21 @@ def _send_pdf_to_telegram(chat_id: int, file_name: str, pdf_bytes: "bytes | Path
         except ValueError:
             retry_after = 3
         time.sleep(min(retry_after, 30) + 0.5)
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Fayl yuborilmadi (botga /start bosganmisiz?)")
+    try:  # Telegram'dagi file_id — shu faylni boshqa chatga qayta YUKLAMASDAN yuborish uchun
+        return response.json()["result"]["document"]["file_id"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _send_document_by_file_id(chat_id: int, file_id: str, caption: str = "") -> None:
+    """Telegram'da allaqachon bor faylni file_id bilan yuboradi (serverdan trafik ketmaydi)."""
+
+    data = {"chat_id": chat_id, "document": file_id}
+    if caption:
+        data["caption"] = caption
+    response = httpx.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument", data=data, timeout=30)
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="Fayl yuborilmadi (botga /start bosganmisiz?)")
 
