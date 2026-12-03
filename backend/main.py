@@ -11409,11 +11409,14 @@ def generate_test_report_xlsx(db: Session, test: Test) -> bytes:
     rasch = report["uses_rasch"]
     essay = _is_essay(rows)  # esseli test: test bali va yozma ish bali alohida ustunda
     cert = rasch and not dtm  # Milliy sertifikat foizi (ball / 65 × 100) — har bir Rasch testida
-    cached_formulas: dict[str, float] = {}
+    cached_formulas: dict[str, dict] = {}  # varaq nomi → {katak: formulaning hozirgi natijasi}
     if dtm:
         header(results, *_dtm_results_columns(rows, sections, report["dtm_max"]))
         results.freeze_panes = "D2"
-        cached_formulas = _fill_dtm_results(results, rows, sections, numbers)
+        # Reyting — "Natijalar"dan formulalar bilan olinadi va DTM bali bo'yicha o'zi qayta tartiblanadi
+        ranking = workbook.create_sheet("Reyting")
+        header(ranking, *_dtm_ranking_columns(sections, report["dtm_max"], has_numbers=bool(numbers)))
+        cached_formulas = _fill_dtm_results(results, ranking, rows, sections, numbers)
     else:
         header(results, ["O'rin", "Raqam", "Ism-familiya", "To'g'ri", "Xato", "Jami", "Foiz %",
                          *(["Test bali", "Yozma ish (esse)"] if essay else []),
@@ -11463,7 +11466,9 @@ def generate_test_report_xlsx(db: Session, test: Test) -> bytes:
 
     buffer = io.BytesIO()
     workbook.save(buffer)
-    return _xlsx_cache_formula_values(buffer.getvalue(), "xl/worksheets/sheet1.xml", cached_formulas)
+    return _xlsx_cache_formula_values(buffer.getvalue(), {
+        f"xl/worksheets/sheet{workbook.sheetnames.index(title) + 1}.xml": values for title, values in cached_formulas.items()
+    })
 
 
 # DTM natijalari Excel'da: har fan — "to'g'ri" (sariq, qo'lda tuzatiladi) va "ball" (formula) ustunlari.
@@ -11486,8 +11491,18 @@ def _dtm_results_columns(rows: list[dict], sections: list[str], dtm_max: float |
     return titles, widths
 
 
-def _fill_dtm_results(sheet, rows: list[dict], sections: list[str], numbers: dict) -> dict[str, float]:
-    """DTM natijalarini formulalar bilan yozadi. Formulalarning hozirgi natijalarini qaytaradi ({"D2": 3, ...})."""
+def _dtm_ranking_columns(sections: list[str], dtm_max: float | None, has_numbers: bool) -> tuple[list[str], list[int]]:
+    titles = ["O'rin", *(["Raqam"] if has_numbers else []), "Ism-familiya", *[f"{name}\nball" for name in sections],
+              "Jami\nto'g'ri", f"DTM bali\n({dtm_max:g} dan)" if dtm_max else "DTM bali", "Foiz %"]
+    widths = [7, *([8] if has_numbers else []), 30, *[13] * len(sections), 9, 12, 8]
+    return titles, widths
+
+
+def _fill_dtm_results(sheet, ranking, rows: list[dict], sections: list[str], numbers: dict) -> dict[str, dict]:
+    """
+    DTM natijalarini formulalar bilan yozadi ("Natijalar" — tuzatiladi, "Reyting" — undan tartiblangan holda olinadi).
+    Formulalarning hozirgi natijalarini qaytaradi: {"Natijalar": {"D2": 3, ...}, "Reyting": {...}}.
+    """
     from openpyxl.comments import Comment
     from openpyxl.styles import Alignment, PatternFill
     from openpyxl.utils import get_column_letter as letter
@@ -11495,13 +11510,15 @@ def _fill_dtm_results(sheet, rows: list[dict], sections: list[str], numbers: dic
 
     input_fill = PatternFill("solid", fgColor=XLSX_INPUT_FILL)
     cert_fill = PatternFill("solid", fgColor=XLSX_CERT_FILL)
-    sheet.row_dimensions[1].height = 45
-    for cell in sheet[1]:
-        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for page in (sheet, ranking):
+        page.row_dimensions[1].height = 45
+        for cell in page[1]:
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
     last = len(rows) + 1
     count = len(sections)
-    total_col, wrong_col, dtm_col, percent_col = (letter(4 + 2 * count + shift) for shift in range(4))
+    # order_col (yashirin) — takrorlanmas o'rin: teng balli o'quvchilar ham reytingda alohida qatorga tushadi
+    total_col, wrong_col, dtm_col, percent_col, order_col = (letter(4 + 2 * count + shift) for shift in range(5))
     cached: dict[str, float] = {}
     any_certificate = False
     for position, row in enumerate(rows, start=2):
@@ -11531,6 +11548,9 @@ def _fill_dtm_results(sheet, rows: list[dict], sections: list[str], numbers: dic
             wrong_col: (f"={total}-{total_col}{position}", total - solved_sum),
             dtm_col: ("=" + "+".join(ball_cells), row["dtm_ball"]),
             percent_col: (f"=ROUND({total_col}{position}/{total}*100,1)", round(solved_sum / total * 100, 1) if total else 0),
+            # Qatorlar DTM bali bo'yicha tartibda yozilgan — takrorlanmas o'rin hozir qator tartibiga teng
+            order_col: (f"=RANK({dtm_col}{position},${dtm_col}$2:${dtm_col}${last})"
+                        f"+COUNTIF(${dtm_col}$2:{dtm_col}{position},{dtm_col}{position})-1", position - 1),
         }
         sheet[f"B{position}"], sheet[f"C{position}"] = numbers.get(row["attempt_id"]), row["name"]
         for column, (formula, value) in formulas.items():
@@ -11545,33 +11565,56 @@ def _fill_dtm_results(sheet, rows: list[dict], sections: list[str], numbers: dic
         sheet.add_data_validation(rule)
         rule.add(f"{column}2:{column}{last}")
 
+    sheet[f"{order_col}1"] = "Tartib (yordamchi)"
+    sheet.column_dimensions[order_col].hidden = True
     sheet.cell(row=last + 2, column=1, value="✏️ Sariq kataklardagi to'g'ri javoblar sonini tuzatsangiz — fan bali, jami, "
                                              "DTM bali va o'rin o'zi qayta hisoblanadi.")
+    sheet.cell(row=last + 3, column=1, value="📊 «Reyting» varag'ida ro'yxat DTM bali bo'yicha o'zi qayta tartiblanadi.")
     if any_certificate:
-        sheet.cell(row=last + 3, column=1, value="🔵 Ko'k katak — sertifikat bo'yicha ball: to'g'ri javoblar soniga bog'liq emas.")
-    return cached
+        sheet.cell(row=last + 4, column=1, value="🔵 Ko'k katak — sertifikat bo'yicha ball: to'g'ri javoblar soniga bog'liq emas.")
+
+    # Reyting: k-o'rindagi o'quvchi — "Natijalar"dagi takrorlanmas o'rni k bo'lgan qator
+    source_columns = ["A", *(["B"] if numbers else []), "C", *[letter(5 + 2 * index) for index in range(count)],
+                      total_col, dtm_col, percent_col]
+    ranked: dict[str, float | str] = {}
+    for place, row in enumerate(rows, start=1):
+        target_row = place + 1
+        match = f"MATCH({place},Natijalar!${order_col}$2:${order_col}${last},0)"
+        for column, source in enumerate(source_columns, start=1):
+            ranking.cell(row=target_row, column=column, value=f"=INDEX(Natijalar!${source}$2:${source}${last},{match})")
+            ranked[f"{letter(column)}{target_row}"] = cached.get(f"{source}{target_row}", sheet[f"{source}{target_row}"].value)
+    ranking.cell(row=last + 2, column=1, value="Bu varaq o'zi to'ldiriladi — tuzatishni «Natijalar» varag'ida qiling.")
+    return {sheet.title: cached, ranking.title: ranked}
 
 
-def _xlsx_cache_formula_values(data: bytes, sheet_path: str, values: dict[str, float]) -> bytes:
+def _xlsx_cache_formula_values(data: bytes, values_by_sheet: dict[str, dict]) -> bytes:
     """
     openpyxl formulaning natijasini faylga yozmaydi: Excel ochganda o'zi hisoblaydi, lekin telefondagi
     ko'ruvchilar (Telegram, iPhone Quick Look) katakni bo'sh ko'rsatadi. Natija XML'ga qo'lda qo'yiladi.
+    values_by_sheet: {"xl/worksheets/sheet1.xml": {"D2": 3, "C2": "Ali Valiyev"}}.
     """
-    if not values:
+    values_by_sheet = {path: values for path, values in values_by_sheet.items() if values}
+    if not values_by_sheet:
         return data
 
-    def put(match: re.Match) -> str:
+    def put(values: dict, match: re.Match) -> str:
         value = values.get(match.group(1))
-        return match.group(0) if value is None else f"{match.group(0)[:-len(match.group(4))]}<v>{value!r}</v></c>"
+        if value is None:
+            return match.group(0)
+        if isinstance(value, str):  # matnli natija (ism) — t="str" bilan
+            return (f'<c r="{match.group(1)}"{match.group(2)} t="str"><f>{match.group(3)}</f>'
+                    f"<v>{html_escape(value, quote=False)}</v></c>")
+        return f'<c r="{match.group(1)}"{match.group(2)}><f>{match.group(3)}</f><v>{value!r}</v></c>'
 
     source = zipfile.ZipFile(io.BytesIO(data))
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
         for item in source.infolist():
             content = source.read(item.filename)
-            if item.filename == sheet_path:
-                content = re.sub(r'<c r="([A-Z]+\d+)"([^>]*)><f>([^<]*)</f>(<v\s*/></c>)', put,
-                                 content.decode("utf-8")).encode("utf-8")
+            values = values_by_sheet.get(item.filename)
+            if values:
+                content = re.sub(r'<c r="([A-Z]+\d+)"((?: s="\d+")?)><f>([^<]*)</f><v\s*/></c>',
+                                 lambda match: put(values, match), content.decode("utf-8")).encode("utf-8")
             target.writestr(item, content)
     return output.getvalue()
 
