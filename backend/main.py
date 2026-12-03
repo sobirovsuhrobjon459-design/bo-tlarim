@@ -2112,6 +2112,8 @@ def build_rasch_report(db: Session, test: Test) -> dict:
     block_max = [sum(item_weights[index] for index in columns) for columns in block_columns] if item_weights else []
     block_mandatory = [bool(columns) and all(item_weights[index] <= DTM_MANDATORY_WEIGHT + 1e-9 for index in columns)
                        for columns in block_columns] if item_weights else []
+    block_weight = [item_weights[columns[0]] if columns and len({item_weights[index] for index in columns}) == 1 else None
+                    for columns in block_columns] if item_weights else []
     certificates = (_dtm_certificates_for(db, [attempt for attempt, _ in results], section_names, block_mandatory)
                     if item_weights and section_names else {})
 
@@ -2138,7 +2140,11 @@ def build_rasch_report(db: Session, test: Test) -> dict:
                     "total": len(columns),
                 }
             result[name].update({"max": round(block_max[position], 2), "mandatory": block_mandatory[position],
-                                 "certificate": certificate, "missing": missing})
+                                 "certificate": certificate, "missing": missing,
+                                 # Excel uchun: javoblar bo'yicha haqiqatda yechilgani (sertifikatli blokda ham)
+                                 # va bir savol bali (blokda hammasi bir xil bo'lsa; aks holda None)
+                                 "solved": sum(row_matrix[index] for index in columns),
+                                 "weight": block_weight[position]})
         return result
 
     def dtm_ball(row_matrix: list[int], scores: dict) -> float | None:
@@ -11403,15 +11409,21 @@ def generate_test_report_xlsx(db: Session, test: Test) -> bytes:
     rasch = report["uses_rasch"]
     essay = _is_essay(rows)  # esseli test: test bali va yozma ish bali alohida ustunda
     cert = rasch and not dtm  # Milliy sertifikat foizi (ball / 65 × 100) — har bir Rasch testida
-    header(results, ["O'rin", "Raqam", "Ism-familiya", "To'g'ri", "Xato", "Jami", "Foiz %", *(["DTM bali"] if dtm else []),
-                     *(["Test bali", "Yozma ish (esse)"] if essay else []),
-                     *(["Ball", "Daraja"] if rasch else []), *(["Sertifikat foizi %"] if cert else []), *sections],
-           [7, 8, 32, 9, 8, 7, 9, *([10] if dtm else []), *([10, 12] if essay else []), *([9, 9] if rasch else []),
-            *([12] if cert else []), *[14] * len(sections)])
-    for row in rows:
+    cached_formulas: dict[str, float] = {}
+    if dtm:
+        header(results, *_dtm_results_columns(rows, sections, report["dtm_max"]))
+        results.freeze_panes = "D2"
+        cached_formulas = _fill_dtm_results(results, rows, sections, numbers)
+    else:
+        header(results, ["O'rin", "Raqam", "Ism-familiya", "To'g'ri", "Xato", "Jami", "Foiz %",
+                         *(["Test bali", "Yozma ish (esse)"] if essay else []),
+                         *(["Ball", "Daraja"] if rasch else []), *(["Sertifikat foizi %"] if cert else []), *sections],
+               [7, 8, 32, 9, 8, 7, 9, *([10, 12] if essay else []), *([9, 9] if rasch else []),
+                *([12] if cert else []), *[14] * len(sections)])
+    for row in rows if not dtm else ():
         results.append([
             row["rank"], numbers.get(row["attempt_id"]), row["name"], row["correct"], row["wrong"], row["total"],
-            row["percent"], *([row["dtm_ball"]] if dtm else []), *([row["test_ball"], row["essay_ball"]] if essay else []),
+            row["percent"], *([row["test_ball"], row["essay_ball"]] if essay else []),
             *([row["ball"], row["grade"]] if rasch else []), *([row["cert_percent"]] if cert else []),
             *[row["sections"].get(name) for name in sections],
         ])
@@ -11451,7 +11463,117 @@ def generate_test_report_xlsx(db: Session, test: Test) -> bytes:
 
     buffer = io.BytesIO()
     workbook.save(buffer)
-    return buffer.getvalue()
+    return _xlsx_cache_formula_values(buffer.getvalue(), "xl/worksheets/sheet1.xml", cached_formulas)
+
+
+# DTM natijalari Excel'da: har fan — "to'g'ri" (sariq, qo'lda tuzatiladi) va "ball" (formula) ustunlari.
+# To'g'ri javoblar soni tuzatilsa — fan bali, jami, DTM bali va o'rin Excel'ning o'zida qayta hisoblanadi.
+XLSX_INPUT_FILL = "FFF2CC"  # tuzatsa bo'ladigan katak
+XLSX_CERT_FILL = "DDEBF7"  # sertifikat bo'yicha ball — javoblar soniga bog'liq emas
+
+
+def _dtm_results_columns(rows: list[dict], sections: list[str], dtm_max: float | None) -> tuple[list[str], list[int]]:
+    first = rows[0]["section_scores"]
+    titles, widths = ["O'rin", "Raqam", "Ism-familiya"], [7, 8, 30]
+    for name in sections:
+        info = first[name]
+        weight = f" (×{info['weight']:g})".replace(".", ",") if info.get("weight") else ""
+        # "(majburiy)" qoladi: majburiy va asosiy Matematika ustunlari adashtirilmasin
+        titles += [f"{name}\nto'g'ri ({info['total']} tadan)", f"{name}\nball{weight}"]
+        widths += [15, 13]
+    titles += ["Jami\nto'g'ri", "Xato /\nbo'sh", f"DTM bali\n({dtm_max:g} dan)" if dtm_max else "DTM bali", "Foiz %"]
+    widths += [9, 9, 12, 8]
+    return titles, widths
+
+
+def _fill_dtm_results(sheet, rows: list[dict], sections: list[str], numbers: dict) -> dict[str, float]:
+    """DTM natijalarini formulalar bilan yozadi. Formulalarning hozirgi natijalarini qaytaradi ({"D2": 3, ...})."""
+    from openpyxl.comments import Comment
+    from openpyxl.styles import Alignment, PatternFill
+    from openpyxl.utils import get_column_letter as letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    input_fill = PatternFill("solid", fgColor=XLSX_INPUT_FILL)
+    cert_fill = PatternFill("solid", fgColor=XLSX_CERT_FILL)
+    sheet.row_dimensions[1].height = 45
+    for cell in sheet[1]:
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    last = len(rows) + 1
+    count = len(sections)
+    total_col, wrong_col, dtm_col, percent_col = (letter(4 + 2 * count + shift) for shift in range(4))
+    cached: dict[str, float] = {}
+    any_certificate = False
+    for position, row in enumerate(rows, start=2):
+        scores = row["section_scores"]
+        correct_cells, ball_cells, solved_sum = [], [], 0
+        for index, name in enumerate(sections):
+            score = scores[name]
+            correct_cell, ball_cell = f"{letter(4 + 2 * index)}{position}", f"{letter(5 + 2 * index)}{position}"
+            correct_cells.append(correct_cell)
+            ball_cells.append(ball_cell)
+            solved_sum += score["solved"]
+            sheet[correct_cell] = score["solved"]
+            sheet[correct_cell].fill = input_fill
+            if score.get("certificate") or not score.get("weight"):
+                sheet[ball_cell] = score["ball"]  # sertifikat (yoki bir xil bo'lmagan ballar) — tayyor qiymat
+                if score.get("certificate"):
+                    any_certificate = True
+                    sheet[ball_cell].fill = cert_fill
+                    sheet[ball_cell].comment = Comment(f"{score['certificate']['label']} — ball sertifikat bo'yicha", "Chittak")
+            else:
+                sheet[ball_cell] = f"=ROUND({correct_cell}*{score['weight']:g},2)"
+                cached[ball_cell] = score["ball"]
+        total = row["total"]
+        formulas = {
+            "A": (f"=RANK({dtm_col}{position},${dtm_col}$2:${dtm_col}${last})", row["rank"]),
+            total_col: ("=" + "+".join(correct_cells), solved_sum),
+            wrong_col: (f"={total}-{total_col}{position}", total - solved_sum),
+            dtm_col: ("=" + "+".join(ball_cells), row["dtm_ball"]),
+            percent_col: (f"=ROUND({total_col}{position}/{total}*100,1)", round(solved_sum / total * 100, 1) if total else 0),
+        }
+        sheet[f"B{position}"], sheet[f"C{position}"] = numbers.get(row["attempt_id"]), row["name"]
+        for column, (formula, value) in formulas.items():
+            sheet[f"{column}{position}"] = formula
+            cached[f"{column}{position}"] = value
+
+    # Faqat butun son, 0 dan shu fandagi savollar sonigacha
+    for index, name in enumerate(sections):
+        column = letter(4 + 2 * index)
+        rule = DataValidation(type="whole", operator="between", formula1="0", formula2=str(rows[0]["section_scores"][name]["total"]),
+                              error="To'g'ri javoblar soni — 0 dan shu fandagi savollar sonigacha", showErrorMessage=True)
+        sheet.add_data_validation(rule)
+        rule.add(f"{column}2:{column}{last}")
+
+    sheet.cell(row=last + 2, column=1, value="✏️ Sariq kataklardagi to'g'ri javoblar sonini tuzatsangiz — fan bali, jami, "
+                                             "DTM bali va o'rin o'zi qayta hisoblanadi.")
+    if any_certificate:
+        sheet.cell(row=last + 3, column=1, value="🔵 Ko'k katak — sertifikat bo'yicha ball: to'g'ri javoblar soniga bog'liq emas.")
+    return cached
+
+
+def _xlsx_cache_formula_values(data: bytes, sheet_path: str, values: dict[str, float]) -> bytes:
+    """
+    openpyxl formulaning natijasini faylga yozmaydi: Excel ochganda o'zi hisoblaydi, lekin telefondagi
+    ko'ruvchilar (Telegram, iPhone Quick Look) katakni bo'sh ko'rsatadi. Natija XML'ga qo'lda qo'yiladi.
+    """
+    if not values:
+        return data
+
+    def put(match: re.Match) -> str:
+        value = values.get(match.group(1))
+        return match.group(0) if value is None else f"{match.group(0)[:-len(match.group(4))]}<v>{value!r}</v></c>"
+
+    source = zipfile.ZipFile(io.BytesIO(data))
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
+        for item in source.infolist():
+            content = source.read(item.filename)
+            if item.filename == sheet_path:
+                content = re.sub(r'<c r="([A-Z]+\d+)"([^>]*)><f>([^<]*)</f>(<v\s*/></c>)', put,
+                                 content.decode("utf-8")).encode("utf-8")
+            target.writestr(item, content)
+    return output.getvalue()
 
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
