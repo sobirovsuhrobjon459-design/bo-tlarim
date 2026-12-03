@@ -1,0 +1,63 @@
+"""Orqaga qaytish tarixi (frontend/js/app.js): haqiqiy navigatsiya kodi V8'da, sahifalar soxta."""
+import json
+from pathlib import Path
+
+import pytest
+
+APP_JS = Path(__file__).resolve().parent.parent / "frontend" / "js" / "app.js"
+
+STUBS = r"""
+var window = globalThis; window.scrollY = 0; window.scrollTo = () => {};
+var requestAnimationFrame = () => {}; var exitRootPage = false;
+class Element { constructor(kind) { this.kind = kind; } closest(s) { return s.split(", ").includes(this.kind) ? this : null; } }
+var appElement = { contains: () => true, firstElementChild: {} };
+var listener; var document = { addEventListener: (type, handler) => { listener = handler; } };
+var showToast = () => {}; var confirmLeave = async () => true; var screen = "";
+function showPage(name) { navScrollTarget(); screen = name; navRecordPage(); }
+async function loadHome() { showPage("home"); }
+function renderSchoolClasses() { showPage("classes"); }
+function renderClassStudentsTab(c) { showPage("class" + c.id); }
+function renderClassAttendanceTab(c) { showPage("class" + c.id); }
+function openClassTab(c, tab) { tab === "students" ? renderClassStudentsTab(c) : renderClassAttendanceTab(c); }
+async function renderClass(id, tab) { openClassTab({ id }, tab); }
+async function renderStudentProfile(c, id) { await null; showPage("student" + id); }
+"""
+
+SCENARIO = r"""
+installNavHistory();
+async function tap(kind, action) {
+  let stopped = false;
+  listener({ target: new Element(kind), preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+  if (!stopped && action) await action();
+  for (let i = 0; i < 30; i += 1) await null;
+  return screen;
+}
+async function run(leaveKind) {
+  await loadHome();
+  await tap("x", () => renderSchoolClasses({}));
+  await tap("x", () => renderClass(7, "attendance"));
+  await tap("[data-class-nav]", () => openClassTab({ id: 7 }, "students"));
+  const seen = [];
+  for (const id of [1, 2, 3, 4]) {
+    seen.push(await tap("x", () => renderStudentProfile({ id: 7 }, id)));
+    seen.push(await tap(leaveKind, () => renderClass(7, "students")));
+  }
+  seen.push(await tap(".back-button"), await tap(".back-button"));
+  return seen;
+}
+var result = "";
+run(LEAVE).then((seen) => { result = JSON.stringify(seen); }, (error) => { result = JSON.stringify(String(error.stack)); });
+"""
+
+
+@pytest.mark.parametrize("leave", [".back-button", "x"], ids=["orqaga", "sinf_kartasi"])
+def test_sinfdan_chiqish_oquvchi_profiliga_qaytarmaydi(leave):
+    """Bir necha profil ko'rilgach sinfdan chiqilsa — sinflar ro'yxati ochiladi (profildan qanday chiqilgan bo'lmasin)."""
+    MiniRacer = pytest.importorskip("py_mini_racer").MiniRacer
+    source = APP_JS.read_text(encoding="utf-8")
+    nav = source[source.index("const NAV_DISPATCHERS = ["):source.index("const TOAST_VISIBLE_MS")]
+    context = MiniRacer()
+    context.eval(STUBS + nav + f"\nvar LEAVE = {json.dumps(leave)};\n" + SCENARIO)
+    assert json.loads(context.eval("result")) == [
+        "student1", "class7", "student2", "class7", "student3", "class7", "student4", "class7", "classes", "home",
+    ]

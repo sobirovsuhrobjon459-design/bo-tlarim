@@ -11544,6 +11544,40 @@ def _personal_sheets_pdf(db: Session, test: Test, numbers: set[int] | None = Non
     return generate_answer_sheet_pdf(test, students=students, variants=_variant_names(db, test) or None), len(students)
 
 
+def _sheet_classes_line(db: Session, test: Test, numbers: set[int] | None = None) -> str:
+    """
+    Ismli titullar qaysi sinf(lar)niki — Telegram izohi uchun: "🏫 10-A" yoki "🏫 10-A — 28 ta, 10-B — 25 ta".
+    Sinfga bog'lanmagan (qo'lda qo'shilgan) o'quvchilar aralash bo'lsa — "sinfsiz — 2 ta". Sinf yo'q — bo'sh matn.
+    """
+
+    rows = db.execute(
+        select(Attempt.sheet_number, SchoolClass.id, SchoolClass.name)
+        .select_from(Attempt)
+        .outerjoin(ClassStudent, ClassStudent.id == Attempt.class_student_id)
+        .outerjoin(SchoolClass, SchoolClass.id == ClassStudent.class_id)
+        .where(Attempt.test_id == test.id, Attempt.user_id.is_(None), Attempt.status.in_(("pending", "done")),
+               Attempt.sheet_number.is_not(None))
+    ).all()
+    names: dict[int, str] = {}
+    counts: dict[int | None, int] = {}
+    for number, class_id, name in rows:
+        if numbers is not None and number not in numbers:
+            continue
+        counts[class_id] = counts.get(class_id, 0) + 1
+        if class_id is not None:
+            names[class_id] = name
+    if not names:
+        return ""
+    if len(counts) == 1:
+        return f"🏫 {next(iter(names.values()))}\n"
+    ordered = sorted(names, key=lambda class_id: _class_name_key(names[class_id]))
+    parts = [f"{names[class_id]} — {counts[class_id]} ta" for class_id in ordered]
+    if None in counts:
+        parts.append(f"sinfsiz — {counts[None]} ta")
+    line = ", ".join(parts)
+    return f"🏫 {line if len(line) <= 500 else line[:499] + '…'}\n"  # Telegram izohi 1024 belgidan oshmasin
+
+
 @app.get("/api/teacher/tests/{test_id}/sheet-students")
 def sheet_students(test_id: int, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
     """
@@ -11637,10 +11671,12 @@ def send_answer_sheet_to_telegram(
     test = _get_own_test(db, teacher, test_id)
 
     if personal and not answers:
-        pdf_bytes, count = _personal_sheets_pdf(db, test, _parse_sheet_numbers(numbers))
+        picked = _parse_sheet_numbers(numbers)
+        pdf_bytes, count = _personal_sheets_pdf(db, test, picked)
         _send_pdf_to_telegram(
             user.tg_id, f"{test.code}_ismli_titullar.pdf", pdf_bytes,
-            caption=(f"🧾 Ismli titullar — {count} ta\n📝 {test.title} ({test.code})\n\n"
+            caption=(f"🧾 Ismli titullar — {count} ta\n{_sheet_classes_line(db, test, picked)}"
+                     f"📝 {test.title} ({test.code})\n\n"
                      "Har titulda o'quvchining ismi yozilgan va ID raqami bo'yalgan — chop etib, egasiga tarqating."),
         )
         return {"ok": True}

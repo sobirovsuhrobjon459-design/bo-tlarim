@@ -3302,11 +3302,6 @@ body.keyboard-open .fab {
   color: var(--color-primary);
 }
 
-.answer-sheet .sheet-row.is-answered .sheet-number::after {
-  content: " ✓";
-  font-size: 11px;
-}
-
 .answer-sheet .sheet-row.is-flash {
   animation: row-flash 1.4s ease;
   border-radius: 10px;

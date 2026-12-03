@@ -599,6 +599,8 @@ function showPage(html, { exitRoot = false } = {}) {
       saqlangach tarixdan chiqadi — orqaga qaytilganda bo'sh forma ochilmaydi;
     • pastki menyu bo'limlari (O'quvchilar / Davomat / Sinov) va bir sahifaning
       o'zi (oy almashtirish kabi) yangi qadam emas — joriy yozuv almashadi;
+    • tarixda turgan sinfga qayta kirilsa (o'quvchi profilidagi "SINF" kartasi) — o'sha
+      yozuvga qaytiladi: sinfdan chiqishda oldin ko'rilgan profillar ochilmaydi;
     • test ishlash va skanerlash oynalari tarixga yozilmaydi — ulardagi "←"
       o'z ishini qiladi (masalan, testdan chiqishni so'raydi).
   Tarix bo'sh bo'lsa, "←" avvalgidek o'z manziliga olib boradi.
@@ -654,6 +656,13 @@ function navRestoreScroll(y) {
   requestAnimationFrame(attempt);
 }
 
+// Sinf sahifasi (istalgan tabi) bo'lsa — sinf id'si, aks holda null
+function navClassId(entry) {
+  if (!/^renderClass(Attendance|Students|Results)Tab$/.test(entry.page)) return null;
+  const target = entry.args[0];
+  return Number(target?.id ?? target) || null;
+}
+
 function navRecordPage() {
   const intent = navIntent;
   navIntent = null;
@@ -668,6 +677,10 @@ function navRecordPage() {
   }
   // Xuddi shu sahifa (forma ostida turgani ham) — ikki marta yozilmaydi
   if (top && top.page === intent.page) navHistory.pop();
+  // Shu sinf tarixda bor — unga qaytildi: ustidagi sahifalar (profil va h.k.) tarixdan chiqadi
+  const classId = navClassId(intent);
+  const classIndex = classId ? navHistory.findIndex((entry) => navClassId(entry) === classId) : -1;
+  if (classIndex >= 0) navHistory.length = classIndex;
   navReplace = false;
   navHistory.push(intent);
   if (navHistory.length > NAV_MAX) navHistory.splice(1, navHistory.length - NAV_MAX);
@@ -11363,7 +11376,7 @@ function updateAnsweredCounter() {
   const fill = document.getElementById("answered-progress");
   if (fill) fill.style.width = `${total ? Math.round((answered / total) * 100) : 0}%`;
 
-  // Javob berilgan savol raqami ✓ bilan ajralib turadi — o'quvchi qolganlarini tez topadi
+  // Javob berilgan savol raqami rangi bilan ajralib turadi — o'quvchi qolganlarini tez topadi
   document.querySelectorAll(".answer-sheet .sheet-row").forEach((row) => {
     const rowRefs = [...row.querySelectorAll("[data-ref]")].map((element) => element.dataset.ref);
     const done = rowRefs.length > 0 && rowRefs.every((ref) => String(quizState.answers[ref] || "").trim());
