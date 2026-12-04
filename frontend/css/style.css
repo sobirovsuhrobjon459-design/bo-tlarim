@@ -4133,7 +4133,7 @@ button {
   position: fixed;
   inset: 0;
   z-index: 10070;
-  font-family: "Caveat", "Segoe Print", cursive;
+  font-family: "Shantell Sans", "Segoe Print", cursive;
   animation: guide-in 0.35s ease-out;
 }
 
@@ -4262,19 +4262,19 @@ html.guide-open body {
 }
 
 .guide-title {
-  min-height: 1.05em;
-  font-size: 34px;
+  min-height: 1.1em;
+  font-size: 26px;
   font-weight: 700;
-  line-height: 1.05;
+  line-height: 1.1;
   color: #dcf7b0;
 }
 
 .guide-body {
-  min-height: 2.4em;
+  min-height: 2.6em;
   margin-top: 6px;
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
 .guide-foot {
@@ -4304,7 +4304,7 @@ html.guide-open body {
   border-radius: 14px 18px 12px 20px;
   background: none;
   color: #f4f7ef;
-  font: 700 24px "Caveat", "Segoe Print", cursive;
+  font: 700 18px "Shantell Sans", "Segoe Print", cursive;
   cursor: pointer;
   transition: transform 0.15s;
 }
