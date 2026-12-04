@@ -5231,6 +5231,8 @@ def test_test_hammaga_elon_qilinadi():
 
     started, sent = [], []
     original_start, original_send, original_status = main._start_broadcast, main._telegram_send_message, main._telegram_send_status
+    original_webapp = main.WEBAPP_URL
+    main.WEBAPP_URL = "https://example.com"  # «Testni ochish» tugmasi .env'siz ham chiqsin (Render, toza kompyuter)
     main._start_broadcast = started.append
     main._telegram_send_message = lambda chat_id, text, markup=None, parse_mode=None: sent.append((chat_id, text, markup)) or True
     main._telegram_send_status = lambda chat_id, text, markup=None, parse_mode=None: sent.append((chat_id, text, markup)) or (200, "")
@@ -5274,6 +5276,7 @@ def test_test_hammaga_elon_qilinadi():
         assert "2 ta" in sent[-1][1], sent
     finally:
         main._start_broadcast, main._telegram_send_message, main._telegram_send_status = original_start, original_send, original_status
+        main.WEBAPP_URL = original_webapp
 
 
 def test_kredit_uchun_ikki_karta_korsatiladi():
