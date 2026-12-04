@@ -11613,7 +11613,7 @@ def _xlsx_cache_formula_values(data: bytes, values_by_sheet: dict[str, dict]) ->
             content = source.read(item.filename)
             values = values_by_sheet.get(item.filename)
             if values:
-                content = re.sub(r'<c r="([A-Z]+\d+)"((?: s="\d+")?)><f>([^<]*)</f><v\s*/></c>',
+                content = re.sub(r'<c r="([A-Z]+\d+)"((?: s="\d+")?)><f>([^<]*)</f><v\s*(?:/>|></v>)</c>',
                                  lambda match: put(values, match), content.decode("utf-8")).encode("utf-8")
             target.writestr(item, content)
     return output.getvalue()
