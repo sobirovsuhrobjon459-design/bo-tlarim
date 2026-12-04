@@ -500,6 +500,11 @@ function syncTelegramBackButton() {
 }
 
 function handleTelegramBack() {
+  // Ochiq tanishtiruv (doska) — avval o'shani yopadi
+  if (guideState) {
+    closeGuide(true);
+    return;
+  }
   // Ochiq tasdiq oynasi yoki oyna (sheet) bo'lsa — avval o'shani yopadi
   if (closeActiveConfirm) {
     closeActiveConfirm(false);
@@ -585,6 +590,8 @@ function showPage(html, { exitRoot = false } = {}) {
   exitRootPage = exitRoot;
   syncTelegramBackButton();
   navRecordPage();
+  // Ochiq tanishtiruv (doska) — sahifa fonda qayta chizilsa, belgilar yangi joyiga ko'chadi
+  if (guideState) requestAnimationFrame(guideRelayout);
 }
 
 /*
@@ -1736,6 +1743,7 @@ function renderHome(userName, backendOk) {
   // Mening maktabim: eslangani darhol, yangisi fonda
   drawHomePlaces(document.getElementById("home-places"));
   refreshHomePlaces();
+  maybeGuide("home");
 }
 
 /*
@@ -2189,6 +2197,7 @@ function classHeader(schoolClass, action = "") {
 
 function wireClassTab(schoolClass, tab) {
   showClassNav(tab);
+  maybeGuide("class");
   document.querySelector('[data-action="back-classes"]').addEventListener("click", () =>
     renderSchoolClasses(currentSchool, lastClassesScope)
   );
@@ -5234,6 +5243,7 @@ function renderMySchool(school, { refresh = true } = {}) {
 
   wireSchoolTab("school");
   wireVerifyPromo(school);
+  maybeGuide("school-home");
   document.querySelector('[data-action="fill-subjects"]')?.addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
   document.querySelector('[data-action="fill-phone"]')?.addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
   // Bo'limlar, tezkor amallar va "diqqat" qatorlari — bitta umumiy tinglovchi (keyin qayta chizilsa ham ishlaydi)
@@ -5729,6 +5739,7 @@ async function renderPupilHome() {
     })
   );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
+  maybeGuide("pupil-home");
   document.getElementById("pupil-change-password").addEventListener("click", () => renderPupilPassword());
   document.getElementById("pupil-logout").addEventListener(
     "click",
@@ -10711,6 +10722,7 @@ function drawStudentHome(me, attempts) {
       })
     );
   });
+  maybeGuide("student-home");
 }
 
 /*
@@ -12001,6 +12013,7 @@ function drawTeacherDashboard(me, stats, tests) {
     () => copyToClipboard(stats.referral.link, "📋 Havola nusxalandi")
   );
   document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
+  maybeGuide("teacher-home");
 }
 
 // «Testlar» bo'limi (pastki menyu): jarayondagi va yopilgan testlar. Natijalar — test ichida.
@@ -17370,6 +17383,7 @@ async function renderTestDetail(testId) {
     </div>
     <div id="students-list"></div>
   `);
+  maybeGuide("test-page");
 
   document.querySelector('[data-action="dashboard"]').addEventListener("click", guarded(renderTeacherTests));
   document.getElementById("written-review-button")?.addEventListener("click", guarded(() => renderWrittenOverview(testId)));
@@ -18865,6 +18879,532 @@ async function deliverPdf(basePath, fileName, sentMessage) {
   link.click();
 }
 
+/* ---------- 🧑‍🏫 Yordamchi «doska»: bo'limga birinchi kirganda tanishtiradi ----------
+  Ekran yashil sinf doskasiga aylanadi, Chittak qushi bo'r bilan kerakli tugmani o'rab chizadi,
+  strelka chizadi va qo'lyozmada tushuntiradi. Har bo'lim (GUIDES) bir marta ko'rsatiladi —
+  ko'rilgani shu qurilmada va Telegram CloudStorage'da (boshqa qurilmalarda ham) eslab qolinadi.
+  Akkaunt sahifasidagi «Tanishtiruvni qayta ko'rish» hammasini qaytadan yoqadi.
+  Sahifada yo'q yoki ko'rinmaydigan tugma (masalan kompyuterda yashirin menyu) qadami tashlab ketiladi.
+*/
+const GUIDES = {
+  home: [
+    { hello: true, title: "Salom! Men Chittak", text: "Ilova bilan tanishtirib qo'yaman. Har bo'limga birinchi kirganingizda o'sha bo'limni ham ko'rsataman." },
+    { el: '[data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
+    { el: '[data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
+    { el: '[data-action="student"]', title: "O'quvchi", text: "O'qituvchi bergan kod bilan test ishlash va natijalarni ko'rish." },
+    { el: "#home-account-button", title: "Akkaunt", text: "Token, obuna va qurilmalar. Tanishtiruvni shu yerdan qayta ko'rasiz." },
+    { done: true, title: "Barakalla! Tayyor", text: "Bo'limni tanlang — u yerda ham yordam beraman." },
+  ],
+  "teacher-home": [
+    { el: "#new-test-button", title: "Yangi test", text: "Javoblar kalitini kiritasiz — titul va natijalar o'zi tayyor bo'ladi." },
+    { el: ".hero-stats", title: "Statistika", text: "Testlar, o'quvchilar va o'rtacha natija — bir qarashda." },
+    { el: "#buy-credit-button", title: "Token va obuna", text: "Har bir o'quvchi natijasi — 1 token. Oylik obuna bilan tekshiruv cheksiz." },
+    { el: '#bottom-nav-host [data-nav="list"]', title: "Testlaringiz", text: "Barcha testlar: jarayondagi va yopilgan. Natijalar test ichida." },
+  ],
+  "test-page": [
+    { el: ".hero-code-row", title: "Test kodi", text: "O'quvchilar shu kod bilan kiradi. Bossangiz — nusxalanadi." },
+    { el: "#scan-sheet-button", title: "Skaner", text: "Titulni kameraga tuting — javoblar o'qiladi, natija o'zi yoziladi." },
+    { el: '[data-menu-group="sheets"]', title: "Titullar", text: "Oddiy va ismli titullarni shu yerdan chop etish uchun olasiz." },
+    { el: "#results-button", title: "Natijalar", text: "Ball, o'rin, PDF va Excel — hammasi shu yerda." },
+    { el: "#finish-button", title: "Yakunlash", text: "Hamma varaq tekshirilgach testni yakunlang." },
+  ],
+  "school-home": [
+    { el: ".school-hero", title: "Muassasangiz", text: "Rolingiz va asosiy ko'rsatkichlar shu yerda." },
+    { el: "#student-search-input", title: "Qidiruv", text: "Istalgan o'quvchini ismi yoki ID raqami bilan toping." },
+    { el: "#school-quick-actions", title: "Tezkor amallar", text: "Kundalik ishlar — bir bosishda." },
+    { el: '[data-school-menu="classes-mine"]', title: "Mening sinflarim", text: "O'zingiz kurator bo'lgan sinflar." },
+    { el: '[data-school-menu="teachers"]', title: "Xodimlar", text: "O'qituvchilar ro'yxati va ularni qo'shish." },
+    { el: '#school-nav-host [data-school-nav="profile"]', title: "Profil", text: "Fanlaringiz, telefon raqamingiz va sozlamalar." },
+  ],
+  class: [
+    { el: "#take-attendance-button", title: "Davomat", text: "Darsda kim bor, kim yo'qligini belgilang." },
+    { el: '#class-nav-host [data-class-nav="students"]', title: "O'quvchilar", text: "Ro'yxat, profillar, Excel va login-parollar." },
+    { el: '#class-nav-host [data-class-nav="results"]', title: "Sinov", text: "Sinf testlari va imtihon natijalari." },
+    { el: "#class-settings-button", title: "Sozlamalar", text: "Sinf nomi, kurator va boshqa sozlamalar." },
+  ],
+  "student-home": [
+    { el: "#find-test-button", title: "Test qidirish", text: "O'qituvchi bergan kodni kiriting va testni boshlang." },
+    { el: "#pupil-entry-card", title: "Maktab kabineti", text: "Maktabingiz bergan login bilan kiring: baholar va davomat." },
+    { el: ".student-tabs", title: "Testlaringiz", text: "Jarayondagi va yakunlangan testlar — natijalari bilan." },
+  ],
+  "pupil-home": [
+    { el: '[data-pupil-tab="info"]', title: "Kabinetingiz", text: "Sinfingiz va ma'lumotlaringiz." },
+    { el: '[data-pupil-tab="results"]', title: "Natijalar", text: "Testlardagi ballaringiz shu yerda." },
+    { el: '[data-pupil-tab="attendance"]', title: "Davomat", text: "Qaysi darsda bo'lganingiz." },
+    { el: "#pupil-change-password", title: "Parol", text: "Parolingizni shu yerda almashtirasiz." },
+  ],
+};
+const GUIDE_MIN_STEP_MS = 3000; // har qadam kamida 3 soniya — tugmalar undan oldin chiqmaydi (o'qimay o'tib ketilmasin)
+const GUIDE_STORE_KEY = "chittak-guides-seen";
+const GUIDE_CLOUD_PREFIX = "guide_";
+const GUIDE_SVG_NS = "http://www.w3.org/2000/svg";
+let guideState = null; // ochiq tanishtiruv: { id, steps, index, root, ... }
+let guidesReset = false; // «qayta ko'rish» bosildi — bu safar bulutdagi eski belgilar hisobga olinmaydi
+
+function guideCloud() {
+  try {
+    return telegram?.isVersionAtLeast?.("6.9") ? telegram.CloudStorage : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function guideSeenLocal() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(GUIDE_STORE_KEY) || "[]"));
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function guideIsSeen(id) {
+  if (guideSeenLocal().has(id)) return Promise.resolve(true);
+  const cloud = guidesReset ? null : guideCloud();
+  if (!cloud) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    try {
+      cloud.getItem(GUIDE_CLOUD_PREFIX + id, (error, value) => resolve(!error && Boolean(value)));
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+function markGuideSeen(id) {
+  const seen = guideSeenLocal();
+  seen.add(id);
+  try {
+    localStorage.setItem(GUIDE_STORE_KEY, JSON.stringify([...seen]));
+  } catch (_) {
+    /* xotira yopiq — keyingi safar yana ko'rsatiladi */
+  }
+  try {
+    guideCloud()?.setItem(GUIDE_CLOUD_PREFIX + id, "1");
+  } catch (_) {
+    /* eski Telegram */
+  }
+}
+
+// Akkaunt sahifasidagi «Tanishtiruvni qayta ko'rish»
+function resetGuides() {
+  guidesReset = true;
+  try {
+    localStorage.removeItem(GUIDE_STORE_KEY);
+  } catch (_) {
+    /* xotira yopiq */
+  }
+  try {
+    guideCloud()?.removeItems(Object.keys(GUIDES).map((id) => GUIDE_CLOUD_PREFIX + id));
+  } catch (_) {
+    /* eski Telegram */
+  }
+}
+
+function guideTargetVisible(selector) {
+  const node = selector ? document.querySelector(selector) : null;
+  if (!node) return null;
+  const box = node.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 ? node : null;
+}
+
+/*
+  Sahifa chizilgach chaqiriladi. Biroz kutadi (sahifa animatsiyasi tugasin), sahifa hali o'shami,
+  ustida oyna (sheet, tasdiq) yo'qmi — tekshiradi va bu bo'lim hali ko'rilmagan bo'lsa ochadi.
+*/
+function maybeGuide(id) {
+  if (!GUIDES[id] || guideState) return;
+  const page = appElement.firstElementChild;
+  setTimeout(async () => {
+    if (guideState || appElement.firstElementChild !== page || document.hidden) return;
+    if (document.querySelector(".sheet-backdrop") || closeActiveConfirm) return;
+    if (await guideIsSeen(id)) return;
+    if (guideState || appElement.firstElementChild !== page) return;
+    startGuide(id);
+  }, 750);
+}
+
+function startGuide(id) {
+  const steps = GUIDES[id].filter((step) => step.hello || step.done || guideTargetVisible(step.el));
+  if (!steps.some((step) => step.el)) return; // ko'rsatadigan narsa yo'q
+  const root = document.createElement("div");
+  root.className = "guide-root";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-live", "polite");
+  root.innerHTML = `
+    <div class="guide-spot"></div>
+    <svg class="guide-svg" aria-hidden="true"><defs><filter id="guide-chalk" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.6"/></filter></defs></svg>
+    <div class="guide-text"></div>
+    <div class="guide-bird"><div class="guide-bird-face"><img src="/img/splash-bird.png" alt=""></div></div>`;
+  document.body.appendChild(root);
+  document.documentElement.classList.add("guide-open");
+  guideState = {
+    id,
+    steps,
+    index: 0,
+    root,
+    run: 0,
+    spot: root.querySelector(".guide-spot"),
+    svg: root.querySelector(".guide-svg"),
+    text: root.querySelector(".guide-text"),
+    bird: root.querySelector(".guide-bird"),
+    birdX: window.innerWidth + 60,
+  };
+  guideBirdAt(window.innerWidth + 60, window.innerHeight - 120);
+  root.addEventListener("click", onGuideClick);
+  window.addEventListener("resize", onGuideResize);
+  document.addEventListener("keydown", onGuideKey);
+  telegram?.HapticFeedback?.impactOccurred?.("light");
+  guideShowStep(false);
+}
+
+function closeGuide(markSeen = true) {
+  if (!guideState) return;
+  const { id, root } = guideState;
+  guideState = null;
+  if (markSeen) markGuideSeen(id);
+  window.removeEventListener("resize", onGuideResize);
+  document.removeEventListener("keydown", onGuideKey);
+  document.documentElement.classList.remove("guide-open");
+  root.classList.add("is-leaving");
+  setTimeout(() => root.remove(), 280);
+}
+
+function onGuideClick(event) {
+  const action = event.target.closest("[data-guide]")?.dataset.guide;
+  if (!action || !guideState) return;
+  if (performance.now() - guideState.stepStart < GUIDE_MIN_STEP_MS) return; // 3 soniya o'tmagan
+  if (action === "next") {
+    if (guideState.index >= guideState.steps.length - 1) closeGuide(true);
+    else {
+      guideState.index += 1;
+      guideShowStep(false);
+    }
+  } else if (action === "back") {
+    guideState.index = Math.max(0, guideState.index - 1);
+    guideShowStep(false);
+  } else if (action === "skip") closeGuide(true);
+}
+
+function onGuideKey(event) {
+  if (event.key === "Escape") closeGuide(true);
+}
+
+let guideResizeTimer = null;
+function onGuideResize() {
+  clearTimeout(guideResizeTimer);
+  guideResizeTimer = setTimeout(() => guideState && guideShowStep(true), 150);
+}
+
+// Sahifa fonda qayta chizilsa (yangi ma'lumot) — joriy qadam yangi joyiga darhol qayta chiziladi
+function guideRelayout() {
+  if (!guideState) return;
+  const step = guideState.steps[guideState.index];
+  if (step.el && !guideTargetVisible(step.el)) {
+    closeGuide(false); // boshqa sahifaga o'tildi — keyingi safar yana ko'rsatiladi
+    return;
+  }
+  guideShowStep(true);
+}
+
+function guideBirdAt(x, y) {
+  const state = guideState;
+  if (!state) return;
+  if (Math.abs(x - state.birdX) > 1.5) state.bird.firstElementChild.style.transform = x < state.birdX ? "scaleX(-1)" : "";
+  state.birdX = x;
+  state.bird.style.left = `${x - 32}px`;
+  state.bird.style.top = `${y - 76}px`;
+}
+
+function guideDust(x, y) {
+  const dust = document.createElement("i");
+  dust.className = "guide-dust";
+  dust.style.left = `${x}px`;
+  dust.style.top = `${y}px`;
+  dust.style.setProperty("--dx", `${Math.random() * 16 - 8}px`);
+  dust.style.setProperty("--dy", `${14 + Math.random() * 22}px`);
+  guideState.root.appendChild(dust);
+  setTimeout(() => dust.remove(), 950);
+}
+
+function chalkSmooth(points) {
+  const f = (value) => value.toFixed(1);
+  let d = `M${f(points[0][0])} ${f(points[0][1])}`;
+  for (let k = 1; k < points.length - 1; k += 1) {
+    d += ` Q${f(points[k][0])} ${f(points[k][1])} ${f((points[k][0] + points[k + 1][0]) / 2)} ${f((points[k][1] + points[k + 1][1]) / 2)}`;
+  }
+  const last = points[points.length - 1];
+  return `${d} L${f(last[0])} ${f(last[1])}`;
+}
+
+// Qo'lda chizilgandek aylana: boshi va oxiri bir-birini ozgina o'tib ketadi
+function chalkEllipse(cx, cy, rx, ry) {
+  const points = [];
+  for (let k = 0; k <= 48; k += 1) {
+    const angle = -2.3 + (k / 48) * Math.PI * 2 * 1.13;
+    const wobble = 1 + Math.sin(k * 1.9) * 0.025 + (k / 48) * 0.07;
+    points.push([cx + Math.cos(angle) * rx * wobble, cy + Math.sin(angle) * ry * wobble]);
+  }
+  return chalkSmooth(points);
+}
+
+// Bo'r chizig'i: qush chiziq uchida «yozadi», bo'r changi to'kiladi. instant — darhol (oyna o'lchami o'zgarganda)
+function chalkStroke(d, duration, { bird = false, lime = false, instant = false } = {}) {
+  const state = guideState;
+  return new Promise((resolve) => {
+    const path = document.createElementNS(GUIDE_SVG_NS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", `guide-chalk${lime ? " is-lime" : ""}`);
+    state.svg.appendChild(path);
+    if (instant || reducedMotion() || !duration) {
+      if (bird) {
+        const end = path.getPointAtLength(path.getTotalLength());
+        guideBirdAt(end.x, end.y);
+      }
+      resolve();
+      return;
+    }
+    const length = path.getTotalLength();
+    const run = state.run;
+    path.style.strokeDasharray = length;
+    path.style.strokeDashoffset = length;
+    if (bird) state.bird.classList.add("is-writing");
+    let started = null;
+    let lastDust = 0;
+    const frame = (now) => {
+      if (guideState !== state || state.run !== run) return resolve();
+      if (started === null) started = now;
+      const progress = Math.min(1, (now - started) / duration);
+      const eased = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+      path.style.strokeDashoffset = length * (1 - eased);
+      const point = path.getPointAtLength(length * eased);
+      if (bird) guideBirdAt(point.x, point.y);
+      if (now - lastDust > 32 && progress < 1) {
+        lastDust = now;
+        guideDust(point.x, point.y);
+      }
+      if (progress < 1) requestAnimationFrame(frame);
+      else {
+        state.bird.classList.remove("is-writing");
+        resolve();
+      }
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+function guideWait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : ms));
+}
+
+// Matn qo'lda yozilayotgandek chiqadi
+function guideType(node, text, instant) {
+  const state = guideState;
+  const run = state.run;
+  if (instant || reducedMotion()) {
+    node.textContent = text;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let shown = 0;
+    const timer = setInterval(() => {
+      if (guideState !== state || state.run !== run) {
+        clearInterval(timer);
+        resolve();
+        return;
+      }
+      shown += 2;
+      node.textContent = text.slice(0, shown);
+      if (shown >= text.length) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 24);
+  });
+}
+
+async function guideShowStep(instant) {
+  const state = guideState;
+  if (!state) return;
+  state.run += 1;
+  const run = state.run;
+  const alive = () => guideState === state && state.run === run;
+  if (!instant || !state.stepStart) state.stepStart = performance.now();
+  // Tugmalar qadam boshlanganidan kamida 3 soniya o'tgach chiqadi
+  const showFoot = async (foot) => {
+    const left = GUIDE_MIN_STEP_MS - (performance.now() - state.stepStart);
+    if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+    if (alive()) foot.classList.add("is-on");
+  };
+  const step = state.steps[state.index];
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const pointSteps = state.steps.filter((item) => item.el);
+  const isLast = state.index === state.steps.length - 1;
+
+  // Doska «artiladi»: eski chizgilar so'nadi
+  state.svg.querySelectorAll(".guide-chalk").forEach((path) => {
+    if (instant) path.remove();
+    else {
+      path.classList.add("is-erased");
+      setTimeout(() => path.remove(), 450);
+    }
+  });
+  state.text.classList.remove("is-on");
+
+  // Kerakli tugma ekranga kelsin (pastki menyu doim ko'rinadi)
+  let box = null;
+  if (step.el) {
+    const target = guideTargetVisible(step.el);
+    if (!target) {
+      closeGuide(false);
+      return;
+    }
+    const first = target.getBoundingClientRect();
+    if (!instant && (first.top < 70 || first.bottom > vh - 90)) {
+      target.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      await guideWait(420);
+      if (!alive()) return;
+    }
+    const raw = target.getBoundingClientRect();
+    box = { left: raw.left - 6, top: raw.top - 6, width: raw.width + 12, height: raw.height + 12 };
+    Object.assign(state.spot.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  } else {
+    Object.assign(state.spot.style, { left: `${vw / 2}px`, top: `${vh / 2}px`, width: "0px", height: "0px" });
+  }
+
+  // Matn bloki: avval to'liq matn bilan o'lchanadi, keyin joyiga qo'yiladi
+  const dots = step.el
+    ? `<span class="guide-dots">${pointSteps.map((item) => `<i class="${item === step ? "is-on" : ""}"></i>`).join("")}</span>`
+    : "";
+  const backOrSkip =
+    state.index > 0 && step.el && state.steps[state.index - 1].el
+      ? `<button type="button" class="guide-btn is-plain" data-guide="back">‹ ortga</button>`
+      : isLast
+        ? ""
+        : `<button type="button" class="guide-btn is-plain" data-guide="skip">${step.hello ? "keyinroq" : "o'tkazish"}</button>`;
+  const nextText = step.hello ? "Boshladik →" : isLast ? (step.done ? "Ishni boshlash →" : "Tushunarli ✓") : "Keyingi →";
+  state.text.className = `guide-text${step.el ? "" : " is-center"}`;
+  state.text.innerHTML = `
+    <div class="guide-title">${escapeHtml(step.title)}</div>
+    <div class="guide-body">${escapeHtml(step.text)}</div>
+    <div class="guide-foot">${dots}${backOrSkip}<button type="button" class="guide-btn is-main" data-guide="next">${nextText}</button></div>`;
+  const width = Math.min(420, vw - 36);
+  state.text.style.width = `${width}px`;
+  const textHeight = state.text.offsetHeight;
+
+  let plan;
+  if (!box) {
+    const top = Math.max(40, vh * 0.3);
+    const left = (vw - width) / 2;
+    const mid = vw / 2;
+    plan = { left, top };
+    if (step.done) {
+      const y = top - 30;
+      plan.main = chalkSmooth([[mid - 78, y - 60], [mid - 52, y - 30], [mid - 26, y - 4], [mid + 6, y - 48], [mid + 44, y - 96], [mid + 86, y - 142]]);
+      plan.lime = true;
+    } else {
+      const y = top + 46;
+      const wave = [];
+      for (let k = 0; k <= 30; k += 1) wave.push([mid - 120 + k * 8, y + Math.sin(k * 0.7) * 7]);
+      plan.main = chalkSmooth(wave);
+    }
+  } else {
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    const rx = Math.min(vw / 2 - 6, box.width / 2 + 14);
+    const ry = box.height / 2 + 14;
+    const below = vh - (box.top + box.height) - 96 >= textHeight + 12 || box.top < vh / 2;
+    const top = below
+      ? Math.min(vh - textHeight - 12, box.top + box.height + 96)
+      : Math.max(12, box.top - 96 - textHeight);
+    const left = Math.max(18, Math.min(vw - width - 18, cx - width / 2));
+    const fromX = left + 46;
+    const fromY = below ? top - 8 : top + textHeight + 6;
+    const toX = rx > 90 ? cx - rx * 0.45 : cx;
+    const toY = below ? cy + ry + 2 : cy - ry - 2;
+    const bendX = (fromX + toX) / 2 - 46;
+    const bendY = (fromY + toY) / 2;
+    const angle = Math.atan2(toY - bendY, toX - bendX);
+    plan = {
+      left,
+      top,
+      main: chalkEllipse(cx, cy, rx, ry),
+      arrow: `M${fromX.toFixed(1)} ${fromY.toFixed(1)} Q${bendX.toFixed(1)} ${bendY.toFixed(1)} ${toX.toFixed(1)} ${toY.toFixed(1)}`,
+      heads: [-0.5, 0.5].map(
+        (turn) => `M${toX.toFixed(1)} ${toY.toFixed(1)} L${(toX - Math.cos(angle + turn) * 16).toFixed(1)} ${(toY - Math.sin(angle + turn) * 16).toFixed(1)}`
+      ),
+    };
+  }
+  Object.assign(state.text.style, { left: `${plan.left}px`, top: `${plan.top}px` });
+  // Chizib bo'lgach qush matnning o'ng yuqorisiga qo'nadi — ko'rsatilgan tugmani yopib turmasin
+  const rest = { x: Math.min(vw - 40, plan.left + width - 24), y: Math.max(84, plan.top + 4) };
+  const body = state.text.querySelector(".guide-body");
+  const title = state.text.querySelector(".guide-title");
+  const foot = state.text.querySelector(".guide-foot");
+
+  if (instant) {
+    await chalkStroke(plan.main, 0, { bird: true, lime: plan.lime, instant: true });
+    if (plan.arrow) await chalkStroke(plan.arrow, 0, { instant: true });
+    (plan.heads || []).forEach((head) => chalkStroke(head, 0, { instant: true }));
+    guideBirdAt(rest.x, rest.y);
+    state.text.classList.add("is-on");
+    await showFoot(foot);
+    return;
+  }
+
+  // Qush chiziq boshiga uchib boradi, aylanani chizadi, keyin strelka va matn
+  body.textContent = "";
+  title.textContent = "";
+  await guideWait(state.index === 0 ? 300 : 480);
+  if (!alive()) return;
+  const probe = document.createElementNS(GUIDE_SVG_NS, "path");
+  probe.setAttribute("d", plan.main);
+  state.svg.appendChild(probe);
+  const start = probe.getPointAtLength(0);
+  probe.remove();
+  state.bird.classList.add("is-gliding");
+  guideBirdAt(start.x, start.y);
+  await guideWait(680);
+  if (!alive()) return;
+  state.bird.classList.remove("is-gliding");
+  await chalkStroke(plan.main, 950, { bird: true, lime: plan.lime });
+  if (!alive()) return;
+  if (step.done) guideChalkConfetti();
+  if (plan.arrow) {
+    await chalkStroke(plan.arrow, 500, { bird: true });
+    if (!alive()) return;
+    plan.heads.forEach((head) => chalkStroke(head, 160));
+  }
+  state.bird.classList.add("is-gliding");
+  guideBirdAt(rest.x, rest.y);
+  setTimeout(() => alive() && state.bird.classList.remove("is-gliding"), 700);
+  state.text.classList.add("is-on");
+  await guideType(title, step.title);
+  if (!alive()) return;
+  await guideType(body, step.text);
+  if (!alive()) return;
+  await showFoot(foot);
+}
+
+function guideChalkConfetti() {
+  if (reducedMotion() || !guideState) return;
+  const colors = ["#f4f7ef", "#dcf7b0", "#ffffff", "#bfe6c9"];
+  for (let k = 0; k < 40; k += 1) {
+    const piece = document.createElement("i");
+    piece.className = "guide-confetti";
+    piece.style.left = `${Math.random() * window.innerWidth}px`;
+    piece.style.background = colors[k % colors.length];
+    piece.style.setProperty("--x", `${Math.random() * 160 - 80}px`);
+    piece.style.setProperty("--r", `${Math.random() * 900 - 450}deg`);
+    piece.style.animationDuration = `${1.4 + Math.random() * 1.2}s`;
+    piece.style.animationDelay = `${Math.random() * 0.4}s`;
+    guideState.root.appendChild(piece);
+    setTimeout(() => piece.remove(), 3200);
+  }
+}
+
 /* ---------- Ishga tushirish ---------- */
 
 /*
@@ -19244,8 +19784,19 @@ async function renderAccount() {
         ? `<button class="btn btn-danger" type="button" id="account-logout" style="margin-top:22px">🚪 Akkauntdan chiqish</button>`
         : ""
     }
+    <button class="btn btn-ghost" type="button" id="account-guides" style="margin-top:22px">🧑‍🏫 Tanishtiruvni qayta ko'rish</button>
     <button class="btn btn-ghost" type="button" id="account-delete" style="margin-top:12px;color:#c0392b">🗑 Hisobni o'chirish</button>
   `);
+
+  // Barcha bo'limlar tanishtiruvi qaytadan yoqiladi — bosh sahifadan boshlanadi
+  document.getElementById("account-guides").addEventListener(
+    "click",
+    guarded(async () => {
+      resetGuides();
+      showToast("🧑‍🏫 Har bo'limga kirganingizda yana ko'rsataman");
+      await loadHome();
+    })
+  );
 
   document.querySelector('[data-action="home"]').addEventListener("click", guarded(loadHome));
   document.querySelectorAll("[data-buy]").forEach((button) =>
@@ -19743,6 +20294,10 @@ function renderWebSidebar(active, userName) {
 // Android'ning "orqaga" tugmasi (ilova shu funksiyani chaqiradi):
 // true — ilova ichida orqaga qaytildi, false — ilovadan chiqish mumkin.
 window.appBack = () => {
+  if (guideState) {
+    closeGuide(true); // ochiq tanishtiruv (doska)
+    return true;
+  }
   if (closeActiveConfirm) {
     closeActiveConfirm(false); // ochiq tasdiq oynasi — "Bekor qilish"
     return true;

@@ -4127,3 +4127,246 @@ button {
 .broadcast-sheet .btn + .btn {
   margin-top: 8px;
 }
+
+/* ---------- 🧑‍🏫 Yordamchi «doska» (GUIDES, app.js) ---------- */
+.guide-root {
+  position: fixed;
+  inset: 0;
+  z-index: 10070;
+  font-family: "Caveat", "Segoe Print", cursive;
+  animation: guide-in 0.35s ease-out;
+}
+
+.guide-root.is-leaving {
+  opacity: 0;
+  transition: opacity 0.28s;
+}
+
+html.guide-open,
+html.guide-open body {
+  overflow: hidden;
+}
+
+@keyframes guide-in {
+  from { opacity: 0; }
+}
+
+/* Yashil sinf doskasi: ko'rsatilayotgan tugma atrofidan boshqa hammasi doska bilan qoplanadi */
+.guide-spot {
+  position: fixed;
+  border-radius: 24px;
+  pointer-events: none;
+  box-shadow: 0 0 0 200vmax rgba(24, 58, 40, 0.93);
+  transition: left 0.7s cubic-bezier(0.22, 0.9, 0.25, 1), top 0.7s cubic-bezier(0.22, 0.9, 0.25, 1),
+    width 0.7s cubic-bezier(0.22, 0.9, 0.25, 1), height 0.7s cubic-bezier(0.22, 0.9, 0.25, 1);
+}
+
+.guide-svg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.guide-chalk {
+  fill: none;
+  stroke: #f4f7ef;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.93;
+  filter: url(#guide-chalk);
+  transition: opacity 0.45s;
+}
+
+.guide-chalk.is-lime {
+  stroke: #dcf7b0;
+}
+
+.guide-chalk.is-erased {
+  opacity: 0;
+}
+
+.guide-dust {
+  position: fixed;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #f4f7ef;
+  pointer-events: none;
+  animation: guide-dust 0.9s ease-in forwards;
+}
+
+@keyframes guide-dust {
+  to { transform: translate(var(--dx), var(--dy)); opacity: 0; }
+}
+
+/* Chittak qushi bo'r ushlab turadi; chizayotganda qo'li qimirlaydi */
+.guide-bird {
+  position: fixed;
+  width: 74px;
+  pointer-events: none;
+}
+
+.guide-bird.is-gliding {
+  transition: left 0.65s cubic-bezier(0.22, 0.9, 0.25, 1), top 0.65s cubic-bezier(0.22, 0.9, 0.25, 1);
+}
+
+.guide-bird-face {
+  transition: transform 0.2s;
+}
+
+.guide-bird img {
+  display: block;
+  width: 100%;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
+}
+
+.guide-bird.is-writing img {
+  animation: guide-scribble 0.12s ease-in-out infinite alternate;
+}
+
+@keyframes guide-scribble {
+  to { transform: rotate(-6deg) translateY(2px); }
+}
+
+.guide-bird::after {
+  content: "";
+  position: absolute;
+  left: 30px;
+  bottom: -8px;
+  width: 6px;
+  height: 18px;
+  border-radius: 2px;
+  background: #fbfdf7;
+  transform: rotate(22deg);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+}
+
+/* Qo'lyozma matn */
+.guide-text {
+  position: fixed;
+  color: #f4f7ef;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.guide-text.is-on {
+  opacity: 1;
+}
+
+.guide-text.is-center {
+  text-align: center;
+}
+
+.guide-title {
+  min-height: 1.05em;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #dcf7b0;
+}
+
+.guide-body {
+  min-height: 2.4em;
+  margin-top: 6px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.guide-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.3s, transform 0.3s;
+}
+
+.guide-text.is-center .guide-foot {
+  justify-content: center;
+}
+
+.guide-foot.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.guide-btn {
+  min-height: 44px;
+  padding: 2px 18px 4px;
+  border: 2.5px solid rgba(244, 247, 239, 0.85);
+  border-radius: 14px 18px 12px 20px;
+  background: none;
+  color: #f4f7ef;
+  font: 700 24px "Caveat", "Segoe Print", cursive;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+
+.guide-btn:active {
+  transform: scale(0.94);
+}
+
+.guide-btn.is-main {
+  border-color: #dcf7b0;
+  color: #dcf7b0;
+}
+
+.guide-btn.is-plain {
+  border-color: transparent;
+  color: rgba(244, 247, 239, 0.72);
+}
+
+.guide-dots {
+  display: flex;
+  flex: 1;
+  gap: 7px;
+}
+
+.guide-text.is-center .guide-dots {
+  flex: none;
+}
+
+.guide-dots i {
+  width: 9px;
+  height: 9px;
+  border: 2px solid rgba(244, 247, 239, 0.7);
+  border-radius: 50%;
+}
+
+.guide-dots i.is-on {
+  border-color: #dcf7b0;
+  background: #dcf7b0;
+}
+
+.guide-confetti {
+  position: fixed;
+  top: -14px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: guide-fall 1.8s cubic-bezier(0.25, 0.6, 0.4, 1) forwards;
+}
+
+@keyframes guide-fall {
+  to { transform: translate(var(--x), 110vh) rotate(var(--r)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-root,
+  .guide-spot,
+  .guide-bird,
+  .guide-bird img,
+  .guide-text,
+  .guide-foot {
+    animation: none;
+    transition: none;
+  }
+}
