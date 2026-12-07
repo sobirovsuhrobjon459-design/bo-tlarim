@@ -4191,18 +4191,20 @@ async function downloadFile(path, fileName) {
 
 async function sendAttendance(attendance, format) {
   if (format === "text") {
-    // Matn — bot o'qituvchining chatiga yuboradi (nusxalash ba'zi webview'larda ishlamaydi)
+    // Matn — Telegram ichida ulashish oynasi (kanal/guruhni tanlab uzatish)
+    if (telegram?.initData && telegram?.openTelegramLink) {
+      const { text } = await api(`/api/attendance/${attendance.id}/text`);
+      openExternalLink(`https://t.me/share/url?url=${encodeURIComponent(" ")}&text=${encodeURIComponent(text)}`);
+      return;
+    }
+    // Ilovada nusxalash webview'da ishlamaydi — bot o'qituvchining chatiga yuboradi
     if (sendsViaBot()) {
       await api(`/api/attendance/${attendance.id}/send?format=text`, { method: "POST", body: {} });
       showToast("✅ Davomat matni bot chatiga yuborildi");
       return;
     }
     const { text } = await api(`/api/attendance/${attendance.id}/text`);
-    if (telegram?.openTelegramLink) {
-      openExternalLink(`https://t.me/share/url?url=${encodeURIComponent(" ")}&text=${encodeURIComponent(text)}`);
-    } else {
-      await copyToClipboard(text, "📋 Davomat matni nusxalandi");
-    }
+    await copyToClipboard(text, "📋 Davomat matni nusxalandi");
     return;
   }
 
