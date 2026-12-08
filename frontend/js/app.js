@@ -14352,7 +14352,7 @@ function mergeScan(scan, collected) {
     merged.numberStatus = scan.sheet_number ? scan.sheet_number_status : merged.numberStatus || scan.sheet_number_status;
     merged.pageMismatch = null;
   } else if (scan.sheet_number) {
-    // Milliy sertifikat tituli: 2-betda ham ID bor — betlar aralashmasin (boshqa o'quvchining 2-beti)
+    // Ismli titulning keyingi betlarida ID shtrix-koddan keladi — betlar aralashmasin (boshqa o'quvchining beti)
     if (!merged.sheetNumber) {
       merged.sheetNumber = scan.sheet_number; // 1-betdagi ID o'qilmagan bo'lsa — 2-betdagisi olinadi
       merged.numberStatus = scan.sheet_number_status;
@@ -14402,7 +14402,7 @@ function scanPileLabel(key, merged) {
 function collectScanPage(testId, scan, collected) {
   if ((scan.page_count || 1) <= 1 || !scan.barcode) return { merged: mergeScan(scan, collected), complete: true };
   const pile = scanPileOf(testId);
-  // Raqamli bo'sh titul: betlar nusxa raqami bo'yicha yig'iladi (ID — 1–2-betda o'quvchi bo'yagani)
+  // Raqamli bo'sh titul: betlar nusxa raqami bo'yicha yig'iladi (ID — 1-betda o'quvchi bo'yagani)
   const serial = scan.barcode.serial || 0;
   // Raqamsiz bo'sh titulning ID'siz beti (esse, yechim) — hozirgina skanerlangan o'quvchiniki deb olinadi
   const key = serial
@@ -17590,7 +17590,7 @@ async function renderTestDetail(testId) {
   document.getElementById("answer-sheet-button")?.addEventListener(
     "click",
     guarded(() =>
-      (test.sheet_pages || 1) >= 3
+      (test.sheet_pages || 1) >= 2
         ? openBlankCopiesSheet(testId, test)
         : deliverPdf(
             `/api/teacher/tests/${testId}/answer-sheet`,
@@ -19048,7 +19048,7 @@ function openPersonalSheetsPicker(students, hasAttendance, send) {
   );
 }
 
-// Ko'p betli (3–5) Milliy sertifikat tituli: bo'sh titul raqamli nusxalarda — 3–5-betlarda ID yo'q, skaner ularni
+// Ko'p betli (2–5) Milliy sertifikat tituli: bo'sh titul raqamli nusxalarda — 2–5-betlarda ID yo'q, skaner ularni
 // shtrix-koddagi nusxa raqami bo'yicha o'z egasiga yig'adi. Shuning uchun har nusxa alohida chop etiladi
 function openBlankCopiesSheet(testId, test) {
   const suggested = Math.min(300, Math.max(1, (test.students || []).length || 30));

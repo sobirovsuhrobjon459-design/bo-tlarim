@@ -4993,8 +4993,9 @@ def _draw_sheet_brand(sheet, card_bottom: float) -> None:
 # 33–35 (A–F), 36–45 — yozma (a, b); Geografiya, Kimyo, Biologiya, Ona tili, Rus tili — o'z ko'rinishida. DTM, erkin — eski titulda.
 #   1-bet: fan, o'quvchi ID (4 xona), variant, test ma'lumoti; 1–35 doirachalar; diqqat, bo'yash namunasi, F.I.O.;
 #          dalolatnoma (imtihondagidek).
-#   2-bet: o'quvchi ID — 1-betdagi blokning o'zi, chapga 90° burilgan; 36–45 yozish kataklari (ichi och katakchali).
-#          ID ikkala betda: skaner 2-bet qaysi o'quvchiniki ekanini biladi (betlar aralashsa — ogohlantiradi).
+#   2-bet: sarlavhadan keyin darhol 36–45 yozish kataklari (ichi och katakchali) — ID bloki yo'q, joy to'liq javobga.
+#          Bet egasi shtrix-koddan bilinadi: ismli titulda — o'quvchi ID, bo'sh titulda — nusxa raqami (1-betdagi
+#          bo'yalgan ID shu raqam bo'yicha 2-betga ham o'tadi).
 # Chiziq va halqalar — to'q sariq (qora-oqda kulrang: skaner halqalarni ko'radi), doiracha ichidagi harf/raqam —
 # och (skaner uchun "qog'oz"), katakchalar — undan ham och (yozuvga xalaqit bermaydi, katak "bo'sh" deb o'qiladi).
 # Skaner belgilari (burchak va chet kvadratlari, pastki kod) — boshqa titullardagidek qora va o'sha joyda.
@@ -5010,7 +5011,7 @@ MS15_WIDE_RADIUS = 5.8      # A–F doirachasi (ustunga sig'ishi uchun biroz kic
 MS15_ROW = 29.0             # 1–35 qatorlari oralig'i
 MS15_ID_RADIUS = 5.6
 MS15_ID_STEP = 13.6         # ID raqamlari (1 … 9, 0) oralig'i
-MS15_ID_BLOCK = (120.0, 186.0)  # ID bloki (eni, bo'yi) — 2-betda shu blok yotqizilgan
+MS15_ID_BLOCK = (120.0, 186.0)  # 1-betdagi ID bloki (eni, bo'yi)
 MS15_SUBJECTS = ("Matematika", "Fizika", "Kimyo", "Biologiya", "Tarix", "Geografiya")
 MS15_WRITTEN = [f"{number}{part}" for number in range(36, 46) for part in "ab"]
 # Titul tayyor (imtihondagi 2-beti tasdiqlangan) fanlar; qolganlari — o'z namunasi kelguncha eski titulda
@@ -5058,13 +5059,13 @@ def _ms15_layout() -> dict:
     grid = grid_top - (7 * MS15_ROW + 14)    # 1–35
     notes_top = grid - 10
     notes = notes_top - 132                  # diqqat | F.I.O.
-    id_band = header - (MS15_ID_BLOCK[0] + 12)  # 2-bet: yotqizilgan ID bloki bandi
-    warn = id_band - 8 - 40                  # 2-bet: "Talabgor diqqatiga" bandi
+    page2_top = header                       # 2-bet mazmuni sarlavhadan keyin darhol boshlanadi (ID bandi yo'q)
+    warn = page2_top - 8 - 40                # 2-bet: "Talabgor diqqatiga" bandi
     middle = (left + right) / 2
     return {
         "width": width, "height": height, "left": left, "right": right, "top": height - MS15_TOP,
         "bottom": MS15_MARGIN, "header": header, "info": info, "grid_top": grid_top, "grid": grid,
-        "notes_top": notes_top, "notes": notes, "middle": middle, "id_band": id_band, "warn": warn,
+        "notes_top": notes_top, "notes": notes, "middle": middle, "page2_top": page2_top, "warn": warn,
         # Skaner o'qituvchiga ko'rsatadigan ism rasmi (tepadan sanalgan): 1-betdagi F.I.O. qismi
         "name_area": (middle + 8, height - (notes_top - 24), right - 8, height - (notes + 4)),
     }
@@ -5169,22 +5170,13 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
             sheet.setFont(SHEET_SANS_BOLD, size)
             sheet.drawCentredString(x, y - size * 0.36, label)
 
-    def id_block(origin, flat: bool) -> None:
-        """
-        O'quvchi ID bloki: yozuv, 4 ta yozish katagi, ostida har xonaga 1 … 9, 0. flat (2-bet) — chapga 90°
-        burilgan: yozuv va kataklar chapda, raqamlar o'ngga qarab; 1-xona — eng pastki qator.
-        """
+    def id_block(origin) -> None:
+        """O'quvchi ID bloki (1-bet): yozuv, 4 ta yozish katagi, ostida har xonaga 1 … 9, 0."""
 
         block_width, block_height = MS15_ID_BLOCK
         x0, y0 = origin
-
-        def place(u: float, v: float) -> tuple[float, float]:  # blok ichidagi nuqta → varaqdagi joyi
-            return (x0 - v, y0 + u) if flat else (x0 + u, y0 + v)
-
         sheet.saveState()
         sheet.translate(x0, y0)
-        if flat:
-            sheet.rotate(90)
         text(block_width / 2, block_height - 12, "O‘quvchi ID raqami", 7.4)
         for column in range(4):
             u = block_width / 2 + (column - 1.5) * 22
@@ -5197,9 +5189,8 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
             for row, digit in enumerate([1, 2, 3, 4, 5, 6, 7, 8, 9, 0]):  # imtihon varag'idagidek: 1 … 9, 0
                 v = block_height - 54 - row * MS15_ID_STEP
                 bubble(u, v, str(digit), bool(digits) and int(digits[column]) == digit, MS15_ID_RADIUS, 6.2)
-                x, y = place(u, v)
                 note({"ref": f"id{column}", "label": "ID", "kind": "id", "letter": str(digit),
-                      "x": x, "y": y, "r": MS15_ID_RADIUS})
+                      "x": x0 + u, "y": y0 + v, "r": MS15_ID_RADIUS})
         sheet.restoreState()
 
     def name_lines(x1: float, x2: float, first: float, gap: float, captions: list[str]) -> None:
@@ -5250,10 +5241,12 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
                        BARCODE_HEIGHT, stroke=0, fill=1)
             run_start = None
     total = len(plan["pages"])
+    # Kod ostidagi yozuv: 1-betda — ID (u yerda ID bloki bilan birga); keyingi betlarda ID yo'q — ismli titulda
+    # o'quvchi ismi (qog'ozni egasiga tarqatish uchun), bo'sh titulda — nusxa raqami
+    owner = (f"ID {number:04d}" if page == 1 else student[1][:40]) if number else f"№ {serial:04d}" if serial else ""
     text(bar_left + len(bars) * BARCODE_MODULE / 2, header + 4.5,
-         f"ID {number:04d} · {page}/{total}-bet" if number else
-         f"№ {serial:04d} · {page}/{total}-bet" if serial else f"{page}/{total}-bet", 6.2,
-         color=colors.black)
+         f"{owner} · {page}/{total}-bet" if owner else f"{page}/{total}-bet", 6.2, color=colors.black,
+         room=len(bars) * BARCODE_MODULE + 24)
     note({"ref": "barcode", "label": "Shtrix-kod", "kind": "barcode", "letter": "",
           "x": bar_left, "y": bar_bottom + BARCODE_HEIGHT / 2, "w": len(bars) * BARCODE_MODULE, "h": BARCODE_HEIGHT,
           "r": 0})
@@ -5273,7 +5266,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
             y = header - 40 - index * 20
             bubble(left + 16, y, "")
             text(left + 28, y - 3, name, 8.5, SHEET_SANS, "left", colors.HexColor("#333333"))
-        id_block((fan_right, header - MS15_ID_BLOCK[1] - 4), flat=False)
+        id_block((fan_right, header - MS15_ID_BLOCK[1] - 4))
         if shown_variants:
             middle = (id_right + test_left) / 2
             text(middle, header - 16, "Variant", 7.4)
@@ -5370,18 +5363,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
         _draw_ms15_essay(sheet, layout, page, student, text, frame, rule, note)
         return
 
-    # ===== 2-bet =====
-    # 1) Yotqizilgan ID bloki (chapda) | F.I.O.
-    id_band = layout["id_band"]
-    frame(left, id_band, right - left, header - id_band)
-    split = left + MS15_ID_BLOCK[1] + 12
-    rule(split, id_band, split, header)
-    id_block((left + 6 + MS15_ID_BLOCK[1], id_band + 6), flat=True)
-    middle = (split + right) / 2
-    text(middle, header - 16, "TALABGOR TOMONIDAN TO‘LDIRILADI", 7.4)
-    text(middle, header - 30, "(ID raqami 1-betdagi bilan bir xil bo‘lsin)", 6.8, SHEET_SANS)
-    name_lines(split, right, header - 66, 40, ["(Familiya)", "(Ismi)"])
-
+    # ===== 2-bet ===== ID bloki va F.I.O. yo'q: bet egasi shtrix-koddan bilinadi, joy to'liq yozma javoblarga
     if plan.get("native"):
         _draw_ms15_native(sheet, plan, layout, text, frame, rule, note)
         return
@@ -5392,7 +5374,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
         _draw_ms15_cells(sheet, plan, layout, text, frame, rule, note)
         return
 
-    # 2) "Talabgor diqqatiga" | "Diqqat, yozilmasin" (imtihondagidek — tekshiruvchi ustuni)
+    # 1) "Talabgor diqqatiga" | "Diqqat, yozilmasin" (imtihondagidek — tekshiruvchi ustuni)
     warn, side = layout["warn"], 66
     frame(left, warn, right - left, 40)
     rule(right - side, warn, right - side, warn + 40)
@@ -5401,7 +5383,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
     text(right - side / 2, warn + 23, "DIQQAT", 8)
     text(right - side / 2, warn + 11, "YOZILMASIN", 6.6, SHEET_SANS)
 
-    # 3) 36–45 (Rus tili — 36–44): a) va b) yozish kataklari — skaner rasm qilib qirqadi (AI yoki o'qituvchi o'qiydi)
+    # 2) 36–45 (Rus tili — 36–44): a) va b) yozish kataklari — skaner rasm qilib qirqadi (AI yoki o'qituvchi o'qiydi)
     written_top = warn - 8
     frame(left, bottom, right - left, written_top - bottom)
     rule(right - side, bottom, right - side, written_top)
@@ -5450,7 +5432,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
 
 def _draw_ms15_cells(sheet, plan: dict, layout: dict, text, frame, rule, note) -> None:
     """
-    Tarix 2-beti (ID bandidan pastda): eslatma va to'ldirish namunasi, so'ng 36–45 — har savolda a) va b)
+    Tarix 2-beti (sarlavhadan pastda): eslatma va to'ldirish namunasi, so'ng 36–45 — har savolda a) va b)
     ostma-ost, har biri bir qator katakchalar (bitta katakka bitta belgi). Skaner har qatorni rasm qilib qirqadi.
     Katakchalar orasidagi chiziq och — bo'sh qator "bo'sh" deb o'qiladi; qator ramkasi to'q (skaner uchun chegara).
     """
@@ -5462,7 +5444,7 @@ def _draw_ms15_cells(sheet, plan: dict, layout: dict, text, frame, rule, note) -
     side = 70 if geo else 0
 
     # 1) Eslatma va namuna
-    note_top = layout["id_band"] - 8
+    note_top = layout["page2_top"] - 8
     note_bottom = note_top - 58
     frame(left, note_bottom, right - left, note_top - note_bottom)
     words, lines, current = note_text.split(), [], ""
@@ -5532,7 +5514,7 @@ def _draw_ms15_cells(sheet, plan: dict, layout: dict, text, frame, rule, note) -
 
 def _draw_ms15_native(sheet, plan: dict, layout: dict, text, frame, rule, note) -> None:
     """
-    Ona tili 2-beti (ID bandidan pastda): eslatma va namuna katakchalari; 36–39 — bitta qator, 40–44 — a) va b)
+    Ona tili 2-beti (sarlavhadan pastda): eslatma va namuna katakchalari; 36–39 — bitta qator, 40–44 — a) va b)
     qatorlari, har qatorda 14 ta alohida katakcha; o'ngda "Diqqat! Yozilmasin" ustuni (imtihondagidek).
     Katakchalar chizig'i och — bo'sh qator skanerda "bo'sh" deb o'qiladi.
     """
@@ -5542,7 +5524,7 @@ def _draw_ms15_native(sheet, plan: dict, layout: dict, text, frame, rule, note) 
     dark = colors.HexColor("#333333")
 
     # 1) Eslatma, namuna va "Diqqat! Yozilmasin" belgisi
-    note_top = layout["id_band"] - 8
+    note_top = layout["page2_top"] - 8
     note_bottom = note_top - 70
     frame(left, note_bottom, right - left, note_top - note_bottom)
     words, lines, current = MS15_NATIVE_NOTE.split(), [], ""
@@ -5641,11 +5623,11 @@ def _ms15_wrap(value: str, width: float, size: float) -> list[str]:
 
 
 def _draw_ms15_short(sheet, plan: dict, layout: dict, text, frame, rule, note) -> None:
-    """Kimyo/Biologiya 2-beti (ID bandidan pastda): eslatma va namuna; 36–40 — har biri bir qator katakcha."""
+    """Kimyo/Biologiya 2-beti (sarlavhadan pastda): eslatma va namuna; 36–40 — har biri bir qator katakcha."""
 
     left, right, bottom = layout["left"], layout["right"], layout["bottom"]
     dark = colors.HexColor("#333333")
-    note_top = layout["id_band"] - 8
+    note_top = layout["page2_top"] - 8
     note_bottom = note_top - 64
     frame(left, note_bottom, right - left, note_top - note_bottom)
     for index, line in enumerate(_ms15_wrap(MS15_SCIENCE_NOTE, right - left - 16, 7.6)[:2]):
@@ -11790,12 +11772,12 @@ def _sheet_page_count(db: Session, test: Test) -> int:
 
 def _blank_copies(db: Session, test: Test, copies: int) -> list[BlankCopy] | None:
     """
-    Raqamli bo'sh titullar (3 va undan ko'p betli Milliy sertifikat tituli): har nusxaga o'z raqami — 3–5-betlarda
-    ID yo'q, skaner ularni shtrix-koddagi nusxa raqami bo'yicha 1–2-betdagi ID egasiga yig'adi. Raqamlar testda
-    davom etadi (qayta yuklansa takrorlanmaydi). Kerak bo'lmasa — None (bitta oddiy bo'sh titul).
+    Raqamli bo'sh titullar (ko'p betli Milliy sertifikat tituli): har nusxaga o'z raqami — 2–5-betlarda ID yo'q,
+    skaner ularni shtrix-koddagi nusxa raqami bo'yicha 1-betdagi ID egasiga yig'adi. Raqamlar testda davom etadi
+    (qayta yuklansa takrorlanmaydi). Kerak bo'lmasa — None (bitta oddiy bo'sh titul).
     """
 
-    if copies <= 0 or _sheet_page_count(db, test) < 3:
+    if copies <= 0 or _sheet_page_count(db, test) < 2:
         return None
     copies = min(copies, BLANK_COPIES_LIMIT)
     start = test.sheet_serial or 0

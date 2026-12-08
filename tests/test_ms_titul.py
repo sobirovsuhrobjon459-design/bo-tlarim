@@ -2,7 +2,7 @@
 15-versiya: Milliy sertifikat tituli (2 bet) — chizilishi va skanerlanishi.
 
 Matematika, Fizika, Tarix (shu tuzilishdagi) oflayn testi (1–32 A–D, 33–35 A–F, 36–45 a/b) imtihondagidek
-2 betlik titulda chiqadi: 1-betda ID, variant va 1–35; 2-betda yotqizilgan ID va 36–45 yozish kataklari.
+2 betlik titulda chiqadi: 1-betda ID, variant va 1–35; 2-betda ID yo'q (egasi shtrix-koddan) — faqat 36–45 yozish kataklari.
 """
 
 import base64
@@ -95,18 +95,20 @@ def test_milliy_sertifikat_tituli_ikki_betli():
         if bubble["kind"] == "single":
             questions.setdefault(bubble["ref"], []).append(bubble["letter"])
     assert len(questions) == 35 and questions[1] == list("ABCD") and questions[35] == list("ABCDEF")
-    for page in (1, 2):  # ID ikkala betda: 4 xona × 10 raqam; burchak/chet belgilari va kod — har betda
-        ids = [b for b in by_page[page] if b["kind"] == "id"]
-        assert len(ids) == 40 and {b["ref"] for b in ids} == {"id0", "id1", "id2", "id3"}
+    # ID faqat 1-betda: 4 xona × 10 raqam; 2-betda yo'q (bet egasi shtrix-koddan bilinadi)
+    ids = [b for b in by_page[1] if b["kind"] == "id"]
+    assert len(ids) == 40 and {b["ref"] for b in ids} == {"id0", "id1", "id2", "id3"}
+    assert not any(b["kind"] == "id" for b in by_page[2])
+    for page in (1, 2):  # burchak/chet belgilari va kod — har betda
         assert sum(b["kind"] == "mark" for b in by_page[page]) == 20 and any(b["kind"] == "code" for b in by_page[page])
     written = [b for b in by_page[2] if b["kind"] == "write"]
     assert [b["label"] for b in written] == [f"{n}{p}" for n in range(36, 46) for p in "ab"]
     assert not any(b["kind"] == "write" for b in by_page[1])
     assert all(b["w"] > 150 and b["h"] > 30 for b in written)  # yozishga yetarli katta
-    # 2-betdagi ID — yotqizilgan: har xona bitta gorizontal qator (1-betda — tik ustun)
-    for page, along in ((1, "y"), (2, "x")):
-        row = [b for b in by_page[page] if b["ref"] == "id0"]
-        assert len({round(b["x" if along == "y" else "y"]) for b in row}) == 1
+    # 1-betda ID — har xona tik ustun
+    assert len({round(b["x"]) for b in by_page[1] if b["ref"] == "id0"}) == 1
+    # 2-betda yozma kataklar sarlavhadan keyin darhol boshlanadi: 36-qator varaqning yuqori qismida
+    assert min(b["y"] for b in written if b["label"] == "36a") > main.A4[1] - 200
 
     pdf = client.get(f"/api/teacher/tests/{test_id}/answer-sheet", headers=as_user(555))
     pages = fitz.open(stream=pdf.content, filetype="pdf")
@@ -114,20 +116,23 @@ def test_milliy_sertifikat_tituli_ikki_betli():
     first, second = pages[0].get_text(), pages[1].get_text()
     assert "JAVOBLAR VARAQASI" in first and "MILLIY SERTIFIKAT" in first and "Sinov test" in first
     assert "DALOLATNOMASI" in first and "36–45: YOZMA JAVOBLAR" in second and "YOZILMASIN" in second
+    assert "ID raqami" not in second and "TOMONIDAN" not in second
 
     # Variantli test: 1-betda variant doirachalari (ko'pi bilan 4 ta)
     _, bubbles = _sheet(test_id, variants=["A", "B", "C"])
     assert [b["letter"] for b in bubbles if b["kind"] == "variant"] == ["A", "B", "C"]
     assert all(b["page"] == 1 for b in bubbles if b["kind"] == "variant")
 
-    # Ismli titul: har o'quvchiga 2 bet, ID ikkala betda bo'yalgan
+    # Ismli titul: har o'quvchiga 2 bet; ID faqat 1-betda, 2-betda shtrix-kod ostida — ismi (ID'siz)
     pdf, _ = _sheet(test_id, students=[(17, "Aliyev Vali"), (18, "Karimova Zeb")])
     named = fitz.open(stream=pdf, filetype="pdf")
     assert len(named) == 4 and "Aliyev Vali" in named[1].get_text() and "Karimova Zeb" in named[2].get_text()
+    assert "ID 0017 · 1/2-bet" in named[0].get_text() and "Aliyev Vali · 2/2-bet" in named[1].get_text()
+    assert "0017" not in named[1].get_text() and "ID raqami" not in named[1].get_text()
 
 
 def test_milliy_sertifikat_tituli_skanerlanadi():
-    """1-bet: ID, 1–35 javoblar; 2-bet: o'sha ID va yozma kataklar rasmi (yozilgani — bo'sh emas)."""
+    """1-bet: ID, 1–35 javoblar; 2-bet: yozma kataklar rasmi (yozilgani — bo'sh emas), ID yo'q."""
 
     from backend.omr import written_is_blank
 
@@ -146,11 +151,11 @@ def test_milliy_sertifikat_tituli_skanerlanadi():
     assert body["sheet_number"] == 1234 and body["page_count"] == 2 and body["written"] == []
     assert body["name_image"].startswith("data:image/png")
 
-    photo = _photo(pdf, bubbles, 2, _id_marks(1234), writing={"36a": "2√3", "41b": "-1/2"})
+    photo = _photo(pdf, bubbles, 2, {}, writing={"36a": "2√3", "41b": "-1/2"})
     second = client.post(f"{base}/scan", json={"image_base64": photo, "page": 2}, headers=as_user(555))
     assert second.status_code == 200, second.text
     body = second.json()
-    assert body["sheet_number"] == 1234 and body["answers"] == {}
+    assert not body["sheet_number"] and body["answers"] == {} and body["page"] == 2
     images = {item["label"]: item["image"] for item in body["written"]}
     assert len(images) == 20
     assert not written_is_blank(images["36a"]) and not written_is_blank(images["41b"])
@@ -176,10 +181,10 @@ def test_tarix_tituli_katakchali():
     a, b = (next(item for item in written if item["label"] == label) for label in ("36a", "36b"))
     assert a["x"] == b["x"] and a["y"] > b["y"]  # b) — a) ning ostida
 
-    photo = _photo(pdf, bubbles, 2, _id_marks(77), writing={"36a": "AMIR TEMUR", "40b": "1 9 2 9"})
+    photo = _photo(pdf, bubbles, 2, {}, writing={"36a": "AMIR TEMUR", "40b": "1 9 2 9"})
     body = client.post(f"/api/teacher/tests/{test_id}/scan", json={"image_base64": photo, "page": 2},
                        headers=as_user(555)).json()
-    assert body["sheet_number"] == 77
+    assert not body["sheet_number"]  # 2-betda ID yo'q — egasi shtrix-koddan
     images = {item["label"]: item["image"] for item in body["written"]}
     assert not written_is_blank(images["36a"]) and not written_is_blank(images["40b"])
     assert written_is_blank(images["36b"]) and written_is_blank(images["45b"])
@@ -222,10 +227,10 @@ def test_ona_tili_tituli_esse_bilan():
         assert sum(b["kind"] == "mark" and b["page"] == page for b in bubbles) == 20
 
     base = f"/api/teacher/tests/{test_id}"
-    photo = _photo(pdf, bubbles, 2, _id_marks(55), writing={"36": "OLMOS", "40b": "KITOB"})
+    photo = _photo(pdf, bubbles, 2, {}, writing={"36": "OLMOS", "40b": "KITOB"})
     body = client.post(f"{base}/scan", json={"image_base64": photo, "page": 2}, headers=as_user(555)).json()
     images = {item["label"]: item["image"] for item in body["written"]}
-    assert body["sheet_number"] == 55 and len(images) == 14
+    assert not body["sheet_number"] and len(images) == 14
     assert not written_is_blank(images["36"]) and not written_is_blank(images["40b"]) and written_is_blank(images["37"])
 
     photo = _photo(pdf, bubbles, 3, {})
@@ -359,8 +364,8 @@ def test_shtrix_kod_telefondagi_skanerda_oqiladi():
 
 def test_raqamli_bosh_titul_betlari_nusxa_raqami_bilan():
     """
-    3–5 betli titulning bo'sh nusxalari raqamli: har nusxa shtrix-kodida o'z raqami (ID'siz 3–5-betlar shu raqam
-    bo'yicha yig'iladi). Raqamlar testda davom etadi; 2 betli titulda — avvalgidek bitta bo'sh titul.
+    Ko'p betli titulning bo'sh nusxalari raqamli: har nusxa shtrix-kodida o'z raqami (ID'siz 2–5-betlar shu raqam
+    bo'yicha yig'iladi). Raqamlar testda davom etadi; 2 betli titulda ham.
     """
 
     import fitz
@@ -393,11 +398,15 @@ def test_raqamli_bosh_titul_betlari_nusxa_raqami_bilan():
                        headers=as_user(555)).json()
     assert body["page"] == 4 and body["barcode"]["serial"] == 7 and not body["sheet_number"]
 
-    # 2 betli titul (Matematika): copies e'tiborga olinmaydi — bitta bo'sh titul
+    # 2 betli titul (Matematika): ham raqamli nusxalar — ID'siz 2-bet nusxa raqami bo'yicha 1-betga qo'shiladi
     math_id = _ms_test()
     assert client.get(f"/api/teacher/tests/{math_id}", headers=as_user(555)).json()["sheet_pages"] == 2
-    plain = fitz.open(stream=client.get(f"/api/teacher/tests/{math_id}/answer-sheet?copies=3",
-                                        headers=as_user(555)).content, filetype="pdf")
+    numbered = fitz.open(stream=client.get(f"/api/teacher/tests/{math_id}/answer-sheet?copies=3",
+                                           headers=as_user(555)).content, filetype="pdf")
+    assert len(numbered) == 6 and "№ 0003 · 2/2-bet" in numbered[5].get_text()
+    # copies'siz — bitta oddiy bo'sh titul
+    plain = fitz.open(stream=client.get(f"/api/teacher/tests/{math_id}/answer-sheet", headers=as_user(555)).content,
+                      filetype="pdf")
     assert len(plain) == 2
 
 
@@ -421,11 +430,11 @@ def test_rus_tili_tituli_36_44():
     assert min(b["y"] - b["h"] / 2 for b in written) < 80
 
     base = f"/api/teacher/tests/{test_id}"
-    photo = _photo(pdf, bubbles, 2, _id_marks(4321), writing={"36a": "читать", "44b": "дом"})
+    photo = _photo(pdf, bubbles, 2, {}, writing={"36a": "читать", "44b": "дом"})
     second = client.post(f"{base}/scan", json={"image_base64": photo, "page": 2}, headers=as_user(555))
     assert second.status_code == 200, second.text
     body = second.json()
-    assert body["sheet_number"] == 4321 and len(body["written"]) == 18
+    assert not body["sheet_number"] and len(body["written"]) == 18
 
 
 def test_mos_kelmaydigan_test_eski_titulda():
