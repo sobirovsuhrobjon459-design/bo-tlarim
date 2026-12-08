@@ -13744,6 +13744,15 @@ def leave_school(body: SchoolCodeIn, user: User = Depends(get_current_user), db:
             school.owner_user_id = successor.user_id
 
     db.commit()
+
+    # Yangi admin adminlik unga o'tganini bilsin
+    new_owner = db.get(User, successor.user_id) if successor else None
+    if new_owner and new_owner.tg_id:
+        _send_bot_text_in_background(
+            new_owner.tg_id,
+            f"👑 {user.full_name} «{school.name}» maktabidan chiqdi va adminlikni sizga topshirdi.\n\n"
+            f"Endi maktabni siz boshqarasiz: xodimlar, sinflar va maktab kodi sizda.",
+        )
     return {"ok": True}
 
 

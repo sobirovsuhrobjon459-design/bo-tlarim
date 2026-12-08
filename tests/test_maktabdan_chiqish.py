@@ -49,3 +49,29 @@ def test_oqituvchi_maktabdan_ozi_chiqadi(monkeypatch):
     # Admin maktabida qoldi, a'zolar ro'yxatida faqat o'zi
     owner_view = client.get("/api/schools/me", headers=as_user(701)).json()["school"]
     assert len(owner_view["members"]) == 1
+
+
+def test_admin_chiqsa_yangi_adminga_xabar_boradi(monkeypatch):
+    from backend import main
+
+    sent = []
+    monkeypatch.setattr(main, "_send_bot_text_in_background", lambda chat_id, text: sent.append((chat_id, text)))
+
+    reset_database()
+    _set_name(701, "Aziza", "Karimova")
+    _set_name(702, "Bobur", "Aliyev")
+    school = client.post("/api/schools", json={"subjects": ["Matematika"], "region": "Samarqand viloyati",
+                                               "district": "Urgut tumani", "name": "Ilm maktabi"},
+                         headers=as_user(701)).json()["school"]
+    client.post("/api/schools/join", json={"phone": "901234567", "subjects": ["Matematika"],
+                                           "code": current_code(school)}, headers=as_user(702))
+    successor_id = next(m["user_id"] for m in client.get("/api/schools/me", headers=as_user(701)).json()["school"]["members"]
+                        if m["name"] == "Bobur Aliyev")
+
+    left = client.post("/api/schools/leave", json={"code": current_code(school), "successor_user_id": successor_id},
+                       headers=as_user(701))
+    assert left.status_code == 200, left.text
+    assert len(sent) == 1, sent
+    chat_id, text = sent[0]
+    assert chat_id == 702
+    assert "Aziza Karimova" in text and "Ilm maktabi" in text and "adminlikni sizga" in text
