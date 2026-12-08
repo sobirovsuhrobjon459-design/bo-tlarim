@@ -39,7 +39,6 @@ from typing import NamedTuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from html import escape as html_escape
-from urllib.parse import urlencode, urlsplit
 from xml.sax.saxutils import escape as xml_escape
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -109,7 +108,6 @@ from .database import (
     AppLogin,
     AppLoginStartIn,
     AppLoginVerifyIn,
-    TelegramWidgetIn,
     AccountDeleteIn,
     AppSession,
     AppSetting,
@@ -7609,19 +7607,7 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
         # Pullik testda (Click/Payme orqali) har to'lovning necha foizi muallifga tushadi
         "author_percent": 100 - _commission_percent(db, db.scalar(select(Teacher).where(Teacher.user_id == user.id)))
         if is_teacher else None,
-        # Ro'yxatdan o'tish formasida ko'rsatiladi: o'qituvchi bo'lsa shuncha sovg'a token oladi
-        "welcome_credits": 0 if is_teacher else welcome_credits_for(db, user.tg_id),
-        # Hali hech qaysi rolda emas (o'qituvchi emas, muassasada emas, test ishlamagan) — "Siz kimsiz?" ekrani
-        "is_new": not is_teacher and _has_no_role(db, user),
     }
-
-
-def _has_no_role(db: Session, user: User) -> bool:
-    """Foydalanuvchi hali hech narsa qilmagan: muassasa a'zosi emas va birorta test ishlamagan."""
-
-    member = db.scalar(select(SchoolMember.id).where(SchoolMember.user_id == user.id).limit(1))
-    attempt = member or db.scalar(select(Attempt.id).where(Attempt.user_id == user.id).limit(1))
-    return not (member or attempt)
 
 
 @app.post("/api/me/name")
@@ -7890,12 +7876,8 @@ def reward_referral(db: Session, user: User) -> None:
 # 1) Ilova/sayt POST /api/app-login — bir martalik token va bot havolasini oladi.
 # 2) Foydalanuvchi botda (start=login_TOKEN) "Tasdiqlash"ni bosadi — bot unga
 #    bir martalik 6 xonali kod beradi (qarang: confirm_app_login).
-# 3) Bot kod ostida «Kirishni yakunlash» tugmasini beradi: u /app-login (ilova, Android App Link
-#    ilovaning o'zini ochadi) yoki /web-login (sayt) sahifasini token va kod bilan ochadi — kod o'zi
-#    kiritiladi. Tugma ishlamasa, foydalanuvchi kodni qo'lda kiritadi. POST .../verify kodni
-#    tekshirib, to'g'ri bo'lsa seans beradi. Kod faqat tasdiqlagan odamning qurilmasida ochiladi —
-#    birov yuborgan kirish havolasini tasdiqlagan odam o'z hisobini begonaga bermaydi.
-# Saytda bundan tashqari Telegram Login Widget bor (POST /api/telegram-login) — bir bosishda kirish.
+# 3) Foydalanuvchi shu kodni ilova/saytga qo'lda kiritadi — POST .../verify
+#    kodni tekshirib, to'g'ri bo'lsa seans beradi.
 APP_LOGIN_TTL = timedelta(minutes=10)
 APP_LOGIN_MAX_ATTEMPTS = 5
 
@@ -7943,51 +7925,6 @@ def verify_app_login(token: str, body: AppLoginVerifyIn, db: Session = Depends(g
                       last_seen_at=utcnow(), user_agent=user_agent[:300]))
     db.commit()
     return {"status": "ok", "session": session_token}
-
-
-TELEGRAM_WIDGET_MAX_AGE = 24 * 60 * 60  # Widget ma'lumoti 1 kungacha amal qiladi (eski imzo qayta ishlatilmasin)
-
-
-@app.post("/api/telegram-login")
-def telegram_widget_login(body: TelegramWidgetIn, db: Session = Depends(get_db), user_agent: str = Header(default="")):
-    """
-    Saytdagi Telegram Login Widget: Telegram imzolagan ma'lumot (hash) bot tokeni bilan tekshiriladi —
-    to'g'ri bo'lsa, kod va botsiz darhol seans beriladi. BotFather'da /setdomain qilingan bo'lishi shart.
-    """
-
-    if not BOT_TOKEN or BOT_TOKEN == "your_bot_token_here":
-        raise HTTPException(status_code=503, detail="Telegram orqali kirish hozir sozlanmagan")
-    data = {key: str(value) for key, value in body.model_dump(exclude_none=True).items() if key != "hash"}
-    check_string = "\n".join(f"{key}={data[key]}" for key in sorted(data))
-    secret = hashlib.sha256(BOT_TOKEN.encode()).digest()
-    expected = hmac.new(secret, check_string.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, body.hash.lower()):
-        raise HTTPException(status_code=401, detail="Telegram ma'lumoti tasdiqlanmadi — qaytadan urinib ko'ring")
-    if abs(time.time() - body.auth_date) > TELEGRAM_WIDGET_MAX_AGE:
-        raise HTTPException(status_code=401, detail="Kirish ma'lumoti eskirgan — qaytadan urinib ko'ring")
-
-    full_name = " ".join(part for part in (body.first_name, body.last_name) if part).strip() or "Foydalanuvchi"
-    remember_bot_user(db, body.id, full_name, body.username)
-    user = db.scalar(select(User).where(User.tg_id == body.id))
-    if not user:
-        raise HTTPException(status_code=409, detail="Hisobni ochib bo'lmadi — qaytadan urinib ko'ring")
-    if body.photo_url and not user.photo_url and body.photo_url.startswith("https://"):
-        user.photo_url = body.photo_url
-    now = utcnow()
-    # Voronka statistikasi uchun: widget orqali kirish ham "boshlandi → tasdiqlandi → yakunlandi" bo'lib yoziladi
-    db.add(AppLogin(token=secrets.token_urlsafe(16), source="widget", user_id=user.id,
-                    confirmed_at=now, consumed_at=now))
-    session_token = secrets.token_urlsafe(32)
-    db.add(AppSession(token_hash=app_session_hash(session_token), user_id=user.id,
-                      last_seen_at=now, user_agent=user_agent[:300]))
-    db.commit()
-    return {"status": "ok", "session": session_token}
-
-
-@app.get("/api/telegram-login/config")
-def telegram_widget_config():
-    """Kirish oynasi uchun: widget qaysi bot nomidan chiqadi (bot javob bermasa — None, faqat kod bilan kirish)."""
-    return {"bot": _bot_username()}
 
 
 # ---------- Google Play tekshiruvchisi uchun sinov akkaunti ----------
@@ -8277,30 +8214,13 @@ def confirm_app_login(db: Session, token: str, tg_id: int, full_name: str, usern
     code = f"{secrets.randbelow(1_000_000):06d}"
     login.user_id, login.confirmed_at, login.code = user.id, utcnow(), code
     db.commit()
-    place = "ilovaga" if login.source == "app" else "saytga"
-    # Kod ko'rinmaydi: odatda «🔓 Kirishni yakunlash» uni havola ichida o'zi olib boradi. Faqat sayt boshqa
-    # qurilmada (kompyuterda) ochiq bo'lsa kerak — shunda yashirin (spoiler) koddan bosib ko'riladi.
-    # Kod olib tashlanmaydi: u tasdiqlagan odam va kirayotgan qurilma bitta ekanini isbotlaydi
-    # (aks holda begona havola orqali "Tasdiqlash" bosgan odamning hisobiga boshqa odam kirardi).
     return True, (
         "✅ <b>Tasdiqlandi!</b>\n\n"
-        f"«🔓 Kirishni yakunlash» tugmasini bosing — {place} o'zingiz kirasiz.\n\n"
-        f"Sayt boshqa qurilmada ochiqmi? Kod: <tg-spoiler>{code}</tg-spoiler> — hech kimga bermang."
+        f"Tasdiqlash kodingiz: <code>{code}</code>\n\n"
+        "«📋 Kodni nusxalash»ni bosing, so'ng ilovada «Qo'yish»ni bosing — kirish shu bilan yakunlanadi.\n\n"
+        "⚠️ Bu kodni hech kimga bermang. Chittak xodimlari kodni hech qachon so'ramaydi — "
+        "kodni bilgan odam hisobingizga kiradi."
     )
-
-
-def app_login_return_link(db: Session, token: str) -> str | None:
-    """
-    Bot "Tasdiqlash"dan keyin beradigan «Kirishni yakunlash» havolasi: token va kod bilan.
-    Ilova uchun /app-login (Android App Link — ilovaning o'zi ochiladi), sayt uchun /web-login.
-    """
-
-    login = db.scalar(select(AppLogin).where(AppLogin.token == token))
-    if not login or not login.code or login.consumed_at or not WEBAPP_URL.startswith("https://"):
-        return None
-    parts = urlsplit(WEBAPP_URL)
-    path = "/app-login" if login.source == "app" else "/web-login"
-    return f"{parts.scheme}://{parts.netloc}{path}?{urlencode({'t': token, 'c': login.code})}"
 
 
 def _referral_view(db: Session, teacher: Teacher) -> dict:
@@ -19477,8 +19397,8 @@ async def payme_webhook(request: Request, db: Session = Depends(get_db)):
 def _signup_funnel(db: Session, since: datetime) -> dict:
     """
     Ro'yxatdan o'tish voronkasi (shu paytdan beri): qaysi qadamda odamlar tushib qolayotgani.
-    Sayt/ilovaga bot orqali kirish: boshlandi → botda tasdiqlandi → yakunlandi (kod kiritildi);
-    widget — saytdagi Telegram Login Widget (bir bosishda). So'ng: yangi o'qituvchi va u test yaratdimi,
+    Sayt/ilovaga bot orqali kirish: boshlandi → botda tasdiqlandi → yakunlandi (kod kiritildi).
+    So'ng: yangi o'qituvchi va u test yaratdimi,
     yangi foydalanuvchi test ishladimi. O'qituvchi bo'lgan vaqti eski yozuvlarda yo'q — ular hisobga kirmaydi.
     """
 
@@ -19494,8 +19414,6 @@ def _signup_funnel(db: Session, since: datetime) -> dict:
         "login_confirmed": count(select(func.count(AppLogin.id)).where(*bot_logins, AppLogin.confirmed_at.is_not(None))),
         "login_finished": count(select(func.count(AppLogin.id)).where(
             *bot_logins, AppLogin.consumed_at.is_not(None), AppLogin.attempts < APP_LOGIN_MAX_ATTEMPTS)),
-        "login_widget": count(select(func.count(AppLogin.id)).where(
-            AppLogin.created_at >= since, AppLogin.source == "widget")),
         "new_teachers": count(select(func.count(Teacher.id)).where(Teacher.created_at >= since)),
         "teachers_with_test": count(select(func.count(func.distinct(Test.teacher_id))).where(
             Test.teacher_id.in_(new_teacher_ids))),
@@ -21172,28 +21090,7 @@ def account_deletion_page():
     return HTMLResponse(_account_deletion_html())
 
 
-@app.get("/.well-known/assetlinks.json", include_in_schema=False)
-def android_asset_links():
-    """
-    Android App Links: bot bergan https://.../app-login havolasi brauzerda emas, Chittak ilovasida
-    ochilsin. ANDROID_CERT_SHA256 — Play Console → App integrity → App signing key SHA-256
-    (vergul bilan bir nechta). Bo'sh bo'lsa, havola brauzerda ochiladi (kod qo'lda kiritiladi).
-    """
-
-    fingerprints = [item.strip().upper() for item in os.getenv("ANDROID_CERT_SHA256", "").split(",") if item.strip()]
-    statements = [{
-        "relation": ["delegate_permission/common.handle_all_urls"],
-        "target": {"namespace": "android_app", "package_name": ANDROID_PACKAGE, "sha256_cert_fingerprints": fingerprints},
-    }] if fingerprints else []
-    return JSONResponse(statements)
-
-
-ANDROID_PACKAGE = "uz.bato.chittak"
-
-
 @app.get("/", include_in_schema=False)
-@app.get("/app-login", include_in_schema=False)
-@app.get("/web-login", include_in_schema=False)
 def serve_index(request: Request):
     """Bosh sahifa: har safar yangi tekshiriladi va fayl havolalari versiyalanadi."""
 

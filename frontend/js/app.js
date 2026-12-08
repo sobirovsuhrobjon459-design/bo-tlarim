@@ -9176,11 +9176,6 @@ async function loadHome() {
       await renderTestPaymentsPage();
       return;
     }
-    // Hali hech qaysi rolda emas — avval "Siz kimsiz?" (bir marta; "Keyinroq" bosilsa bosh sahifa)
-    if (me.is_new && !roleChoiceShown() && !hasPendingLink()) {
-      renderRoleChoice();
-      return;
-    }
     // Hamma bosh sahifadan boshlaydi: o'qituvchining testlari, darslari ham shu yerda
     renderHome(me.full_name || null, true);
     if (me.is_teacher && me.pending_payments > 0) showPendingPaymentsPrompt(me.pending_payments);
@@ -9193,52 +9188,6 @@ async function loadHome() {
     if (initDataExpired) return;
     renderHome(null, false);
   }
-}
-
-/*
-  Rol tanlash: yangi foydalanuvchiga bir marta. Tanlangan bo'limga kirishda kanal obunasi so'raladi
-  (withChannelGate) — ro'yxatdan o'tishda emas. Keyin bosh sahifadagi tugmalar ham xuddi shunday ishlaydi.
-*/
-const ROLE_CHOICE_KEY = "role-choice-shown";
-
-function roleChoiceShown() {
-  try {
-    return localStorage.getItem(ROLE_CHOICE_KEY) === "1";
-  } catch (_) {
-    return true; // xotira yopiq — har safar so'ramaymiz
-  }
-}
-
-function hasPendingLink() {
-  const params = new URLSearchParams(window.location.search);
-  return ["test_code", "invite", "school_code", "open"].some((key) => params.has(key));
-}
-
-function renderRoleChoice() {
-  try {
-    localStorage.setItem(ROLE_CHOICE_KEY, "1");
-  } catch (_) {
-    /* xotira yopiq */
-  }
-  const roles = [
-    ["role-teacher", ROLE_ICONS.teacher, "O'QITUVCHIMAN", "Test yarating, titulni skanerlang, natijalarni avtomatik oling", enterTeacherArea],
-    ["role-student", ROLE_ICONS.student, "O'QUVCHIMAN", "Test ishlang, natijangiz va reytingingizni kuzating", renderStudentHome],
-    ["role-school", ROLE_ICONS.school, "TA'LIM MUASSASASI", "Maktab, o'quv markazi yoki to'garakni boshqaring", renderSchoolFolder],
-  ];
-  showPage(`
-    <div class="home-brand fade-up">
-      <img src="/img/chittak-icon.png" alt="" />
-      <span>Chittak</span>
-    </div>
-    <h1 class="fade-up">Chittakdan qanday foydalanasiz?</h1>
-    <p class="subtitle fade-up">Keyin istalgan bo'limga bosh sahifadan o'tishingiz mumkin.</p>
-    ${roles.map(([action, icon, title, description]) => roleCard(action, icon, title, description)).join("")}
-    <button class="btn btn-ghost" type="button" data-action="home" style="margin-top:8px">Keyinroq</button>
-  `);
-  document.querySelector('[data-action="home"]').addEventListener("click", () => loadHome());
-  roles.forEach(([action, , , , open]) => {
-    document.querySelector(`[data-action="${action}"]`).addEventListener("click", guarded(() => withChannelGate(open)));
-  });
 }
 
 async function refreshHomeInBackground() {
@@ -9385,7 +9334,6 @@ function adminSignupFunnel(funnel) {
         ${row("1. «Telegram orqali kirish» bosildi", funnel.login_started)}
         ${row("2. Botda «Tasdiqlash» bosildi", funnel.login_confirmed, funnel.login_started)}
         ${row("3. Kirish yakunlandi", funnel.login_finished, funnel.login_confirmed)}
-        ${row("⚡ Saytga widget orqali kirdi (bir bosishda)", funnel.login_widget)}
         <p class="subtitle" style="margin:10px 0 0">Keyingi qadamlar:</p>
         ${row("🧑‍🏫 O'qituvchi bo'ldi", funnel.new_teachers)}
         ${row("📚 Shulardan test yaratdi", funnel.teachers_with_test, funnel.new_teachers)}
@@ -11974,70 +11922,33 @@ async function enterTeacherArea() {
   if (isTeacher) {
     await renderTeacherDashboard();
   } else {
-    renderTeacherRegister(me);
+    renderTeacherRegister();
   }
 }
 
-// Ism-familiya oldindan: Telegram'dagi ism (Mini App) yoki bazadagi to'liq ism ("Ali Valiyev" → Ali / Valiyev)
-function guessTeacherName(me) {
-  const tgUser = telegram?.initDataUnsafe?.user;
-  if (tgUser?.first_name) return { first: tgUser.first_name.trim(), last: (tgUser.last_name || "").trim() };
-  const [first = "", ...rest] = (me?.full_name || "").trim().split(/\s+/);
-  return { first, last: rest.join(" ") };
-}
-
-function renderTeacherRegister(me = homeSnapshot) {
-  const { first, last } = guessTeacherName(me);
-  const gift = Number(me?.welcome_credits) || 0;
+function renderTeacherRegister() {
   showPage(`
     <button class="back-button" data-action="home">←</button>
     <h2>O'qituvchi sifatida ro'yxatdan o'tish</h2>
     <p class="subtitle">
-      Login va parol kerak emas — Telegram orqali kim ekaningiz allaqachon aniq.
-      Ism-familiyangizni tekshiring: natijalar va hisobotlarda shu ko'rinadi.
+      Alohida login/parol kerak emas — Telegram orqali kim ekaningiz allaqachon aniq.
+      Faqat ism-familiyangizni kiriting (natijalar va hisobotlarda shu ko'rinadi).
     </p>
-    ${
-      gift
-        ? `<div class="card tone-peach" style="cursor:default">
-             <div class="card-body"><p style="margin:0">🎁 Ro'yxatdan o'tganingiz zahoti <b>${gift.toLocaleString("ru-RU")} token</b> sovg'a —
-               shuncha o'quvchi natijasini bepul tekshirasiz.</p></div>
-           </div>`
-        : ""
-    }
-    <form id="teacher-register-form" novalidate>
-      <input class="input" id="first-name-input" placeholder="Ism" autocomplete="given-name" value="${escapeHtml(first)}" />
-      <input class="input" id="last-name-input" placeholder="Familiya" autocomplete="family-name" value="${escapeHtml(last)}" />
-      <button class="btn" id="submit-register-button" type="submit">✅ Davom etish</button>
-    </form>
+    <input class="input" id="first-name-input" placeholder="Ism" />
+    <input class="input" id="last-name-input" placeholder="Familiya" />
+    <button class="btn" id="submit-register-button">✅ Ro'yxatdan o'tish</button>
   `);
 
   document.querySelector('[data-action="home"]').addEventListener("click", () => loadHome());
-  document.getElementById("teacher-register-form").addEventListener("submit", guarded(submitTeacherRegister));
-  // Familiya bo'sh bo'lsa — shunga fokus (ism odatda Telegram'dan to'g'ri keladi)
-  if (!last) document.getElementById("last-name-input").focus();
+  document.getElementById("submit-register-button").addEventListener("click", guarded(submitTeacherRegister));
 }
 
-async function submitTeacherRegister(event) {
-  event?.preventDefault();
-  const firstInput = document.getElementById("first-name-input");
-  const lastInput = document.getElementById("last-name-input");
-  const firstName = firstInput.value.trim();
-  const lastName = lastInput.value.trim();
-  // Server ham tekshiradi; bu yerda — tushunarli xabar va kerakli maydonga fokus
-  if (firstName.length < 2) {
-    firstInput.focus();
-    throw new Error("Ismingizni kiriting (kamida 2 harf)");
-  }
-  if (lastName.length < 2) {
-    lastInput.focus();
-    throw new Error("Familiyangizni kiriting (kamida 2 harf)");
-  }
+async function submitTeacherRegister() {
+  const firstName = document.getElementById("first-name-input").value.trim();
+  const lastName = document.getElementById("last-name-input").value.trim();
 
-  const result = await api("/api/teacher/register", { method: "POST", body: { first_name: firstName, last_name: lastName } });
+  await api("/api/teacher/register", { method: "POST", body: { first_name: firstName, last_name: lastName } });
   isTeacher = true;
-  if (homeSnapshot) Object.assign(homeSnapshot, { is_teacher: true, is_new: false, full_name: result.full_name });
-  launchConfetti();
-  if (result.credits) showToast(`🎉 Xush kelibsiz! Hisobingizga ${result.credits.toLocaleString("ru-RU")} token qo'shildi`);
   await renderTeacherDashboard();
 }
 
@@ -20030,8 +19941,8 @@ async function startAppLogin() {
   status.outerHTML = `
     <div class="card" style="cursor:default;display:block;margin-top:20px">
       <p style="margin:0"><b>1.</b> Telegram'da <b>@${escapeHtml(botName)}</b> boti ochiladi.</p>
-      <p style="margin:8px 0 0"><b>2.</b> Botdagi <b>«✅ Tasdiqlash»</b>, so'ng <b>«🔓 Kirishni yakunlash»</b> tugmasini bosing — ilovaga o'zingiz kirasiz.</p>
-      <p style="margin:8px 0 0"><b>3.</b> Tugma ishlamasa — botda «📋 Kodni nusxalash»ni bosing va kodni pastga qo'ying.</p>
+      <p style="margin:8px 0 0"><b>2.</b> Botdagi <b>«✅ Tasdiqlash»</b> tugmasini bosing — bot sizga 6 xonali kod beradi.</p>
+      <p style="margin:8px 0 0"><b>3.</b> Shu kodni pastga kiriting.</p>
       <p class="subtitle" style="margin:12px 0 0">👤 Ilovaga Telegram'da <b>hozir ochiq turgan akkaunt</b> bilan kirasiz.
         Telegram'da bir nechta akkaunt bo'lsa — avval keraklisiga o'ting, so'ng tugmani bosing.</p>
     </div>
@@ -20478,16 +20389,7 @@ function renderWebLogin(errorText = "") {
         <div class="web-login-card" id="web-login-card">
           <h2>Kirish</h2>
           <p class="subtitle">Telegram akkauntingiz bilan kiring — testlar, natijalar va tokenlar botdagi bilan bir xil bo'ladi.</p>
-          ${
-            /* Kompyuter: asosiy yo'l — Telegram widget (kodsiz, Telegram o'zi tasdiqlaydi). Bot orqali kirish
-               kompyuterda kod talab qiladi (Telegram telefonda bo'lsa), shuning uchun u — kichik zaxira havola.
-               Telefon: asosiy yo'l — bot («Kirishni yakunlash» shu telefonda kodsiz kiritadi), widget — ostida. */
-            IS_TOUCH_DEVICE
-              ? `<button class="btn" id="web-login-button" type="button">✈️ Telegram orqali kirish</button>
-                 <div class="tg-widget-slot" id="tg-widget-slot"></div>`
-              : `<div class="tg-widget-slot" id="tg-widget-slot"></div>
-                 <button class="btn web-login-alt" id="web-login-button" type="button">✈️ Telegram bot orqali kirish</button>`
-          }
+          <button class="btn" id="web-login-button" type="button">✈️ Telegram orqali kirish</button>
           <p class="web-login-status" id="web-login-status">${escapeHtml(errorText)}</p>
           <button class="btn btn-ghost" id="lp-modal-close" type="button">Yopish</button>
         </div>
@@ -20517,36 +20419,6 @@ function renderWebLogin(errorText = "") {
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
   document.getElementById("web-login-button").addEventListener("click", guarded(startWebLogin));
-  mountTelegramWidget(document.getElementById("tg-widget-slot"));
-}
-
-/*
-  Telegram Login Widget: "Log in with Telegram" tugmasi — Telegram o'zi tasdiqlaydi, kod va bot kerak emas.
-  Server imzoni bot tokeni bilan tekshiradi (POST /api/telegram-login). Bot nomi olinmasa (bot javob bermadi)
-  — widget chiqmaydi, bot orqali kod bilan kirish qoladi. BotFather'da /setdomain chittak.uz bo'lishi shart.
-*/
-async function mountTelegramWidget(slot) {
-  let bot = null;
-  try {
-    ({ bot } = await api("/api/telegram-login/config"));
-  } catch (_) {
-    return;
-  }
-  if (!bot || !slot?.isConnected) return;
-  window.onTelegramWidgetAuth = guarded(async (user) => {
-    const result = await api("/api/telegram-login", { method: "POST", body: user });
-    setAppSession(result.session);
-    startApp();
-  });
-  const script = document.createElement("script");
-  script.async = true;
-  script.src = "https://telegram.org/js/telegram-widget.js?22";
-  script.dataset.telegramLogin = bot;
-  script.dataset.size = "large";
-  script.dataset.radius = "12";
-  script.dataset.requestAccess = "write"; // bot keyin xabar (natija, eslatma) yubora olsin
-  script.dataset.onauth = "onTelegramWidgetAuth(user)";
-  slot.appendChild(script);
 }
 
 // Telefon/planshet: Telegram ilovasi shu oynadan ochiladi (yangi oyna ochilmaydi). Foydalanuvchi kodni olib
@@ -20590,8 +20462,8 @@ async function startWebLogin() {
     <h2>Botda tasdiqlang</h2>
     <div class="web-steps">
       <p><b>1.</b> Telegram'da <b>@${escapeHtml(botName)}</b> boti ochiladi (ochilmasa — pastdagi tugma).</p>
-      <p><b>2.</b> Botdagi <b>«✅ Tasdiqlash»</b>, so'ng <b>«🔓 Kirishni yakunlash»</b> tugmasini bosing — saytga o'zingiz kirasiz.</p>
-      <p><b>3.</b> Telegram boshqa qurilmada (telefonda) bo'lsa — botdagi yashirin kodni bosib oching va pastga kiriting.</p>
+      <p><b>2.</b> Botdagi <b>«✅ Tasdiqlash»</b> tugmasini bosing — bot sizga 6 xonali kod beradi.</p>
+      <p><b>3.</b> Shu kodni pastga kiriting.</p>
     </div>
     <p class="subtitle">👤 Telegram'da <b>hozir ochiq turgan akkaunt</b> bilan kirasiz.</p>
     <a class="btn" href="${escapeHtml(botLink)}" ${IS_TOUCH_DEVICE ? "" : 'target="_blank" rel="noopener"'} style="text-decoration:none">✈️ @${escapeHtml(botName)} ni ochish</a>
@@ -20693,41 +20565,13 @@ window.appBack = () => {
   return false;
 };
 
-let linkLoginError = "";
-
-async function finishLinkLogin() {
-  if (!/^\/(app|web)-login\/?$/.test(window.location.pathname)) return;
-  const params = new URLSearchParams(window.location.search);
-  const token = params.get("t") || "";
-  const code = params.get("c") || "";
-  history.replaceState(null, "", "/"); // kod manzil satrida va tarixda qolmasin
-  if (!/^[\w-]{10,40}$/.test(token) || !/^\d{6}$/.test(code)) return;
-  try {
-    const result = await api(`/api/app-login/${encodeURIComponent(token)}/verify`, { method: "POST", body: { code } });
-    setAppSession(result.session);
-    showToast("✅ Kirdingiz");
-  } catch (error) {
-    // Kirgan odam eski havolani qayta bossa — xato ko'rsatilmaydi, oddiy ochiladi
-    if (!appSession) linkLoginError = error.message || "Kirish havolasi eskirdi — qaytadan urinib ko'ring";
-  }
-}
-
-// Kirish boshqa oynada yakunlansa (botdagi tugma saytni yangi oynada ochdi) — kod kutib turgan shu oyna ham kiradi
-window.addEventListener("storage", (event) => {
-  if (event.key === APP_SESSION_KEY && event.newValue && NEEDS_LOGIN && !appSession) {
-    appSession = event.newValue;
-    startApp();
-  }
-});
-
 function startApp() {
   // Internetsiz ham ochilishi uchun (qarang: /sw.js); ishlamasa — oddiy rejim
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setTimeout(() => processScanQueue(), 3000);
   if (NEEDS_LOGIN && !appSession) {
     if (pupilSession) renderPupilHome().catch((error) => renderPupilLogin(error.message));
-    else renderAppLogin(linkLoginError);
-    linkLoginError = "";
+    else renderAppLogin();
     return;
   }
   loadHome()
@@ -20745,4 +20589,4 @@ function startApp() {
 }
 
 installNavHistory();
-finishLinkLogin().finally(startApp);
+startApp();

@@ -428,26 +428,25 @@ async def _ask_app_login(message: Message, token: str) -> None:
 @dispatcher.callback_query(F.data.startswith("applogin:"))
 async def handle_app_login(callback: CallbackQuery) -> None:
     from backend.database import SessionLocal
-    from backend.main import app_login_return_link, confirm_app_login
+    from backend.main import confirm_app_login
 
     token = callback.data.split(":", 1)[1]
     user = callback.from_user
 
-    def confirm() -> tuple[bool, str, str | None]:
+    def confirm() -> tuple[bool, str]:
         with SessionLocal() as session:
-            ok, text = confirm_app_login(session, token, user.id, user.full_name, user.username)
-            return ok, text, app_login_return_link(session, token) if ok else None
+            return confirm_app_login(session, token, user.id, user.full_name, user.username)
 
-    ok, text, return_link = await asyncio.to_thread(confirm)
-    # «🔓 Kirishni yakunlash» — ilova/saytni kod bilan ochadi (kod o'zi kiritiladi).
-    # Ostida "📋 Kodni nusxalash" — tugma ishlamasa, kod qo'lda qo'yiladi (matnda kod yashirin — spoiler)
-    code = re.search(r"<tg-spoiler>(\d{6})</tg-spoiler>", text) if ok else None
-    rows = []
-    if return_link:
-        rows.append([InlineKeyboardButton(text="🔓 Kirishni yakunlash", url=return_link)])
-    if code:
-        rows.append([InlineKeyboardButton(text="📋 Kodni nusxalash", copy_text=CopyTextButton(text=code.group(1)))])
-    keyboard = InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+    ok, text = await asyncio.to_thread(confirm)
+    # Kod ostida "📋 Kodni nusxalash" — bir bosishda nusxalanadi, ilovada esa "Qo'yish" bilan qo'yiladi
+    code = re.search(r"<code>(\d{6})</code>", text) if ok else None
+    keyboard = (
+        InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="📋 Kodni nusxalash", copy_text=CopyTextButton(text=code.group(1)))]]
+        )
+        if code
+        else None
+    )
     try:
         await callback.message.edit_text(text, parse_mode="HTML", reply_markup=keyboard)
     except Exception:

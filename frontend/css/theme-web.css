@@ -86,29 +86,6 @@ html.web-mode:not(.web-signed-in) body {
   margin: 0;
 }
 
-/* Telegram Login Widget ("Log in with Telegram") — bot orqali kirish tugmasi ustida */
-.tg-widget-slot {
-  display: flex;
-  justify-content: center;
-}
-
-.tg-widget-slot:empty {
-  display: none;
-}
-
-/* Kompyuter: widget chiqsa — bot orqali kirish kichik zaxira havolaga aylanadi
-   (widget yuklanmasa, slot bo'sh — bot tugmasi odatdagi asosiy tugma bo'lib qoladi) */
-.tg-widget-slot:not(:empty) + .web-login-alt {
-  background: transparent;
-  box-shadow: none;
-  color: var(--color-text-muted);
-  font-size: 14px;
-  font-weight: 600;
-  min-height: 0;
-  padding: 6px 12px;
-  text-decoration: underline;
-}
-
 .web-login-status {
   margin: 0;
   min-height: 1em;

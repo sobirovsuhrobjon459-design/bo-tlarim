@@ -28,17 +28,6 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Botdagi «Kirishni yakunlash» havolasi (/app-login?t=..&c=..) ilovaning o'zida ochilsin.
-                 Tasdiq: https://www.chittak.uz/.well-known/assetlinks.json (serverda ANDROID_CERT_SHA256) -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" />
-                <data android:host="www.chittak.uz" />
-                <data android:host="chittak.uz" />
-                <data android:path="/app-login" />
-            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
