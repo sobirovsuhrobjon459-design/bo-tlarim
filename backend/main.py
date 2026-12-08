@@ -13758,9 +13758,28 @@ def leave_school_as_staff(user: User = Depends(get_current_user), db: Session = 
     if member.role == "owner":
         raise HTTPException(status_code=422, detail="Admin chiqishda adminlikni boshqaga topshirishi kerak")
 
+    # Lavozim va kuratorlik chiqishda tozalanadi — xabar uchun oldinroq olinadi
+    role_label = _member_role_label(member)
+    curated = [
+        school_class.name
+        for school_class in db.scalars(
+            select(SchoolClass).where(SchoolClass.school_id == member.school_id,
+                                      SchoolClass.curator_user_id == user.id,
+                                      SchoolClass.deleted_at.is_(None))
+        )
+    ]
+    school = member.school
     _detach_member(db, member)
     db.commit()
     logging.getLogger("backend").info("Xodim maktabdan o'zi chiqdi: school=%s user=%s", member.school_id, user.id)
+
+    # Admin xodim chiqqanini bilsin
+    owner = db.get(User, school.owner_user_id) if school.owner_user_id else None
+    if owner and owner.tg_id:
+        text = f"🚪 {role_label} {user.full_name} «{school.name}» maktabidan chiqdi."
+        if curated:
+            text += f"\n\nKuratorsiz qolgan sinflar: {', '.join(curated)}. Yangi kurator tayinlang."
+        _send_bot_text_in_background(owner.tg_id, text)
     return {"ok": True}
 
 

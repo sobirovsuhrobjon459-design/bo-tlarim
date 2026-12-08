@@ -3,8 +3,12 @@
 from test_api import SessionLocal, _set_name, as_user, client, current_code, reset_database
 
 
-def test_oqituvchi_maktabdan_ozi_chiqadi():
+def test_oqituvchi_maktabdan_ozi_chiqadi(monkeypatch):
+    from backend import main
     from backend.database import SchoolClass, SchoolMember
+
+    sent = []
+    monkeypatch.setattr(main, "_send_bot_text_in_background", lambda chat_id, text: sent.append((chat_id, text)))
 
     reset_database()
     _set_name(701, "Aziza", "Karimova")
@@ -29,6 +33,11 @@ def test_oqituvchi_maktabdan_ozi_chiqadi():
     left = client.post("/api/schools/me/leave", headers=as_user(702))
     assert left.status_code == 200, left.text
     assert client.get("/api/schools/me", headers=as_user(702)).json()["school"] is None
+    # Adminga bot orqali xabar boradi: kim chiqdi va qaysi sinf kuratorsiz qoldi
+    assert len(sent) == 1, sent
+    chat_id, text = sent[0]
+    assert chat_id == 701
+    assert "Bobur Aliyev" in text and "Ilm maktabi" in text and "5-A" in text
     # Ikkinchi marta — a'zo emas
     assert client.post("/api/schools/me/leave", headers=as_user(702)).status_code == 404
 
