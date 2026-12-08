@@ -6,7 +6,8 @@
 //  - t.me va boshqa tashqi havolalarni Telegram/brauzerda ochadi;
 //  - Android "orqaga" tugmasini saytdagi "←" ga ulaydi;
 //  - internet yo'q bo'lsa, qayta urinish oynasini ko'rsatadi;
-//  - jonli skaner uchun kameraga ruxsat beradi (sayt so'raganda).
+//  - jonli skaner uchun kameraga ruxsat beradi (sayt so'raganda);
+//  - botdagi «Kirishni yakunlash» havolasini (Android App Link, /app-login) ilova ichida ochadi.
 
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -63,9 +64,15 @@ class _WebShellState extends State<WebShell> {
 
   bool get _splashDone => _firstPaint && _splashTimeUp;
 
+  // Android App Links: MainActivity.kt bilan bog'lovchi kanal
+  static const _links = MethodChannel('uz.chittak.app/links');
+  // WebView hali tayyor bo'lmaganda kelgan kirish havolasi
+  WebUri? _pendingLink;
+
   @override
   void initState() {
     super.initState();
+    _listenLoginLinks();
     _splashTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _splashTimeUp = true);
     });
@@ -75,6 +82,36 @@ class _WebShellState extends State<WebShell> {
   void dispose() {
     _splashTimer?.cancel();
     super.dispose();
+  }
+
+  // Faqat o'z saytimizning /app-login?t=..&c=.. havolasi — WebView'da ochiladi, sayt kodni o'zi kiritadi
+  WebUri? _loginLink(String? link) {
+    final uri = link == null ? null : Uri.tryParse(link);
+    if (uri == null || uri.scheme != 'https' || !ownHosts.contains(uri.host) || uri.path != '/app-login') return null;
+    return WebUri(uri.toString());
+  }
+
+  void _openLoginLink(String? link) {
+    final target = _loginLink(link);
+    if (target == null) return;
+    final controller = _controller;
+    if (controller == null) {
+      _pendingLink = target;
+    } else {
+      controller.loadUrl(urlRequest: URLRequest(url: target));
+    }
+  }
+
+  Future<void> _listenLoginLinks() async {
+    if (!Platform.isAndroid) return;
+    _links.setMethodCallHandler((call) async {
+      if (call.method == 'onLink') _openLoginLink(call.arguments as String?);
+    });
+    try {
+      _openLoginLink(await _links.invokeMethod<String>('getInitialLink'));
+    } catch (_) {
+      // Kanal yo'q (eski build) — oddiy ochiladi
+    }
   }
 
   Future<void> _openExternal(WebUri uri) async {
@@ -141,7 +178,12 @@ class _WebShellState extends State<WebShell> {
                   allowsInlineMediaPlayback: true,
                   supportZoom: false,
                 ),
-                onWebViewCreated: (controller) => _controller = controller,
+                onWebViewCreated: (controller) {
+                  _controller = controller;
+                  final pending = _pendingLink;
+                  _pendingLink = null;
+                  if (pending != null) controller.loadUrl(urlRequest: URLRequest(url: pending));
+                },
                 // Faqat o'z saytimiz ilova ichida; qolgani (t.me, Payme, Click) — tashqarida
                 shouldOverrideUrlLoading: (controller, action) async {
                   final uri = action.request.url;

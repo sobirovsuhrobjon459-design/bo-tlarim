@@ -27,7 +27,6 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
-    MenuButtonCommands,
     MenuButtonDefault,
     MenuButtonWebApp,
     Message,
@@ -209,34 +208,8 @@ async def _missing_channels(tg_id: int) -> list[str]:
     return await asyncio.to_thread(missing_default_channels, tg_id)
 
 
-async def _show_subscribe_gate(message: Message, missing: list[str], payload: str) -> None:
-    """
-    Obuna bo'lmaguncha botdan foydalanib bo'lmaydi: shu chatda PLAY tugmasi
-    yashiriladi, kanal(lar)ga obuna bo'lish va tekshirish tugmalari chiqadi.
-    """
-
-    try:
-        await bot.set_chat_menu_button(chat_id=message.chat.id, menu_button=MenuButtonCommands())
-    except Exception:
-        logger.warning("PLAY tugmasini yashirib bo'lmadi", exc_info=True)
-
-    buttons = [
-        [InlineKeyboardButton(text=f"📢 {channel} — obuna bo'lish", url=f"https://t.me/{channel.lstrip('@')}")]
-        for channel in missing
-        if channel.startswith("@")
-    ]
-    buttons.append([InlineKeyboardButton(text="✅ Obuna bo'ldim", callback_data=f"checksub:{payload}"[:64])])
-    await message.answer(
-        f"Assalomu alaykum, {message.from_user.first_name}! 👋\n\n"
-        f"Botdan foydalanish uchun avval kanalimizga obuna bo'ling: <b>{', '.join(missing)}</b>\n\n"
-        "Obuna bo'lgach, «✅ Obuna bo'ldim» tugmasini bosing.",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
-    )
-
-
 async def _open_bot(message: Message, payload: str) -> None:
-    """Obuna tasdiqlangan foydalanuvchi: PLAY tugmasi va salomlashish (yoki taklif)."""
+    """PLAY tugmasi va salomlashish (yoki taklif, kirish tasdig'i)."""
 
     if payload.startswith("login_"):
         token = payload[len("login_"):]
@@ -293,11 +266,8 @@ async def handle_start(message: Message, command: CommandObject) -> None:
     except Exception:
         logger.warning("Foydalanuvchini saqlab bo'lmadi", exc_info=True)  # /start baribir ishlasin
 
-    missing = await _missing_channels(message.from_user.id)
-    if missing:
-        await _show_subscribe_gate(message, missing, payload)
-        return
-
+    # Kanal obunasi bu yerda (ro'yxatdan o'tish/kirishda) so'ralmaydi — ilovada rol tanlanganda
+    # (O'qituvchi, O'quvchi, Ta'lim muassasasi) so'raladi. Saytga/ilovaga kirish ham to'silmaydi.
     await _restore_play_button(message.chat.id)
     await _open_bot(message, payload)
 
@@ -307,15 +277,10 @@ async def handle_restart(message: Message) -> None:
     """
     /restart — botni "toza holatga" qaytaradi: PLAY tugmasi yo'qolgan, eski
     klaviatura qolib ketgan yoki bot javob bermayotgandek tuyulganda.
-    Obuna qayta tekshiriladi, PLAY tiklanadi va bosh xabar (pastdagi tugmalar bilan) qayta chiqadi.
+    PLAY tiklanadi va bosh xabar (pastdagi tugmalar bilan) qayta chiqadi.
     """
 
     logger.info("/restart: %s (tg_id=%s)", message.from_user.full_name, message.from_user.id)
-
-    missing = await _missing_channels(message.from_user.id)
-    if missing:
-        await _show_subscribe_gate(message, missing, "")
-        return
 
     await _restore_play_button(message.chat.id)
     await message.answer("🔄 Bot qayta ishga tushirildi.")
@@ -332,7 +297,7 @@ def _play_menu_button():
 
 async def _restore_play_button(chat_id: int) -> None:
     """
-    Obuna bo'lgan foydalanuvchiga PLAY tugmasini qaytaradi.
+    Foydalanuvchiga PLAY tugmasini qaytaradi (eski obuna ekrani yashirgan bo'lsa ham).
 
     MUHIM: bu yerda MenuButtonDefault() emas, aynan PLAY (MenuButtonWebApp)
     o'rnatiladi. Default umumiy sozlamaga tayanadi va Telegram ba'zan uni
@@ -463,25 +428,26 @@ async def _ask_app_login(message: Message, token: str) -> None:
 @dispatcher.callback_query(F.data.startswith("applogin:"))
 async def handle_app_login(callback: CallbackQuery) -> None:
     from backend.database import SessionLocal
-    from backend.main import confirm_app_login
+    from backend.main import app_login_return_link, confirm_app_login
 
     token = callback.data.split(":", 1)[1]
     user = callback.from_user
 
-    def confirm() -> tuple[bool, str]:
+    def confirm() -> tuple[bool, str, str | None]:
         with SessionLocal() as session:
-            return confirm_app_login(session, token, user.id, user.full_name, user.username)
+            ok, text = confirm_app_login(session, token, user.id, user.full_name, user.username)
+            return ok, text, app_login_return_link(session, token) if ok else None
 
-    ok, text = await asyncio.to_thread(confirm)
-    # Kod ostida "📋 Kodni nusxalash" — bir bosishda nusxalanadi, ilovada esa "Qo'yish" bilan qo'yiladi
+    ok, text, return_link = await asyncio.to_thread(confirm)
+    # «🔓 Kirishni yakunlash» — ilova/saytni kod bilan ochadi (kod o'zi kiritiladi).
+    # Ostida "📋 Kodni nusxalash" — tugma ishlamasa, kod qo'lda qo'yiladi
     code = re.search(r"<code>(\d{6})</code>", text) if ok else None
-    keyboard = (
-        InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="📋 Kodni nusxalash", copy_text=CopyTextButton(text=code.group(1)))]]
-        )
-        if code
-        else None
-    )
+    rows = []
+    if return_link:
+        rows.append([InlineKeyboardButton(text="🔓 Kirishni yakunlash", url=return_link)])
+    if code:
+        rows.append([InlineKeyboardButton(text="📋 Kodni nusxalash", copy_text=CopyTextButton(text=code.group(1)))])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
     try:
         await callback.message.edit_text(text, parse_mode="HTML", reply_markup=keyboard)
     except Exception:

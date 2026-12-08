@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint, case, create_engine, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, object_session, relationship, sessionmaker
 
@@ -172,6 +172,8 @@ class Teacher(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    # Qachon o'qituvchi bo'ldi — ro'yxatdan o'tish voronkasi uchun (eski yozuvlarda bo'sh)
+    created_at: Mapped[datetime | None] = mapped_column(default=utcnow)
 
     # Pul balansi: pullik testlardan tushgan ulush shu yerga qo'shiladi (pul, so'mda).
     balance: Mapped[int] = mapped_column(default=0)
@@ -964,6 +966,9 @@ class AppLogin(Base):
     # shuni saytga/ilovaga qo'lda kiritadi (qarang: confirm_app_login)
     code: Mapped[str] = mapped_column(String(6), default="")
     attempts: Mapped[int] = mapped_column(default=0)
+    # Kirish qayerdan boshlandi: "web" (sayt), "app" (Android ilova), "widget" (saytdagi
+    # Telegram Login Widget — bir zumda yakunlanadi, faqat voronka statistikasi uchun yoziladi)
+    source: Mapped[str] = mapped_column(String(8), default="web")
 
 
 class AppSession(Base):
@@ -2061,6 +2066,29 @@ class StudentContactIn(BaseModel):
 class ReviewLoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=100)
+
+
+class AppLoginStartIn(BaseModel):
+    """Bot orqali kirishni boshlash: sayt ("web") yoki Android ilova ("app")."""
+
+    source: Literal["web", "app"] = "web"
+
+
+class TelegramWidgetIn(BaseModel):
+    """
+    Saytdagi Telegram Login Widget qaytargan ma'lumot. Imzo (hash) Telegram yuborgan
+    BARCHA maydonlardan tuziladi — kelajakda yangi maydon qo'shilsa ham saqlansin (extra=allow).
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    id: int
+    first_name: str = Field(default="", max_length=256)
+    last_name: str | None = Field(default=None, max_length=256)
+    username: str | None = Field(default=None, max_length=64)
+    photo_url: str | None = Field(default=None, max_length=500)
+    auth_date: int
+    hash: str = Field(min_length=64, max_length=64)
 
 
 class AppLoginVerifyIn(BaseModel):
