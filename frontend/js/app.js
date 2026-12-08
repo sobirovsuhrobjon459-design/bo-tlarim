@@ -19457,7 +19457,9 @@ async function guideShowStep(instant) {
         ? ""
         : `<button type="button" class="guide-btn is-plain" data-guide="skip">${step.hello ? "keyinroq" : "o'tkazish"}</button>`;
   const nextText = step.hello ? "Boshladik →" : isLast ? (step.done ? "Ishni boshlash →" : "Tushunarli ✓") : "Keyingi →";
-  state.text.className = `guide-text${step.el ? "" : " is-center"}`;
+  // Salom oynasida sarlavha ostiga to'lqin chiziladi: unga joy qoldiriladi
+  const hasWave = !step.el && !step.done;
+  state.text.className = `guide-text${step.el ? "" : " is-center"}${hasWave ? " is-wave" : ""}`;
   state.text.innerHTML = `
     <div class="guide-title">${escapeHtml(step.title)}</div>
     <div class="guide-body">${escapeHtml(step.text)}</div>
@@ -19477,7 +19479,9 @@ async function guideShowStep(instant) {
       plan.main = chalkSmooth([[mid - 78, y - 60], [mid - 52, y - 30], [mid - 26, y - 4], [mid + 6, y - 48], [mid + 44, y - 96], [mid + 86, y - 142]]);
       plan.lime = true;
     } else {
-      const y = top + 46;
+      // To'lqin sarlavha bilan matn orasidagi bo'shliqqa tushadi (o'lchab olinadi)
+      const titleEl = state.text.querySelector(".guide-title");
+      const y = top + titleEl.offsetTop + titleEl.offsetHeight + 15;
       const wave = [];
       for (let k = 0; k <= 30; k += 1) wave.push([mid - 120 + k * 8, y + Math.sin(k * 0.7) * 7]);
       plan.main = chalkSmooth(wave);

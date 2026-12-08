@@ -4277,6 +4277,10 @@ html.guide-open body {
   line-height: 1.3;
 }
 
+.guide-text.is-wave .guide-body {
+  margin-top: 30px;
+}
+
 .guide-foot {
   display: flex;
   flex-wrap: wrap;
