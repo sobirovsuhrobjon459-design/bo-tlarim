@@ -295,6 +295,8 @@ class Test(Base):
     # 13 — DTM tituli rasmiy ko'rinishda; 14 — sertifikat bo'limi bilan;
     # 15 — Milliy sertifikat tuzilishidagi oflayn test (1–35, 36–45 a/b) imtihondagidek 2 betlik titulda
     sheet_version: Mapped[int] = mapped_column(default=15)
+    # Raqamli bo'sh titullar: oxirgi berilgan nusxa raqami (keyingi yuklashda davomidan — raqamlar takrorlanmaydi)
+    sheet_serial: Mapped[int] = mapped_column(default=0)
     # Esse (Ona tili 45): maksimal bali (24). Bo'sh — testda esse yo'q
     essay_max: Mapped[int | None] = mapped_column(default=None)
     # Esseni kim baholaydi: False — o'qituvchi, True — AI (o'quvchi topshirgach ballni o'zi qo'yadi,

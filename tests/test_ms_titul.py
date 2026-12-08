@@ -302,7 +302,11 @@ def test_shtrix_kod_betlar_aralash_skanerlanadi():
     from backend.barcode import decode, modules, parse_sheet_value, sheet_value
     from test_api import _subject_key
 
-    assert parse_sheet_value(decode(modules(sheet_value(1101, 3, 123456)))) == {"number": 1101, "page": 3, "test": 23456}
+    assert parse_sheet_value(decode(modules(sheet_value(1101, 3, 123456)))) == {
+        "number": 1101, "serial": 0, "page": 3, "test": 23456}
+    # Raqamli bo'sh titul: ID o'rnida nusxa raqami
+    assert parse_sheet_value(decode(modules(sheet_value(0, 5, 77, serial=42)))) == {
+        "number": 0, "serial": 42, "page": 5, "test": 77}
     assert decode("0" * 95) is None
 
     reset_database()
@@ -350,7 +354,78 @@ def test_shtrix_kod_telefondagi_skanerda_oqiladi():
         sheet = {"W": int(gray.shape[1]), "H": int(gray.shape[0]), "warped": gray.ravel().tolist()}
         page_bubbles = [b for b in bubbles if b["page"] == page]
         found = context.call("readSheetBarcode", sheet, page_bubbles)
-        assert found == {"number": 4321, "page": page, "test": test_id % 100000}, found
+        assert found == {"number": 4321, "serial": 0, "page": page, "test": test_id % 100000}, found
+
+
+def test_raqamli_bosh_titul_betlari_nusxa_raqami_bilan():
+    """
+    3–5 betli titulning bo'sh nusxalari raqamli: har nusxa shtrix-kodida o'z raqami (ID'siz 3–5-betlar shu raqam
+    bo'yicha yig'iladi). Raqamlar testda davom etadi; 2 betli titulda — avvalgidek bitta bo'sh titul.
+    """
+
+    import fitz
+
+    from backend.database import Test
+    from test_api import _subject_key
+
+    reset_database()
+    register_teacher()
+    test_id = _ms_test(subject="Biologiya", key_questions=_subject_key("Biologiya"))
+    base = f"/api/teacher/tests/{test_id}"
+    assert client.get(base, headers=as_user(555)).json()["sheet_pages"] == 5
+
+    pdf = client.get(f"{base}/answer-sheet?copies=3", headers=as_user(555))
+    assert pdf.status_code == 200
+    pages = fitz.open(stream=pdf.content, filetype="pdf")
+    assert len(pages) == 15
+    assert "№ 0001 · 1/5-bet" in pages[0].get_text() and "№ 0003 · 5/5-bet" in pages[14].get_text()
+    again = fitz.open(stream=client.get(f"{base}/answer-sheet?copies=2", headers=as_user(555)).content, filetype="pdf")
+    assert "№ 0004 · 1/5-bet" in again[0].get_text()  # raqamlar takrorlanmaydi
+    with SessionLocal() as session:
+        assert session.get(Test, test_id).sheet_serial == 5
+
+    # Skaner: ID'siz 4-bet — shtrix-koddan nusxa raqami va bet
+    with SessionLocal() as session:
+        test = session.get(Test, test_id)
+        bubbles: list[dict] = []
+        blank = main.generate_answer_sheet_pdf(test, bubbles=bubbles, students=[main.BlankCopy(7)])
+    body = client.post(f"{base}/scan", json={"image_base64": _photo(blank, bubbles, 4, {}), "page": 1},
+                       headers=as_user(555)).json()
+    assert body["page"] == 4 and body["barcode"]["serial"] == 7 and not body["sheet_number"]
+
+    # 2 betli titul (Matematika): copies e'tiborga olinmaydi — bitta bo'sh titul
+    math_id = _ms_test()
+    assert client.get(f"/api/teacher/tests/{math_id}", headers=as_user(555)).json()["sheet_pages"] == 2
+    plain = fitz.open(stream=client.get(f"/api/teacher/tests/{math_id}/answer-sheet?copies=3",
+                                        headers=as_user(555)).content, filetype="pdf")
+    assert len(plain) == 2
+
+
+def test_rus_tili_tituli_36_44():
+    """Rus tili: 1-bet — 1–35; 2-bet — 36–44 a) va b) erkin kataklar (45 — insho, ilovada tekshirilmaydi)."""
+
+    import fitz
+
+    reset_database()
+    register_teacher()
+    questions = [q for q in _ms_questions() if not q.get("label", "").startswith("45")]
+    test_id = _ms_test(subject="Rus tili", key_questions=questions)
+    pdf, bubbles = _sheet(test_id)
+    pages = fitz.open(stream=pdf, filetype="pdf")
+    assert len(pages) == 2
+    assert "36–44: YOZMA JAVOBLAR" in pages[1].get_text() and "YOZILMASIN" in pages[1].get_text()
+    written = [b for b in bubbles if b["kind"] == "write"]
+    assert [b["label"] for b in written] == [f"{n}{p}" for n in range(36, 45) for p in "ab"]
+    assert all(b["page"] == 2 and b["w"] > 150 and b["h"] > 30 for b in written)
+    # 9 qator 2-betni to'ldiradi: oxirgi katak pastki chetga yaqin
+    assert min(b["y"] - b["h"] / 2 for b in written) < 80
+
+    base = f"/api/teacher/tests/{test_id}"
+    photo = _photo(pdf, bubbles, 2, _id_marks(4321), writing={"36a": "читать", "44b": "дом"})
+    second = client.post(f"{base}/scan", json={"image_base64": photo, "page": 2}, headers=as_user(555))
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["sheet_number"] == 4321 and len(body["written"]) == 18
 
 
 def test_mos_kelmaydigan_test_eski_titulda():
@@ -361,8 +436,10 @@ def test_mos_kelmaydigan_test_eski_titulda():
     cases = {
         "boshqa tuzilish": _ms_test(key_questions=_ms_questions()[:30]),
         "onlayn": _ms_test(enrollment_type="open"),
-        # Tuzilishi mos, lekin titul namunasi hali yo'q fan
-        "Rus tili": _ms_test(subject="Rus tili"),
+        # Tuzilishi mos, lekin titul namunasi yo'q fan
+        "Ingliz tili": _ms_test(subject="Ingliz tili"),
+        # Rus tilida yozma 36–44 — 36–45 li test unga mos emas
+        "Rus tili 36-45": _ms_test(subject="Rus tili"),
         # 33–35 to'rt variantli — imtihon formati emas
         "33-35 A-D": _ms_test(key_questions=[{**q, "option_count": 4, "correct": "A"} if q["number"] in (33, 34, 35) else q
                                              for q in _ms_questions()]),

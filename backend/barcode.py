@@ -2,7 +2,8 @@
 EAN-13 shtrix-kod — Milliy sertifikat titulining har betida (sarlavhada).
 
 Kodda: "2" (ichki kod) + o'quvchi ID (4 xona; bo'sh titulda 0000) + bet raqami (2 xona) + test raqami (oxirgi
-5 xona) + nazorat raqami. Skaner kodni titulning ma'lum joyidan to'g'ridan-to'g'ri o'qiydi (modul eni ma'lum) —
+5 xona) + nazorat raqami. Raqamli bo'sh titulda (har nusxa o'z raqami bilan) birinchi raqam "3", ID o'rnida —
+nusxa raqami: o'quvchi ID'si yo'q betlar (3–5) ham shu raqam bo'yicha 1–2-betdagi ID egasiga yig'iladi. Skaner kodni titulning ma'lum joyidan to'g'ridan-to'g'ri o'qiydi (modul eni ma'lum) —
 bet qaysi o'quvchiniki, nechanchi bet va qaysi testniki ekani shundan bilinadi: betlar aralashib ketsa ham
 har biri o'z egasiga boradi. Telefondagi skanerda xuddi shu jadvallar (frontend/js/app.js: readSheetBarcode).
 """
@@ -60,16 +61,23 @@ def decode(bits: str) -> str | None:
     return value if check_digit(value[:12]) == int(value[12]) else None
 
 
-def sheet_value(number: int | None, page: int, test_id: int) -> str:
-    """Titul beti kodi (12 raqam, nazoratsiz)."""
+def sheet_value(number: int | None, page: int, test_id: int, serial: int = 0) -> str:
+    """Titul beti kodi (12 raqam, nazoratsiz). serial — raqamli bo'sh titul nusxasi (o'quvchi ID o'rnida)."""
+    if serial:
+        return f"3{serial % 10000:04d}{page % 100:02d}{test_id % 100000:05d}"
     return f"2{(number or 0) % 10000:04d}{page % 100:02d}{test_id % 100000:05d}"
 
 
 def parse_sheet_value(value: str | None) -> dict | None:
-    """13 raqamli kod → {"number": ID (0 — bo'sh titul), "page", "test"}; titul kodi bo'lmasa — None."""
-    if not value or len(value) != 13 or value[0] != "2":
+    """
+    13 raqamli kod → {"number": ID (0 — bo'sh titul), "serial": nusxa raqami (0 — yo'q), "page", "test"};
+    titul kodi bo'lmasa — None.
+    """
+    if not value or len(value) != 13 or value[0] not in "23":
         return None
     page = int(value[5:7])
     if not page:
         return None
-    return {"number": int(value[1:5]), "page": page, "test": int(value[7:12])}
+    named = value[0] == "2"
+    return {"number": int(value[1:5]) if named else 0, "serial": 0 if named else int(value[1:5]),
+            "page": page, "test": int(value[7:12])}

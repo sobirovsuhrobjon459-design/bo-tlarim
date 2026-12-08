@@ -14279,10 +14279,10 @@ async function scanSheetFromPhoto(testId, test, page = 1, collected = null) {
   const image = await shrinkPhoto(file);
   try {
     const raw = await api(`/api/teacher/tests/${testId}/scan`, { method: "POST", body: { image_base64: image, page } });
-    const { merged, complete, number } = collectScanPage(testId, raw, collected);
+    const { merged, complete, label } = collectScanPage(testId, raw, collected);
     if (!complete) {
       // Ko'p betli titul: o'quvchining boshqa betlari hali yo'q — keyingi varaq skanerlanadi
-      showToast(`🧾 ID ${String(number).padStart(4, "0")} — ${merged.pagesDone.length}/${merged.pageCount} bet olindi`);
+      showToast(`🧾 ${label} — ${merged.pagesDone.length}/${merged.pageCount} bet olindi`);
       await scanSheetPage(testId, test);
       return;
     }
@@ -14417,33 +14417,45 @@ function scanPileOf(testId) {
 function scanPileHtml(testId) {
   if (!scanPile || scanPile.testId !== testId || !scanPile.sheets.size) return "";
   const items = [...scanPile.sheets.entries()]
-    .map(([number, merged]) => `ID ${String(number).padStart(4, "0")} — ${merged.pagesDone.length}/${merged.pageCount}`)
+    .map(([key, merged]) => `${scanPileLabel(key, merged)} — ${merged.pagesDone.length}/${merged.pageCount}`)
     .join(" · ");
   return `<p class="subtitle" id="scan-pile" style="text-align:center;margin:0 0 8px">⏳ Betlari to'planmoqda: ${escapeHtml(items)}</p>`;
 }
 
 // Skanerlangan bet: shtrix-kodli ko'p betli titulda — o'quvchisi bo'yicha yig'iladi; aks holda avvalgidek
 // (ketma-ket: 1-bet, keyin 2-bet …). Natija: { merged, complete } — complete bo'lsa tekshiruv ekrani ochiladi
+// Kutayotgan titul nomi: ID (ma'lum bo'lsa) yoki raqamli bo'sh titulning nusxa raqami
+function scanPileLabel(key, merged) {
+  const number = merged?.sheetNumber || (typeof key === "number" ? key : null);
+  return number ? `ID ${String(number).padStart(4, "0")}` : `№ ${String(merged?.serial || "").padStart(4, "0")}`;
+}
+
 function collectScanPage(testId, scan, collected) {
   if ((scan.page_count || 1) <= 1 || !scan.barcode) return { merged: mergeScan(scan, collected), complete: true };
   const pile = scanPileOf(testId);
-  // Bo'sh titulning ID'siz beti (esse, yechim) — hozirgina skanerlangan o'quvchiniki deb olinadi
-  const number = scan.sheet_number || (pile.last && !pile.sheets.get(pile.last)?.pagesDone.includes(scan.page) ? pile.last : null);
-  if (!number) return { merged: mergeScan(scan, collected), complete: true };
-  const base = pile.sheets.get(number) || (collected?.sheetNumber === number ? collected : null);
+  // Raqamli bo'sh titul: betlar nusxa raqami bo'yicha yig'iladi (ID — 1–2-betda o'quvchi bo'yagani)
+  const serial = scan.barcode.serial || 0;
+  // Raqamsiz bo'sh titulning ID'siz beti (esse, yechim) — hozirgina skanerlangan o'quvchiniki deb olinadi
+  const key = serial
+    ? `s${serial}`
+    : scan.sheet_number || (pile.last && !pile.sheets.get(pile.last)?.pagesDone.includes(scan.page) ? pile.last : null);
+  if (!key) return { merged: mergeScan(scan, collected), complete: true };
+  const own = serial ? collected?.serial === serial : collected?.sheetNumber === key;
+  const base = pile.sheets.get(key) || (own ? collected : null);
   const merged = mergeScan(scan, base);
-  if (!merged.sheetNumber) merged.sheetNumber = number;
+  if (serial) merged.serial = serial;
+  else if (!merged.sheetNumber) merged.sheetNumber = key;
   const complete = merged.pagesDone.length >= (merged.pageCount || 1);
   if (complete) {
-    pile.sheets.delete(number);
-    if (pile.last === number) pile.last = null;
+    pile.sheets.delete(key);
+    if (pile.last === key) pile.last = null;
   } else {
     // Xotira tejaladi: bet ko'rinishlari (tekislangan rasm) kutayotganlarda saqlanmaydi
     delete merged.sheetViews;
-    pile.sheets.set(number, merged);
-    pile.last = number;
+    pile.sheets.set(key, merged);
+    if (!serial) pile.last = key; // raqamli titulning betlari o'z raqami bilan keladi — "oxirgi" kerak emas
   }
-  return { merged, complete, number };
+  return { merged, complete, number: key, label: scanPileLabel(key, merged) };
 }
 
 /* ---------- Jonli skaner: kamerani varaqqa tutish kifoya ---------- */
@@ -15143,7 +15155,7 @@ function interpolateOffset(points, y) {
   Milliy sertifikat titulining shtrix-kodi (EAN-13, sarlavhada): "2" + o'quvchi ID (4) + bet (2) + test (5) + nazorat.
   Joyi va modul eni titul tuzilishidan ma'lum — bir necha gorizontal chiziqda har modul o'rtasi o'lchanadi, ozgina
   siljish va cho'zilish bilan qidiriladi (serverdagi omr.read_sheet_barcode bilan bir xil). Worker ichida ham
-  ishlaydi — hamma jadval shu funksiya ichida. Natija: { number, page, test } yoki null.
+  ishlaydi — hamma jadval shu funksiya ichida. Natija: { number, serial, page, test } yoki null.
 */
 function readSheetBarcode(sheet, bubbles) {
   const box = bubbles.find((bubble) => bubble.kind === "barcode");
@@ -15178,8 +15190,11 @@ function readSheetBarcode(sheet, bubbles) {
       digits += R.indexOf(chunk);
     }
     const value = PARITY.indexOf(parity) + digits;
-    if (checkDigit(value) !== Number(value[12]) || value[0] !== "2" || !Number(value.slice(5, 7))) return null;
-    return { number: Number(value.slice(1, 5)), page: Number(value.slice(5, 7)), test: Number(value.slice(7, 12)) };
+    if (checkDigit(value) !== Number(value[12]) || !"23".includes(value[0]) || !Number(value.slice(5, 7))) return null;
+    // "3…" — raqamli bo'sh titul: ID o'rnida nusxa raqami
+    const named = value[0] === "2";
+    const id = Number(value.slice(1, 5));
+    return { number: named ? id : 0, serial: named ? 0 : id, page: Number(value.slice(5, 7)), test: Number(value.slice(7, 12)) };
   };
 
   const MODULES = 95;
@@ -15916,11 +15931,11 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
   // Telefonda o'qilgan natija: serverni kutmaydi — o'quvchi ID bo'yicha saqlangan ro'yxatdan topiladi,
   // javoblar saqlangan kalit bilan tekshiriladi. Saqlash navbat orqali (internet bo'lmasa ham)
   // Ko'p betli titulning beti o'quvchisiga yig'ildi, lekin hali hamma betlari yo'q — kamera keyingi varaqni kutadi
-  const keepCollecting = (merged, number) => {
+  const keepCollecting = (merged, label) => {
     waitForNewSheet = true;
     const pile = document.getElementById("scan-pile-host");
     if (pile) pile.innerHTML = scanPileHtml(testId);
-    resume(`🧾 ID ${String(number).padStart(4, "0")} — ${merged.pagesDone.length}/${merged.pageCount} bet olindi. Keyingi varaqni qo'ying`);
+    resume(`🧾 ${label} — ${merged.pagesDone.length}/${merged.pageCount} bet olindi. Keyingi varaqni qo'ying`);
   };
 
   const accept = async ({ result, sheet }) => {
@@ -15952,11 +15967,11 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
         .map(({ id, name }) => ({ id, name })),
     };
     liveSession = liveSession || { count: 0 };
-    const { merged, complete, number } = collectScanPage(testId, scan, collected);
+    const { merged, complete, label } = collectScanPage(testId, scan, collected);
     merged.live = true;
     merged.local = true;
     if (!complete) {
-      keepCollecting(merged, number);
+      keepCollecting(merged, label);
       return;
     }
     stopLiveScan();
@@ -15975,9 +15990,9 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
     const image = snapshot();
     try {
       const raw = await api(`/api/teacher/tests/${testId}/scan`, { method: "POST", body: { image_base64: image, page } });
-      const { merged: scan, complete, number } = collectScanPage(testId, raw, collected);
+      const { merged: scan, complete, label } = collectScanPage(testId, raw, collected);
       if (!complete) {
-        keepCollecting(scan, number);
+        keepCollecting(scan, label);
         return;
       }
       if (raw.page === 1 && liveSession?.lastSignature && sheetSignature(scan) === liveSession.lastSignature) {
@@ -17523,11 +17538,13 @@ async function renderTestDetail(testId) {
   document.getElementById("answer-sheet-button")?.addEventListener(
     "click",
     guarded(() =>
-      deliverPdf(
-        `/api/teacher/tests/${testId}/answer-sheet`,
-        `${test.code}_javoblar_varaqasi.pdf`,
-        "📄 Javoblar varaqasi Telegramga yuborildi"
-      )
+      (test.sheet_pages || 1) >= 3
+        ? openBlankCopiesSheet(testId, test)
+        : deliverPdf(
+            `/api/teacher/tests/${testId}/answer-sheet`,
+            `${test.code}_javoblar_varaqasi.pdf`,
+            "📄 Javoblar varaqasi Telegramga yuborildi"
+          )
     )
   );
 
@@ -18975,6 +18992,37 @@ function openPersonalSheetsPicker(students, hasAttendance, send) {
       if (!numbers.length) throw new Error("Kamida bitta o'quvchini belgilang");
       close();
       await send(numbers.length === boxes.length ? null : numbers);
+    })
+  );
+}
+
+// Ko'p betli (3–5) Milliy sertifikat tituli: bo'sh titul raqamli nusxalarda — 3–5-betlarda ID yo'q, skaner ularni
+// shtrix-koddagi nusxa raqami bo'yicha o'z egasiga yig'adi. Shuning uchun har nusxa alohida chop etiladi
+function openBlankCopiesSheet(testId, test) {
+  const suggested = Math.min(300, Math.max(1, (test.students || []).length || 30));
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 10px">📄 Bo'sh titul — ${test.sheet_pages} bet</h3>
+    <p class="subtitle" style="margin:0 0 12px">Har nusxaning shtrix-kodida o'z raqami bor: betlar aralash skanerlansa ham
+      o'z egasiga yig'iladi. Har nusxani alohida chop eting — <b>nusxa ko'chirmang</b>.</p>
+    <label class="field-label" for="blank-copies">Nechta nusxa?</label>
+    <input class="input" id="blank-copies" type="number" inputmode="numeric" min="1" max="300" value="${suggested}" />
+    <button class="btn" id="blank-copies-go" style="margin-top:16px">📄 Yuklab olish</button>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+  `);
+  sheet.querySelector("#blank-copies-go").addEventListener(
+    "click",
+    guarded(async () => {
+      const copies = Math.round(Number(sheet.querySelector("#blank-copies").value));
+      if (!(copies >= 1 && copies <= 300)) {
+        showToast("1 dan 300 gacha son kiriting");
+        return;
+      }
+      close();
+      await deliverPdf(
+        `/api/teacher/tests/${testId}/answer-sheet?copies=${copies}`,
+        `${test.code}_javoblar_varaqasi_${copies}_nusxa.pdf`,
+        `📄 ${copies} ta raqamli titul Telegramga yuborildi`
+      );
     })
   );
 }

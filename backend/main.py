@@ -35,6 +35,7 @@ import threading
 import time
 import zipfile
 from types import SimpleNamespace
+from typing import NamedTuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from html import escape as html_escape
@@ -277,6 +278,7 @@ def _add_missing_columns() -> None:
             "deleted_at": "TIMESTAMP",
             # Eski testlar — eski varaq ko'rinishi (raqamsiz), chop etilganlari to'g'ri skanerlansin
             "sheet_version": "INTEGER DEFAULT 1",
+            "sheet_serial": "INTEGER DEFAULT 0",
             "essay_max": "INTEGER",
             "essay_ai": "BOOLEAN DEFAULT FALSE",
             "essay_topic": "TEXT",
@@ -4987,7 +4989,7 @@ def _draw_sheet_brand(sheet, card_bottom: float) -> None:
 # ---------- 15-versiya: Milliy sertifikat tituli (2 bet) — imtihondagi "Javoblar varaqasi" ko'rinishida ----------
 #
 # Milliy sertifikat tuzilishidagi oflayn test (hozircha Matematika, Fizika, Tarix — MS15_READY_SUBJECTS): 1–32 (A–D),
-# 33–35 (A–F), 36–45 — yozma (a, b). Boshqa testlar (Geografiya, Kimyo, Biologiya, Ona tili, DTM, erkin) — o'z titulida.
+# 33–35 (A–F), 36–45 — yozma (a, b); Geografiya, Kimyo, Biologiya, Ona tili, Rus tili — o'z ko'rinishida. DTM, erkin — eski titulda.
 #   1-bet: fan, o'quvchi ID (4 xona), variant, test ma'lumoti; 1–35 doirachalar; diqqat, bo'yash namunasi, F.I.O.;
 #          dalolatnoma (imtihondagidek).
 #   2-bet: o'quvchi ID — 1-betdagi blokning o'zi, chapga 90° burilgan; 36–45 yozish kataklari (ichi och katakchali).
@@ -5013,7 +5015,11 @@ MS15_WRITTEN = [f"{number}{part}" for number in range(36, 46) for part in "ab"]
 # Titul tayyor (imtihondagi 2-beti tasdiqlangan) fanlar; qolganlari — o'z namunasi kelguncha eski titulda
 MS15_NATIVE_SUBJECT = "ona tili va adabiyot"
 MS15_SCIENCE_SUBJECTS = {"kimyo", "biologiya"}  # 36–40 — qisqa javob, 41–43 — yozma ish (har biriga bet)
-MS15_READY_SUBJECTS = {"matematika", "fizika", "tarix", "geografiya", MS15_NATIVE_SUBJECT, *MS15_SCIENCE_SUBJECTS}
+# Rus tili: 36–44 — yozma (a, b), 45 (insho) testga kirmaydi — 2-betda 9 qator erkin katak (Matematikadagidek)
+MS15_RUS_SUBJECT = "rus tili"
+MS15_RUS_WRITTEN = [f"{number}{part}" for number in range(36, 45) for part in "ab"]
+MS15_READY_SUBJECTS = {"matematika", "fizika", "tarix", "geografiya", MS15_NATIVE_SUBJECT, MS15_RUS_SUBJECT,
+                       *MS15_SCIENCE_SUBJECTS}
 MS15_WORK_BANDS = 7          # yozma ishdagi bandlar soni — ko'pi bilan
 MS15_SCIENCE_NOTE = ("Talabgorlar diqqatiga! O‘zgartirilgan javoblar hisobga olinmaydi. Sharikli ko‘k ruchkadan "
                      "foydalaning. Bosh harflarda yozing. Har bir belgi alohida katakchaga yoziladi.")
@@ -5094,7 +5100,8 @@ def _ms15_plan(test: Test, all_items: list, variants: list[str] | None) -> dict 
         if sum(len(group) for group in groups) != len(works):
             return None
         pages = [closed, short, *groups]
-    elif [item[0] for item in written] != (MS15_NATIVE_WRITTEN if native else MS15_WRITTEN):
+    elif [item[0] for item in written] != (MS15_NATIVE_WRITTEN if native else
+                                           MS15_RUS_WRITTEN if subject == MS15_RUS_SUBJECT else MS15_WRITTEN):
         return None
     else:
         pages = [closed, written]
@@ -5106,13 +5113,23 @@ def _ms15_plan(test: Test, all_items: list, variants: list[str] | None) -> dict 
             "style": {"name_area": layout["name_area"]},
             # 2-bet ko'rinishi: Ona tili — 36–44 katakchalari; Kimyo/Biologiya — 36–40 qatorlari (3–5-bet — yozma ish);
             # Tarix — harfma-harf qatorlar; qolganlari — erkin katak
-            "native": native, "science": science, "cells": subject in MS15_CELL_SUBJECTS, "geo": subject == "geografiya"}
+            "native": native, "science": science, "cells": subject in MS15_CELL_SUBJECTS, "geo": subject == "geografiya",
+            "rus": subject == MS15_RUS_SUBJECT}
+
+
+class BlankCopy(NamedTuple):
+    """Raqamli bo'sh titulning bitta nusxasi: ismsiz, ID'ni o'quvchi bo'yaydi; shtrix-kodda — nusxa raqami."""
+
+    serial: int
 
 
 def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool, student: tuple | None,
                     bubbles: list | None, variants: list[str] | None, key_variant: str | None) -> None:
     """15-versiya Milliy sertifikat titulining bitta beti (A4, (0, 0) — chap-past burchak)."""
 
+    serial = 0
+    if isinstance(student, BlankCopy):
+        serial, student = student.serial, None
     layout = plan["layout"]
     width, height = layout["width"], layout["height"]
     left, right, bottom = layout["left"], layout["right"], layout["bottom"]
@@ -5207,7 +5224,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
                      **{index + 3: f"{number}: YOZMA ISH" for index, number in enumerate((41, 42, 43))}}
     else:
         subtitles = {1: "MILLIY SERTIFIKAT",
-                     2: "36–44: YOZMA JAVOBLAR" if plan.get("native") else "36–45: YOZMA JAVOBLAR",
+                     2: "36–44: YOZMA JAVOBLAR" if plan.get("native") or plan.get("rus") else "36–45: YOZMA JAVOBLAR",
                      3: "45: ESSE"}
     text(width / 2, header + 9, subtitles.get(page, ""), 7.2)
     try:
@@ -5220,7 +5237,7 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
     # Shtrix-kod (EAN-13): o'quvchi ID (ismli titulda), bet raqami, test raqami — betlar aralashsa ham skaner har
     # betni o'z egasiga yig'adi va betni o'zi aniqlaydi. Sarlavhadagi bo'sh joyda: boshqa narsaga tegmaydi
     number = student[0] if student else 0
-    bars = barcode_modules(barcode_value(number, page, getattr(test, "id", 0) or 0))
+    bars = barcode_modules(barcode_value(number, page, getattr(test, "id", 0) or 0, serial))
     bar_left, bar_bottom = left + 34, header + 13
     sheet.setFillColor(colors.black)
     run_start = None
@@ -5233,7 +5250,8 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
             run_start = None
     total = len(plan["pages"])
     text(bar_left + len(bars) * BARCODE_MODULE / 2, header + 4.5,
-         f"ID {number:04d} · {page}/{total}-bet" if number else f"{page}/{total}-bet", 6.2,
+         f"ID {number:04d} · {page}/{total}-bet" if number else
+         f"№ {serial:04d} · {page}/{total}-bet" if serial else f"{page}/{total}-bet", 6.2,
          color=colors.black)
     note({"ref": "barcode", "label": "Shtrix-kod", "kind": "barcode", "letter": "",
           "x": bar_left, "y": bar_bottom + BARCODE_HEIGHT / 2, "w": len(bars) * BARCODE_MODULE, "h": BARCODE_HEIGHT,
@@ -5382,12 +5400,12 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
     text(right - side / 2, warn + 23, "DIQQAT", 8)
     text(right - side / 2, warn + 11, "YOZILMASIN", 6.6, SHEET_SANS)
 
-    # 3) 36–45: a) va b) yozish kataklari — skaner rasm qilib qirqadi (AI yoki o'qituvchi o'qiydi)
+    # 3) 36–45 (Rus tili — 36–44): a) va b) yozish kataklari — skaner rasm qilib qirqadi (AI yoki o'qituvchi o'qiydi)
     written_top = warn - 8
     frame(left, bottom, right - left, written_top - bottom)
     rule(right - side, bottom, right - side, written_top)
     rule(left + 24, bottom, left + 24, written_top)
-    row = (written_top - bottom) / 10
+    row = (written_top - bottom) / (len(plan["pages"][1]) // 2)
     box_width = (right - side - left - 24 - 2 * 22 - 14) / 2
     box_height = row - 12
     for index, (label, _, _, _, ref) in enumerate(plan["pages"][1]):
@@ -9038,6 +9056,7 @@ def test_detail(test_id: int, teacher: Teacher = Depends(get_current_teacher), d
         "broadcast_at": test.broadcast_at,
         "broadcast_price": _broadcast_price(db),
         "sheet_version": test.sheet_version or 1,
+        "sheet_pages": _sheet_page_count(db, test) if test.enrollment_type == "closed" else 1,
         "variants": _variant_names(db, test),
         "students": students,
         "filled": filled,
@@ -11739,6 +11758,34 @@ def _sheet_variant_options(db: Session, test: Test, answers: bool, variant: str 
     return {"variants": variants or None}
 
 
+BLANK_COPIES_LIMIT = 300
+
+
+def _sheet_page_count(db: Session, test: Test) -> int:
+    """Titul necha betli (Milliy sertifikat tituli — 2–5 bet; qolganlari — 1)."""
+
+    if (test.sheet_version or 1) < 15:
+        return 1
+    plan = _ms15_plan(test, _answer_sheet_items(test), _variant_names(db, test) or None)
+    return len(plan["pages"]) if plan else 1
+
+
+def _blank_copies(db: Session, test: Test, copies: int) -> list[BlankCopy] | None:
+    """
+    Raqamli bo'sh titullar (3 va undan ko'p betli Milliy sertifikat tituli): har nusxaga o'z raqami — 3–5-betlarda
+    ID yo'q, skaner ularni shtrix-koddagi nusxa raqami bo'yicha 1–2-betdagi ID egasiga yig'adi. Raqamlar testda
+    davom etadi (qayta yuklansa takrorlanmaydi). Kerak bo'lmasa — None (bitta oddiy bo'sh titul).
+    """
+
+    if copies <= 0 or _sheet_page_count(db, test) < 3:
+        return None
+    copies = min(copies, BLANK_COPIES_LIMIT)
+    start = test.sheet_serial or 0
+    test.sheet_serial = start + copies
+    db.commit()
+    return [BlankCopy((start + index) % 9999 + 1) for index in range(copies)]
+
+
 def _parse_sheet_numbers(numbers: str | None) -> set[int] | None:
     """"1,2,5" → {1, 2, 5}. Bo'sh — hammasi (None)."""
 
@@ -11872,12 +11919,14 @@ def download_answer_sheet(
     personal: bool = False,
     variant: str | None = None,
     numbers: str | None = None,
+    copies: int = 0,
     teacher: Teacher = Depends(get_current_teacher),
     db: Session = Depends(get_db),
 ):
     """
     Javoblar varaqasini brauzerga yuklab beradi (answers=true bo'lsa — to'g'ri javobli kalit).
     personal=true — har o'quvchiga ismli titul (ID bo'yalgan), named=true — o'quvchilar ro'yxati (ism va ID).
+    copies=N — ko'p betli Milliy sertifikat titulida N ta raqamli bo'sh titul.
     """
 
     test = _get_own_test(db, teacher, test_id)
@@ -11889,7 +11938,9 @@ def download_answer_sheet(
     if students:
         pdf_bytes = generate_student_id_list_pdf(test, students)  # faqat ism va ID — to'liq titul emas
     else:
-        pdf_bytes = generate_answer_sheet_pdf(test, with_answers=answers, **_sheet_variant_options(db, test, answers, variant))
+        blanks = None if answers else _blank_copies(db, test, copies)
+        pdf_bytes = generate_answer_sheet_pdf(test, with_answers=answers, students=blanks,
+                                              **_sheet_variant_options(db, test, answers, variant))
     file_name = f"{test.code}_{'kalit' if answers else 'ismli_varaqlar' if named else 'javoblar_varaqasi'}.pdf"
 
     return StreamingResponse(
@@ -11907,6 +11958,7 @@ def send_answer_sheet_to_telegram(
     personal: bool = False,
     variant: str | None = None,
     numbers: str | None = None,
+    copies: int = 0,
     teacher: Teacher = Depends(get_current_teacher),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -11942,7 +11994,12 @@ def send_answer_sheet_to_telegram(
                    "Har o'quvchi titulga ismini va o'z ID'sini yozib, bo'yaydi.")
         pdf_bytes = generate_student_id_list_pdf(test, students)
     else:
-        pdf_bytes = generate_answer_sheet_pdf(test, with_answers=answers, **_sheet_variant_options(db, test, answers, variant))
+        blanks = None if answers else _blank_copies(db, test, copies)
+        if blanks:
+            caption += (f"\n\n🔢 {len(blanks)} ta raqamli titul (№ {blanks[0].serial:04d}–{blanks[-1].serial:04d}): "
+                        "har nusxani alohida chop eting — nusxa ko'chirmang, betlar shu raqam bo'yicha yig'iladi.")
+        pdf_bytes = generate_answer_sheet_pdf(test, with_answers=answers, students=blanks,
+                                              **_sheet_variant_options(db, test, answers, variant))
 
     _send_pdf_to_telegram(
         user.tg_id,
