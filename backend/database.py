@@ -508,8 +508,8 @@ class PupilAccount(Base):
     """
     Maktab o'quvchisining ilovaga kirishi: o'quvchi maktabini topadi, login va parol bilan kiradi.
     Login — o'quvchining ID'si (bo'lmasa — maktab ichida takrorlanmaydigan 6 xonali raqam).
-    Boshlang'ich parolni maktab beradi (kurator ro'yxatni chop etadi) va u ochiq saqlanadi — o'quvchi
-    birinchi kirishda o'z parolini o'rnatadi, shundan keyin faqat uning PBKDF2 izi qoladi.
+    Boshlang'ich parolni maktab beradi (kurator ro'yxatni chop etadi). O'quvchi xohlasa, sozlamalarda o'z
+    parolini qo'yadi: tekshiruv PBKDF2 izi bilan, ochiq nusxasi (own_password) kurator va rahbariyatga ko'rinadi.
     Bir akkaunt — bitta o'quvchi (asl sinfidagi yozuvi); o'quvchi va ota-onasi shu login bilan kiradi.
     """
 
@@ -522,6 +522,7 @@ class PupilAccount(Base):
     login: Mapped[str] = mapped_column(String(20))
     initial_password: Mapped[str | None] = mapped_column(String(20), default=None)  # maktab bergan, almashtirilguncha
     password_hash: Mapped[str | None] = mapped_column(String(200), default=None)  # o'quvchi o'rnatgan parol izi
+    own_password: Mapped[str | None] = mapped_column(String(100), default=None)  # o'quvchi qo'ygan parol (kurator ko'radi)
     must_change: Mapped[bool] = mapped_column(default=True)
     failures: Mapped[int] = mapped_column(default=0)
     locked_until: Mapped[datetime | None] = mapped_column(default=None)
@@ -2196,7 +2197,7 @@ class PupilLoginIn(BaseModel):
 
 
 class PupilPasswordIn(BaseModel):
-    """O'quvchi o'z parolini o'rnatadi (birinchi kirishda — majburiy)."""
+    """O'quvchi kabinet sozlamalarida parolini almashtiradi (majburiy emas)."""
 
     old_password: str = Field(max_length=100)
     new_password: str = Field(min_length=6, max_length=100)

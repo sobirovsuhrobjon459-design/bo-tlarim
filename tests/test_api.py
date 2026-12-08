@@ -8348,7 +8348,8 @@ def test_maktab_oquvchisi_login_parol_bilan_oz_kabinetiga_kiradi():
     assert client.post("/api/pupil/login", json=login).status_code == 401
     assert client.post("/api/pupil/login", json={**login, "password": "yangi123"}).status_code == 200
     listed = client.get(f"/api/classes/{cid}/pupil-logins", headers=as_user(701)).json()["students"]
-    assert next(item for item in listed if item["id"] == vali["id"]) ["password"] is None
+    listed_vali = next(item for item in listed if item["id"] == vali["id"])
+    assert listed_vali["password"] == "yangi123" and listed_vali["changed"]  # kurator o'quvchi qo'ygan parolni ko'radi
 
     # 5 marta xato — vaqtincha yopiladi (to'g'ri parol bilan ham)
     for _ in range(5):
@@ -8357,7 +8358,7 @@ def test_maktab_oquvchisi_login_parol_bilan_oz_kabinetiga_kiradi():
 
     # Kurator yangi parol beradi: qulf ochiladi, eski seanslar tugaydi
     reset = client.post(f"/api/classes/{cid}/students/{vali['id']}/pupil-password", headers=as_user(701)).json()
-    assert reset["password"] and not reset["changed"]
+    assert reset["password"] and reset["password"] != "yangi123" and not reset["changed"]
     assert client.get("/api/pupil/me", headers=pupil).status_code == 401
     fresh = client.post("/api/pupil/login", json={**login, "password": reset["password"]})
     assert fresh.status_code == 200, fresh.text

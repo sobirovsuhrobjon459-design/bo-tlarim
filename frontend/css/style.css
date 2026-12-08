@@ -4374,3 +4374,24 @@ html.guide-open body {
     transition: none;
   }
 }
+
+/* Parol maydoni + "ko'rsatish" tugmasi (o'quvchi kirishi va sozlamalari) */
+.password-field {
+  position: relative;
+}
+.password-field .input {
+  width: 100%;
+  padding-right: 48px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border: 0;
+  background: none;
+  font-size: 18px;
+  cursor: pointer;
+}

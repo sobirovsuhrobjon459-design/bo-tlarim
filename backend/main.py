@@ -303,6 +303,7 @@ def _add_missing_columns() -> None:
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
         },
+        "pupil_accounts": {"own_password": "VARCHAR(100)"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "kind": "VARCHAR(10) DEFAULT 'school'",
                             "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP"},
         "class_students": {"discount_percent": "INTEGER DEFAULT 0", "student_code": "INTEGER", "added_by_user_id": "INTEGER",
@@ -17466,7 +17467,8 @@ def _pupil_login_view(student: ClassStudent, account: PupilAccount) -> dict:
         "name": student.full_name,
         "code": student.student_code,
         "login": account.login,
-        "password": account.initial_password,  # o'quvchi o'z parolini qo'ygan bo'lsa — None
+        # Maktab bergan parol yoki o'quvchi o'zi qo'ygani — kurator va rahbariyat ko'radi
+        "password": account.initial_password or account.own_password,
         "changed": not account.must_change,
         "last_login_at": account.last_login_at,
     }
@@ -17502,6 +17504,7 @@ def reset_pupil_password(class_id: int, student_id: int, user: User = Depends(ge
     account.initial_password = _new_pupil_password()
     account.password_hash = None
     account.must_change = True
+    account.own_password = None
     account.failures = 0
     account.locked_until = None
     db.execute(update(PupilSession).where(PupilSession.account_id == account.id, PupilSession.revoked_at.is_(None))
@@ -17518,8 +17521,8 @@ def pupil_logins_pdf(school_name: str, class_name: str, rows: list[dict]) -> byt
     document = _brand_document(buffer, f"{class_name} — ilovaga kirish")
     width = document.width
     steps = (f"1) Chittak ilovasini oching (chittak.uz yoki Telegram) → «Maktab o'quvchisi».  "
-             f"2) Maktabingizni toping: «{school_name}».  3) Login va parolni kiriting — birinchi kirishda "
-             "o'z parolingizni o'rnatasiz.")
+             f"2) Maktabingizni toping: «{school_name}».  3) Login va parolni kiriting. Parolni "
+             "kabinetdagi «Sozlamalar»da almashtirsa bo'ladi.")
     header = ["№", "F.I.Sh.", "Login", "Parol"]
     data = [[Paragraph(f"<font color='white'>{xml_escape(text)}</font>", styles["cell_bold"]) for text in header]]
     for index, row in enumerate(rows, start=1):
@@ -17577,9 +17580,12 @@ def pupil_school_search(q: str = "", db: Session = Depends(get_db)):
         like = f"%{word}%"
         query = query.where(or_(func.lower(PrivateSchool.name).like(like), func.lower(PrivateSchool.district).like(like),
                                 func.lower(PrivateSchool.region).like(like)))
+    # Tasdiqlangan (haqiqiy) maktablar tepada va ✓ belgisi bilan
+    order = (PrivateSchool.verified_at.is_(None), PrivateSchool.name)
     return [
-        {"id": school.id, "name": school.name, "region": school.region, "district": school.district, "kind": school.kind}
-        for school in db.scalars(query.order_by(PrivateSchool.name).limit(20)).all()
+        {"id": school.id, "name": school.name, "region": school.region, "district": school.district, "kind": school.kind,
+         "verified": school.verified_at is not None}
+        for school in db.scalars(query.order_by(*order).limit(20)).all()
     ]
 
 
@@ -17633,6 +17639,7 @@ def pupil_set_password(body: PupilPasswordIn, pupil=Depends(get_current_pupil), 
         raise HTTPException(status_code=422, detail="Yangi parol maktab bergan paroldan boshqacha bo'lsin")
     account.password_hash = _hash_pupil_password(body.new_password)
     account.initial_password = None
+    account.own_password = body.new_password  # kurator/rahbariyat ko'rishi uchun
     account.must_change = False
     # Boshqa qurilmalardagi seanslar tugaydi (parol begonaga ma'lum bo'lgan bo'lishi mumkin)
     db.execute(update(PupilSession).where(PupilSession.account_id == account.id, PupilSession.id != pupil.session.id,

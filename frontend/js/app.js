@@ -5425,14 +5425,14 @@ function renderPupilLogin(errorText = "") {
           ? `<div class="card pupil-school-card" style="cursor:default">
                <div class="card-icon">🏫</div>
                <div class="card-body">
-                 <h3 style="margin:0">${escapeHtml(school.name)}</h3>
+                 <h3 style="margin:0">${escapeHtml(school.name)}${school.verified ? VERIFIED_BADGE : ""}</h3>
                  <p style="margin:2px 0 0">${escapeHtml(school.district)}, ${escapeHtml(school.region)}</p>
                </div>
                <button type="button" class="link-button" id="pupil-change-school">O'zgartirish</button>
              </div>
              <form id="pupil-login-form" style="display:grid;gap:10px;margin-top:12px">
                <input class="input" id="pupil-login" inputmode="numeric" autocomplete="username" placeholder="Login (masalan: 1034)" required />
-               <input class="input" id="pupil-password" type="password" autocomplete="current-password" placeholder="Parol" required />
+               ${passwordField('id="pupil-password" autocomplete="current-password" placeholder="Parol" required')}
                <button class="btn" type="submit" style="margin:0">Kirish</button>
              </form>`
           : `<input class="input is-search" id="pupil-school-search" type="search" autocomplete="off" enterkeyhint="search"
@@ -5444,6 +5444,7 @@ function renderPupilLogin(errorText = "") {
     `, { exitRoot: pupilIsRoot() });
 
     document.querySelector('[data-action="pupil-back"]').addEventListener("click", guarded(pupilBack));
+    bindPasswordToggles();
     document.getElementById("pupil-change-school")?.addEventListener("click", () => {
       school = null;
       errorText = "";
@@ -5476,7 +5477,7 @@ function renderPupilLogin(errorText = "") {
                 .map(
                   (item, index) => `
                     <button type="button" class="pupil-school-option" data-school-index="${index}">
-                      <b>${escapeHtml(item.name)}</b>
+                      <b>${escapeHtml(item.name)}${item.verified ? VERIFIED_BADGE : ""}</b>
                       <small>${escapeHtml(item.district)}, ${escapeHtml(item.region)}</small>
                     </button>`
                 )
@@ -5511,8 +5512,7 @@ function renderPupilLogin(errorText = "") {
             body: { school_id: school.id, login: document.getElementById("pupil-login").value.trim(), password },
           });
           setPupilSession(result.token);
-          if (result.must_change) renderPupilPassword({ oldPassword: password, forced: true });
-          else await renderPupilHome();
+          await renderPupilHome();
         } catch (error) {
           status.textContent = error.message;
         }
@@ -5522,36 +5522,49 @@ function renderPupilLogin(errorText = "") {
   draw();
 }
 
-// O'z parolini o'rnatish: birinchi kirishda majburiy (maktab bergan parol o'rniga)
-function renderPupilPassword({ oldPassword = "", forced = false } = {}) {
-  showPage(`
-    <div class="page-header">
-      <button class="back-button" type="button" data-action="pupil-password-back" style="margin:0">←</button>
-      <h2 style="margin:0;flex:1">🔑 ${forced ? "O'z parolingiz" : "Parolni o'zgartirish"}</h2>
-    </div>
-    <p class="subtitle" style="margin-top:0">${
-      forced
-        ? "Maktab bergan parol o'rniga o'zingiz eslab qoladigan parol qo'ying (kamida 6 belgi). Uni hech kimga aytmang."
-        : "Yangi parol kamida 6 belgidan iborat bo'lsin."
-    }</p>
-    <form id="pupil-password-form" style="display:grid;gap:10px">
-      ${oldPassword ? "" : `<input class="input" id="pupil-old-password" type="password" autocomplete="current-password" placeholder="Hozirgi parol" required />`}
-      <input class="input" id="pupil-new-password" type="password" autocomplete="new-password" minlength="6" placeholder="Yangi parol" required />
-      <input class="input" id="pupil-new-password2" type="password" autocomplete="new-password" minlength="6" placeholder="Yangi parolni takrorlang" required />
-      <button class="btn" type="submit" style="margin:0">💾 Saqlash</button>
-    </form>
-  `, { exitRoot: forced && pupilIsRoot() });
+// Parol maydoni + "ko'rsatish" tugmasi (attrs — input atributlari, id va placeholder bilan)
+function passwordField(attrs) {
+  return `<div class="password-field">
+      <input class="input" type="password" ${attrs} />
+      <button type="button" class="password-toggle" data-password-toggle aria-label="Parolni ko'rsatish" title="Parolni ko'rsatish">👁</button>
+    </div>`;
+}
 
-  document.querySelector('[data-action="pupil-password-back"]').addEventListener(
-    "click",
-    guarded(async () => {
-      if (!forced) return renderPupilHome();
-      // Parol o'rnatilmasdan chiqib ketsa — seans yopiladi (keyingi safar yana maktab bergan parol bilan)
-      await pupilApi("/api/pupil/logout", { method: "POST", body: {} }).catch(() => {});
-      setPupilSession("");
-      return pupilBack();
+// Sahifadagi barcha parol maydonlarining "ko'rsatish" tugmalari
+function bindPasswordToggles(root = document) {
+  root.querySelectorAll("[data-password-toggle]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const input = button.previousElementSibling;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "🙈" : "👁";
+      button.setAttribute("aria-label", show ? "Parolni yashirish" : "Parolni ko'rsatish");
+      button.title = button.getAttribute("aria-label");
     })
   );
+}
+
+// ⚙️ O'quvchi kabinetining sozlamalari: login va parolni almashtirish (majburiy emas)
+function renderPupilSettings(login = "") {
+  showPage(`
+    <div class="page-header">
+      <button class="back-button" type="button" data-action="pupil-settings-back" style="margin:0">←</button>
+      <h2 style="margin:0;flex:1">⚙️ Sozlamalar</h2>
+    </div>
+    ${login ? `<p class="subtitle" style="margin-top:0">Login: <b>${escapeHtml(login)}</b></p>` : ""}
+    <p class="section-label" style="margin:12px 0 6px">🔑 Parolni o'zgartirish</p>
+    <p class="subtitle" style="margin-top:0">Yangi parol kamida 6 belgidan iborat bo'lsin. Uni sinf rahbaringiz (kurator) ham ko'radi —
+      unutsangiz, undan so'rang.</p>
+    <form id="pupil-password-form" style="display:grid;gap:10px">
+      ${passwordField('id="pupil-old-password" autocomplete="current-password" placeholder="Hozirgi parol" required')}
+      ${passwordField('id="pupil-new-password" autocomplete="new-password" minlength="6" placeholder="Yangi parol" required')}
+      ${passwordField('id="pupil-new-password2" autocomplete="new-password" minlength="6" placeholder="Yangi parolni takrorlang" required')}
+      <button class="btn" type="submit" style="margin:0">💾 Saqlash</button>
+    </form>
+  `);
+
+  bindPasswordToggles();
+  document.querySelector('[data-action="pupil-settings-back"]').addEventListener("click", guarded(renderPupilHome));
   document.getElementById("pupil-password-form").addEventListener(
     "submit",
     guarded(async (event) => {
@@ -5561,7 +5574,7 @@ function renderPupilPassword({ oldPassword = "", forced = false } = {}) {
       if (next !== document.getElementById("pupil-new-password2").value) throw new Error("Parollar bir xil emas");
       await pupilApi("/api/pupil/password", {
         method: "POST",
-        body: { old_password: oldPassword || document.getElementById("pupil-old-password").value, new_password: next },
+        body: { old_password: document.getElementById("pupil-old-password").value, new_password: next },
       });
       showToast("✅ Parol saqlandi — endi shu parol bilan kirasiz");
       await renderPupilHome();
@@ -5579,12 +5592,6 @@ async function renderPupilHome() {
     if (error.handled) return; // seans tugagan — kirish oynasi ochildi
     throw error;
   }
-  // Maktab bergan parol hali almashtirilmagan (masalan, oldin chiqib ketgan) — avval o'z parolini qo'yadi
-  if (me.must_change) {
-    renderPupilPassword({ forced: true });
-    return;
-  }
-
   const stats = me.attendance.stats;
   const rating = me.rating;
   const historyHtml = me.attendance.history.length
@@ -5732,7 +5739,7 @@ async function renderPupilHome() {
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
 
     <div class="row-between" style="gap:8px;margin-top:20px">
-      <button class="btn btn-ghost" id="pupil-change-password" style="margin:0">🔑 Parolni o'zgartirish</button>
+      <button class="btn btn-ghost" id="pupil-settings" style="margin:0">⚙️ Sozlamalar</button>
       <button class="btn btn-ghost" id="pupil-logout" style="margin:0">🚪 Chiqish</button>
     </div>
     <p class="subtitle" style="text-align:center;margin-top:10px;font-size:13px">Login: ${escapeHtml(me.login)}</p>
@@ -5748,7 +5755,7 @@ async function renderPupilHome() {
   );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
-  document.getElementById("pupil-change-password").addEventListener("click", () => renderPupilPassword());
+  document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login));
   document.getElementById("pupil-logout").addEventListener(
     "click",
     guarded(async () => {
@@ -5774,7 +5781,7 @@ async function renderPupilLogins(schoolClass) {
           </span>
           <span class="pupil-credentials">
             <span>Login: <b>${escapeHtml(item.login)}</b></span>
-            <span>${item.password ? `Parol: <b>${escapeHtml(item.password)}</b>` : "✅ o'z paroli"}</span>
+            <span>${item.password ? `Parol: <b>${escapeHtml(item.password)}</b>${item.changed ? " <small>(o'zi qo'ygan)</small>" : ""}` : "✅ o'z paroli"}</span>
           </span>
           <button type="button" class="icon-button" data-pupil-reset="${item.id}" title="Yangi parol" aria-label="Yangi parol">🔄</button>
         </div>`
@@ -5787,8 +5794,8 @@ async function renderPupilLogins(schoolClass) {
       <h2 style="margin:0;flex:1">🔑 ${escapeHtml(data.class_name)}: login va parollar</h2>
     </div>
     <p class="subtitle" style="margin-top:0">O'quvchi (yoki ota-onasi) ilovada «🎒 Maktab o'quvchisi» → maktabni topadi →
-      shu login va parol bilan kiradi va o'z davomati, natijalari va sinfdagi o'rnini ko'radi. Birinchi kirishda o'z parolini
-      o'rnatadi — shundan keyin uning paroli bu yerda ko'rinmaydi. Unutsa — 🔄 bilan yangisini bering.</p>
+      shu login va parol bilan kiradi va o'z davomati, natijalari va sinfdagi o'rnini ko'radi. O'quvchi parolini kabinet
+      sozlamalarida almashtirsa, yangisi shu yerda ko'rinadi. 🔄 — maktab nomidan yangi parol berish.</p>
     <div class="notice is-info" style="margin:0 0 12px">Har o'quvchiga faqat o'zining login-parolini bering — ro'yxatni umumiy guruhga tashlamang.</div>
     <button class="btn" id="pupil-logins-pdf">📄 Chop etish uchun ro'yxat (PDF)</button>
     <div class="panel" style="padding:4px 0;margin-top:12px">${rows || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
