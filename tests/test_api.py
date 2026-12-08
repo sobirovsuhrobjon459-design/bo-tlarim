@@ -5512,7 +5512,7 @@ def test_android_ilovaga_kirish_bir_necha_notogri_kod_qaytadan_boshlatadi():
     token = client.post("/api/app-login").json()["token"]
     with SessionLocal() as session:
         _, text = main.confirm_app_login(session, token, 4242, "Ilova Odam", "ilova")
-    code = text.split("<code>")[1].split("</code>")[0]
+    code = text.split("<tg-spoiler>")[1].split("</tg-spoiler>")[0]
 
     for _ in range(main.APP_LOGIN_MAX_ATTEMPTS - 1):
         assert client.post(f"/api/app-login/{token}/verify", json={"code": "000000"}).status_code == 400

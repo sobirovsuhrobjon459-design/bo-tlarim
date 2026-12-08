@@ -440,8 +440,8 @@ async def handle_app_login(callback: CallbackQuery) -> None:
 
     ok, text, return_link = await asyncio.to_thread(confirm)
     # «🔓 Kirishni yakunlash» — ilova/saytni kod bilan ochadi (kod o'zi kiritiladi).
-    # Ostida "📋 Kodni nusxalash" — tugma ishlamasa, kod qo'lda qo'yiladi
-    code = re.search(r"<code>(\d{6})</code>", text) if ok else None
+    # Ostida "📋 Kodni nusxalash" — tugma ishlamasa, kod qo'lda qo'yiladi (matnda kod yashirin — spoiler)
+    code = re.search(r"<tg-spoiler>(\d{6})</tg-spoiler>", text) if ok else None
     rows = []
     if return_link:
         rows.append([InlineKeyboardButton(text="🔓 Kirishni yakunlash", url=return_link)])

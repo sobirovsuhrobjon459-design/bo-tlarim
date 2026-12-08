@@ -19899,7 +19899,7 @@ async function startAppLogin() {
     <div class="card" style="cursor:default;display:block;margin-top:20px">
       <p style="margin:0"><b>1.</b> Telegram'da <b>@${escapeHtml(botName)}</b> boti ochiladi.</p>
       <p style="margin:8px 0 0"><b>2.</b> Botdagi <b>«✅ Tasdiqlash»</b>, so'ng <b>«🔓 Kirishni yakunlash»</b> tugmasini bosing — ilovaga o'zingiz kirasiz.</p>
-      <p style="margin:8px 0 0"><b>3.</b> Tugma ishlamasa — bot bergan 6 xonali kodni pastga kiriting.</p>
+      <p style="margin:8px 0 0"><b>3.</b> Tugma ishlamasa — botda «📋 Kodni nusxalash»ni bosing va kodni pastga qo'ying.</p>
       <p class="subtitle" style="margin:12px 0 0">👤 Ilovaga Telegram'da <b>hozir ochiq turgan akkaunt</b> bilan kirasiz.
         Telegram'da bir nechta akkaunt bo'lsa — avval keraklisiga o'ting, so'ng tugmani bosing.</p>
     </div>
@@ -20346,8 +20346,16 @@ function renderWebLogin(errorText = "") {
         <div class="web-login-card" id="web-login-card">
           <h2>Kirish</h2>
           <p class="subtitle">Telegram akkauntingiz bilan kiring — testlar, natijalar va tokenlar botdagi bilan bir xil bo'ladi.</p>
-          <div class="tg-widget-slot" id="tg-widget-slot"></div>
-          <button class="btn" id="web-login-button" type="button">✈️ Telegram bot orqali kirish</button>
+          ${
+            /* Kompyuter: asosiy yo'l — Telegram widget (kodsiz, Telegram o'zi tasdiqlaydi). Bot orqali kirish
+               kompyuterda kod talab qiladi (Telegram telefonda bo'lsa), shuning uchun u — kichik zaxira havola.
+               Telefon: asosiy yo'l — bot («Kirishni yakunlash» shu telefonda kodsiz kiritadi), widget — ostida. */
+            IS_TOUCH_DEVICE
+              ? `<button class="btn" id="web-login-button" type="button">✈️ Telegram orqali kirish</button>
+                 <div class="tg-widget-slot" id="tg-widget-slot"></div>`
+              : `<div class="tg-widget-slot" id="tg-widget-slot"></div>
+                 <button class="btn web-login-alt" id="web-login-button" type="button">✈️ Telegram bot orqali kirish</button>`
+          }
           <p class="web-login-status" id="web-login-status">${escapeHtml(errorText)}</p>
           <button class="btn btn-ghost" id="lp-modal-close" type="button">Yopish</button>
         </div>
@@ -20451,7 +20459,7 @@ async function startWebLogin() {
     <div class="web-steps">
       <p><b>1.</b> Telegram'da <b>@${escapeHtml(botName)}</b> boti ochiladi (ochilmasa — pastdagi tugma).</p>
       <p><b>2.</b> Botdagi <b>«✅ Tasdiqlash»</b>, so'ng <b>«🔓 Kirishni yakunlash»</b> tugmasini bosing — saytga o'zingiz kirasiz.</p>
-      <p><b>3.</b> Tugma ishlamasa — bot bergan 6 xonali kodni pastga kiriting.</p>
+      <p><b>3.</b> Telegram boshqa qurilmada (telefonda) bo'lsa — botdagi yashirin kodni bosib oching va pastga kiriting.</p>
     </div>
     <p class="subtitle">👤 Telegram'da <b>hozir ochiq turgan akkaunt</b> bilan kirasiz.</p>
     <a class="btn" href="${escapeHtml(botLink)}" ${IS_TOUCH_DEVICE ? "" : 'target="_blank" rel="noopener"'} style="text-decoration:none">✈️ @${escapeHtml(botName)} ni ochish</a>

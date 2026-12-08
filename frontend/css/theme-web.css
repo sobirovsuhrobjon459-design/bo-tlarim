@@ -96,10 +96,17 @@ html.web-mode:not(.web-signed-in) body {
   display: none;
 }
 
-.tg-widget-slot:not(:empty) + .btn {
+/* Kompyuter: widget chiqsa — bot orqali kirish kichik zaxira havolaga aylanadi
+   (widget yuklanmasa, slot bo'sh — bot tugmasi odatdagi asosiy tugma bo'lib qoladi) */
+.tg-widget-slot:not(:empty) + .web-login-alt {
   background: transparent;
-  color: var(--color-text);
-  box-shadow: inset 0 0 0 1.5px var(--color-border, rgba(0, 0, 0, 0.15));
+  box-shadow: none;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 0;
+  padding: 6px 12px;
+  text-decoration: underline;
 }
 
 .web-login-status {

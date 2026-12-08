@@ -8275,12 +8275,14 @@ def confirm_app_login(db: Session, token: str, tg_id: int, full_name: str, usern
     login.user_id, login.confirmed_at, login.code = user.id, utcnow(), code
     db.commit()
     place = "ilovaga" if login.source == "app" else "saytga"
+    # Kod ko'rinmaydi: odatda «🔓 Kirishni yakunlash» uni havola ichida o'zi olib boradi. Faqat sayt boshqa
+    # qurilmada (kompyuterda) ochiq bo'lsa kerak — shunda yashirin (spoiler) koddan bosib ko'riladi.
+    # Kod olib tashlanmaydi: u tasdiqlagan odam va kirayotgan qurilma bitta ekanini isbotlaydi
+    # (aks holda begona havola orqali "Tasdiqlash" bosgan odamning hisobiga boshqa odam kirardi).
     return True, (
         "✅ <b>Tasdiqlandi!</b>\n\n"
-        f"Pastdagi «🔓 Kirishni yakunlash» tugmasini bosing — {place} o'zingiz kirasiz.\n\n"
-        f"Tugma ishlamasa, kodni qo'lda kiriting: <code>{code}</code> («📋 Kodni nusxalash», so'ng «Qo'yish»).\n\n"
-        "⚠️ Bu kodni hech kimga bermang. Chittak xodimlari kodni hech qachon so'ramaydi — "
-        "kodni bilgan odam hisobingizga kiradi."
+        f"«🔓 Kirishni yakunlash» tugmasini bosing — {place} o'zingiz kirasiz.\n\n"
+        f"Sayt boshqa qurilmada ochiqmi? Kod: <tg-spoiler>{code}</tg-spoiler> — hech kimga bermang."
     )
 
 

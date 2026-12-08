@@ -55,7 +55,10 @@ def test_botdagi_kirishni_yakunlash_havolasi():
             app_link = main.app_login_return_link(session, app_token)
             web_link = main.app_login_return_link(session, web_token)
             sources = {row.token: row.source for row in session.query(AppLogin)}
+            app_code = session.query(AppLogin).filter(AppLogin.token == app_token).one().code
         assert sources == {app_token: "app", web_token: "web", old_client_token: "web"}
+        # Bot xabarida kod ochiq turmaydi — faqat yashirin (spoiler), bosilsa ko'rinadi
+        assert f"<tg-spoiler>{app_code}</tg-spoiler>" in text and "<code>" not in text, text
 
         parts = urlsplit(app_link)
         assert (parts.scheme, parts.netloc, parts.path) == ("https", "www.chittak.uz", "/app-login")
