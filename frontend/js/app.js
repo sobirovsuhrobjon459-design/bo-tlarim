@@ -19119,7 +19119,7 @@ const GUIDES = {
     { el: '[data-pupil-tab="info"]', title: "Kabinetingiz", text: "Sinfingiz va ma'lumotlaringiz." },
     { el: '[data-pupil-tab="results"]', title: "Natijalar", text: "Testlardagi ballaringiz shu yerda." },
     { el: '[data-pupil-tab="attendance"]', title: "Davomat", text: "Qaysi darsda bo'lganingiz." },
-    { el: "#pupil-change-password", title: "Parol", text: "Parolingizni shu yerda almashtirasiz." },
+    { el: "#pupil-settings", title: "Sozlamalar", text: "Parolingizni shu yerda almashtirasiz." },
   ],
 };
 const GUIDE_MIN_STEP_MS = 3000; // har qadam kamida 3 soniya — tugmalar undan oldin chiqmaydi (o'qimay o'tib ketilmasin)
