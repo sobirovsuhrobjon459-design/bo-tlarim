@@ -4395,3 +4395,35 @@ html.guide-open body {
   font-size: 18px;
   cursor: pointer;
 }
+
+/* 📄 Savollar PDF'i — test ichida (javoblar varaqasi ustida) va o'qituvchi oynasida */
+.questions-pdf {
+  padding: 0;
+  margin: 0 0 12px;
+  overflow: hidden;
+}
+.questions-pdf summary {
+  padding: 12px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.questions-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+  -webkit-overflow-scrolling: touch;
+}
+.questions-pdf-page {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.questions-pdf-loading {
+  margin: 4px 6px;
+}

@@ -489,6 +489,24 @@ class SheetImage(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class TestPdfPage(Base):
+    """
+    "Faqat kalit" testining savollari — o'qituvchi yuklagan PDF'ning bitta sahifasi (JPEG rasm).
+    PDF yuklanganda bir marta rasmga aylantiriladi: o'quvchi test kodi bilan kirib, savollarni shu
+    rasmlardan o'qiydi va javoblar varaqasida belgilaydi. file_name — asl fayl nomi (har sahifada bir xil).
+    """
+
+    __tablename__ = "test_pdf_pages"
+    __table_args__ = (UniqueConstraint("test_id", "page"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = mapped_column(ForeignKey("tests.id"), index=True)
+    page: Mapped[int] = mapped_column(default=1)
+    file_name: Mapped[str] = mapped_column(String(200), default="")
+    image: Mapped[str] = mapped_column(Text)  # data:image/jpeg;base64,…
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class EssayImage(Base):
     """
     Qog'ozga qo'lda yozilgan esse rasmi (o'quvchi test ichida yuklaydi): har sahifa alohida yozuv.

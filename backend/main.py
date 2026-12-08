@@ -216,6 +216,7 @@ from .database import (
     WithdrawalRequestIn,
     SheetImage,
     EssayImage,
+    TestPdfPage,
     PupilAccount,
     PupilLoginIn,
     PupilPasswordIn,
@@ -1369,6 +1370,7 @@ def _archive_and_delete_test(db: Session, test: Test) -> None:
     db.execute(delete(SheetImage).where(SheetImage.attempt_id.in_(attempt_ids)))
     db.execute(delete(EssayImage).where(EssayImage.attempt_id.in_(attempt_ids)))
     db.execute(update(WrittenAnswer).where(WrittenAnswer.attempt_id.in_(attempt_ids)).values(image=""))
+    db.execute(delete(TestPdfPage).where(TestPdfPage.test_id == test.id))
     test.deleted_at = test.auto_deleted_at = utcnow()
     db.commit()
     logging.getLogger("backend").info("Test avtomatik o'chirildi: id=%s kod=%s, %s qism", test.id, test.code, len(parts))
@@ -9044,6 +9046,7 @@ def test_detail(test_id: int, teacher: Teacher = Depends(get_current_teacher), d
         "subject": test.subject,
         "topic": test.topic,
         "mode": test.mode,
+        "questions_pdf": _questions_pdf_info(db, test.id) if test.mode == "key" else None,
         "test_type": test.test_type or "rash",
         "price": test.price,
         "enrollment_type": test.enrollment_type,
@@ -10103,6 +10106,98 @@ def save_variant(
     regraded = _regrade_variant(db, test, name)
     db.commit()
     return {"ok": True, "regraded": regraded}
+
+
+# ---------- Savollar PDF'i ("faqat kalit" testi) ----------
+# O'qituvchi savollarni PDF qilib yuklaydi, kalitni o'zi kiritadi. O'quvchi test kodi bilan kirib, savollarni
+# sahifa rasmlaridan o'qiydi va javoblar varaqasida belgilaydi. PDF bir marta JPEG sahifalarga aylantiriladi —
+# har o'quvchi uchun qayta chizilmaydi va brauzer/Telegram ichida PDF ko'ruvchisi kerak bo'lmaydi.
+
+QUESTIONS_PDF_MAX_BYTES = 10 * 1024 * 1024
+QUESTIONS_PDF_MAX_PAGES = 40
+
+
+class QuestionsPdfIn(BaseModel):
+    file_name: str = Field("", max_length=200)
+    data: str = Field(min_length=30, max_length=15_000_000)  # data:application/pdf;base64,…
+
+
+def _questions_pdf_info(db: Session, test_id: int) -> dict | None:
+    row = db.execute(select(func.count(TestPdfPage.id), func.min(TestPdfPage.file_name))
+                     .where(TestPdfPage.test_id == test_id)).one()
+    return {"pages": row[0], "file_name": row[1] or ""} if row[0] else None
+
+
+def _pdf_to_jpeg_pages(pdf_bytes: bytes) -> list[str]:
+    """PDF sahifalari — JPEG data URL'lar (telefon ekranida o'qiladigan sifatda, hajmi kichik)."""
+
+    import pypdfium2 as pdfium
+
+    try:
+        document = pdfium.PdfDocument(pdf_bytes)
+    except Exception:
+        raise HTTPException(status_code=422, detail="PDF faylni ochib bo'lmadi — fayl buzilgan yoki parollangan")
+    try:
+        if len(document) == 0:
+            raise HTTPException(status_code=422, detail="PDF'da sahifa yo'q")
+        if len(document) > QUESTIONS_PDF_MAX_PAGES:
+            raise HTTPException(status_code=422, detail=f"PDF ko'pi bilan {QUESTIONS_PDF_MAX_PAGES} sahifa bo'lsin")
+        pages = []
+        for index in range(len(document)):
+            page = document[index]
+            width = page.get_width() or 595
+            scale = min(2.2, 1300 / width)  # kengligi ~1300 px: matn va formulalar aniq o'qiladi
+            image = page.render(scale=scale).to_pil().convert("RGB")
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=72, optimize=True)
+            pages.append("data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode())
+        return pages
+    finally:
+        document.close()
+
+
+@app.put("/api/teacher/tests/{test_id}/questions-pdf")
+def upload_questions_pdf(test_id: int, body: QuestionsPdfIn, teacher: Teacher = Depends(get_current_teacher),
+                         db: Session = Depends(get_db)):
+    test = _get_own_test(db, teacher, test_id)
+    if test.mode != "key":
+        raise HTTPException(status_code=400, detail="Savollar PDF'i faqat javoblar kaliti bilan tuzilgan testga yuklanadi")
+    match = re.match(r"^data:application/(pdf|octet-stream);base64,", body.data)
+    if not match:
+        raise HTTPException(status_code=422, detail="Faqat PDF fayl yuklang")
+    try:
+        pdf_bytes = base64.b64decode(body.data[match.end():], validate=True)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Fayl buzilgan")
+    if len(pdf_bytes) > QUESTIONS_PDF_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="PDF 10 MB dan katta bo'lmasin")
+    if not pdf_bytes.startswith(b"%PDF"):
+        raise HTTPException(status_code=422, detail="Faqat PDF fayl yuklang")
+    pages = _pdf_to_jpeg_pages(pdf_bytes)
+    file_name = (body.file_name or "savollar.pdf").strip()[:200]
+    db.execute(delete(TestPdfPage).where(TestPdfPage.test_id == test.id))
+    for number, image in enumerate(pages, start=1):
+        db.add(TestPdfPage(test_id=test.id, page=number, file_name=file_name, image=image))
+    db.commit()
+    return {"questions_pdf": _questions_pdf_info(db, test.id)}
+
+
+@app.delete("/api/teacher/tests/{test_id}/questions-pdf")
+def delete_questions_pdf(test_id: int, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    test = _get_own_test(db, teacher, test_id)
+    db.execute(delete(TestPdfPage).where(TestPdfPage.test_id == test.id))
+    db.commit()
+    return {"questions_pdf": None}
+
+
+@app.get("/api/teacher/tests/{test_id}/questions-pdf/{page}")
+def teacher_questions_pdf_page(test_id: int, page: int, teacher: Teacher = Depends(get_current_teacher),
+                               db: Session = Depends(get_db)):
+    test = _get_own_test(db, teacher, test_id)
+    image = db.scalar(select(TestPdfPage.image).where(TestPdfPage.test_id == test.id, TestPdfPage.page == page))
+    if image is None:
+        raise HTTPException(status_code=404, detail="Sahifa topilmadi")
+    return {"page": page, "image": image}
 
 
 @app.put("/api/teacher/tests/{test_id}/key")
@@ -12617,6 +12712,8 @@ def start_test(code: str, user: User = Depends(get_current_user), db: Session = 
         # Ilgari belgilangan javoblar — Mini App yopilib qayta ochilsa,
         # o'quvchi to'xtagan joyidan davom etadi.
         "answers": _read_saved_answers(attempt),
+        # Savollar PDF'i (faqat kalit testida): sahifalar soni — rasmlarini /api/attempts/{id}/questions-pdf/{n} beradi
+        "pdf_pages": (_questions_pdf_info(db, test.id) or {}).get("pages", 0) if test.mode == "key" else 0,
         # Esse: o'quvchi ilovada yozadi (javoblarda "essay" kaliti), o'qituvchi yoki AI baholaydi
         # photos — qog'ozdagi esse rasmlari yuklangan sahifalar ([1, 2]); qayta ochilganda ham ko'rinadi
         # ai — esse rasmi matnga aylantiriladimi: faqat "AI orqali tekshirish" testida (AI matndan baholaydi);
@@ -12636,6 +12733,20 @@ def _get_own_attempt(db: Session, user: User, attempt_id: int) -> Attempt:
     if not attempt or attempt.user_id != user.id:
         raise HTTPException(status_code=404, detail="Urinish topilmadi")
     return attempt
+
+
+@app.get("/api/attempts/{attempt_id}/questions-pdf/{page}")
+def attempt_questions_pdf_page(attempt_id: int, page: int, user: User = Depends(get_current_user),
+                               db: Session = Depends(get_db)):
+    """Savollar PDF'ining bitta sahifasi — faqat testni hozir ishlayotgan o'quvchiga (tugatgach — yo'q)."""
+
+    attempt = db.get(Attempt, attempt_id)
+    if not attempt or attempt.user_id != user.id or attempt.status != "in_progress":
+        raise HTTPException(status_code=404, detail="Urinish topilmadi")
+    image = db.scalar(select(TestPdfPage.image).where(TestPdfPage.test_id == attempt.test_id, TestPdfPage.page == page))
+    if image is None:
+        raise HTTPException(status_code=404, detail="Sahifa topilmadi")
+    return {"page": page, "image": image}
 
 
 @app.post("/api/attempts/{attempt_id}/answers")

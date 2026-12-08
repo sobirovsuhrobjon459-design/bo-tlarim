@@ -11300,6 +11300,7 @@ async function startTest(code) {
     mode: data.mode,
     questions: data.questions,
     essay: data.essay || null, // {number, topic} — esse bor testda
+    pdfPages: data.pdf_pages || 0, // savollar PDF'i sahifalari (faqat kalit testida)
     index: 0,
     answers: { ...serverAnswers, ...localAnswers },
     endsAt: Date.now() + data.remaining * 1000,
@@ -11516,6 +11517,45 @@ function jumpToUnanswered() {
   row.classList.add("is-flash");
 }
 
+// 📄 Savollar PDF'i: sahifalar rasm bo'lib, javoblar varaqasi ustida (ochib-yopiladi)
+function quizPdfHtml() {
+  const pages = Array.from(
+    { length: quizState.pdfPages },
+    (_, index) => `<img class="questions-pdf-page" data-pdf-page="${index + 1}" alt="${index + 1}-sahifa" hidden />
+      <p class="subtitle questions-pdf-loading" data-pdf-loading="${index + 1}">⏳ ${index + 1}-sahifa yuklanmoqda…</p>`
+  ).join("");
+  return `<details class="panel questions-pdf" open>
+      <summary>📄 Savollar <small>(${quizState.pdfPages} sahifa)</small></summary>
+      <div class="questions-pdf-pages">${pages}</div>
+    </details>`;
+}
+
+// Sahifalar ketma-ket yuklanadi; bir marta olingani shu test davomida xotirada qoladi
+const quizPdfCache = new Map();
+async function loadQuizPdfPages() {
+  const { attemptId, pdfPages } = quizState;
+  for (let page = 1; page <= pdfPages; page += 1) {
+    const key = `${attemptId}:${page}`;
+    let image = quizPdfCache.get(key);
+    if (!image) {
+      try {
+        ({ image } = await api(`/api/attempts/${attemptId}/questions-pdf/${page}`));
+        quizPdfCache.set(key, image);
+      } catch (_) {
+        const status = document.querySelector(`[data-pdf-loading="${page}"]`);
+        if (status) status.textContent = `📶 ${page}-sahifani yuklab bo'lmadi — sahifani yangilang`;
+        continue;
+      }
+    }
+    if (quizState?.attemptId !== attemptId) return; // test yopildi
+    const img = document.querySelector(`[data-pdf-page="${page}"]`);
+    if (!img) return;
+    img.src = image;
+    img.hidden = false;
+    document.querySelector(`[data-pdf-loading="${page}"]`)?.remove();
+  }
+}
+
 function renderKeyQuizQuestion() {
   const rowsHtml = quizState.questions
     .map((question) => {
@@ -11572,6 +11612,7 @@ function renderKeyQuizQuestion() {
       </div>
       <div class="progress-track" style="margin-bottom:0"><div class="progress-fill" id="answered-progress"></div></div>
     </div>
+    ${quizState.pdfPages ? quizPdfHtml() : ""}
     <p class="subtitle">Har bir savolning to'g'ri javobini belgilang. Javobni istalgan payt o'zgartirish mumkin.</p>
     ${hasMulti ? `<p class="subtitle" style="margin-top:0">Bir nechta javobli savollarda keraklilarining hammasini belgilang.</p>` : ""}
     <div class="panel answer-sheet">${rowsHtml}</div>
@@ -11584,6 +11625,7 @@ function renderKeyQuizQuestion() {
   setExitProtection(true); // test paytida Mini App tasodifan yopilmasin
   wireQuizExit();
   document.getElementById("jump-unanswered").addEventListener("click", jumpToUnanswered);
+  if (quizState.pdfPages) loadQuizPdfPages();
 
   const essayInput = document.getElementById("quiz-essay");
   if (essayInput) {
@@ -17287,7 +17329,17 @@ function testMenuGroups(test, isClosedTest, isFinished) {
     settings: {
       icon: "⚙️",
       label: "Sozlamalar",
-      items: [["edit-test-button", "⚙️", "Nomi, vaqti", "Test nomi, davomiyligi, boshlanish va tugash vaqti"]],
+      items: [
+        ["edit-test-button", "⚙️", "Nomi, vaqti", "Test nomi, davomiyligi, boshlanish va tugash vaqti"],
+        // Kalit bilan tuzilgan onlayn test: savollarni PDF qilib yuklash — o'quvchi test ichida o'qiydi
+        test.mode === "key" &&
+          !isClosedTest && [
+            "questions-pdf-button",
+            "📄",
+            "Savollar (PDF)",
+            test.questions_pdf ? `Yuklangan: ${test.questions_pdf.pages} sahifa` : "Savollarni PDF qilib yuklash",
+          ],
+      ],
     },
     // Titul (javoblar varaqasi) faqat oflayn (yopiq) testda — onlayn testda o'quvchi ilovada belgilaydi
     sheets: isClosedTest && {
@@ -17420,6 +17472,76 @@ function askBroadcast(test) {
 // Titulli testda natijasi yo'q o'quvchining belgisi
 const OFFLINE_MARK_LABELS = { absent: "🚫 Qatnashmadi", expelled: "⛔ Chetlatildi" };
 
+const QUESTIONS_PDF_MAX_BYTES = 10 * 1024 * 1024;
+
+// 📄 Savollar PDF'i ("faqat kalit" testi): o'quvchi test kodi bilan kirib, savollarni shu PDF'dan o'qiydi
+function openQuestionsPdfSheet(testId, test, onChange) {
+  const info = test.questions_pdf;
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 8px">📄 Savollar (PDF)</h3>
+    <p class="subtitle" style="margin-top:0">O'quvchi test kodi bilan kirganda savollarni shu fayldan o'qiydi va pastdagi
+      javoblar varaqasida belgilaydi. To'g'ri javoblar — «🔑 Kalit»da.</p>
+    ${
+      info
+        ? `<div class="notice is-info" style="margin:0 0 12px">✅ <b>${escapeHtml(info.file_name)}</b> — ${info.pages} sahifa</div>
+           <img id="questions-pdf-preview" class="questions-pdf-page" alt="1-sahifa" hidden />`
+        : `<div class="notice" style="margin:0 0 12px">Hali yuklanmagan — o'quvchi faqat javoblar varaqasini ko'radi.</div>`
+    }
+    <input type="file" id="questions-pdf-input" accept="application/pdf,.pdf" hidden />
+    <button type="button" class="btn" id="questions-pdf-upload" style="margin:12px 0 0">${info ? "🔄 Boshqa PDF yuklash" : "📤 PDF yuklash"}</button>
+    ${info ? `<button type="button" class="btn btn-ghost" id="questions-pdf-delete" style="margin:8px 0 0">🗑 O'chirish</button>` : ""}
+    <p class="subtitle" style="text-align:center;font-size:13px">PDF — ko'pi bilan 10 MB va 40 sahifa.</p>
+  `);
+
+  if (info) {
+    api(`/api/teacher/tests/${testId}/questions-pdf/1`)
+      .then(({ image }) => {
+        const preview = sheet.querySelector("#questions-pdf-preview");
+        if (!preview) return;
+        preview.src = image;
+        preview.hidden = false;
+      })
+      .catch(() => {});
+  }
+
+  const input = sheet.querySelector("#questions-pdf-input");
+  const uploadButton = sheet.querySelector("#questions-pdf-upload");
+  uploadButton.addEventListener("click", () => input.click());
+  input.addEventListener(
+    "change",
+    guarded(async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (file.size > QUESTIONS_PDF_MAX_BYTES) throw new Error("PDF 10 MB dan katta bo'lmasin");
+      if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") throw new Error("Faqat PDF fayl yuklang");
+      uploadButton.disabled = true;
+      uploadButton.textContent = "⏳ Yuklanmoqda…";
+      try {
+        const data = `data:application/pdf;base64,${await readFileAsBase64(file)}`;
+        const result = await api(`/api/teacher/tests/${testId}/questions-pdf`, {
+          method: "PUT",
+          body: { file_name: file.name, data },
+        });
+        showToast(`✅ Savollar yuklandi: ${result.questions_pdf.pages} sahifa`);
+        close();
+        await onChange();
+      } finally {
+        uploadButton.disabled = false;
+      }
+    })
+  );
+  sheet.querySelector("#questions-pdf-delete")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!(await askConfirm("Savollar PDF'ini o'chirasizmi?"))) return;
+      await api(`/api/teacher/tests/${testId}/questions-pdf`, { method: "DELETE" });
+      showToast("PDF o'chirildi");
+      close();
+      await onChange();
+    })
+  );
+}
+
 async function renderTestDetail(testId) {
   const test = await api(`/api/teacher/tests/${testId}`);
   const isClosedTest = test.enrollment_type === "closed";
@@ -17547,6 +17669,9 @@ async function renderTestDetail(testId) {
     ?.addEventListener("click", guarded(() => renderMainKeyEditor(testId, test, () => renderTestDetail(testId))));
   wireTestMenu(menuGroups);
   document.getElementById("edit-test-button").addEventListener("click", () => openTestEditSheet(test));
+  document
+    .getElementById("questions-pdf-button")
+    ?.addEventListener("click", () => openQuestionsPdfSheet(testId, test, () => renderTestDetail(testId)));
   document
     .getElementById("edit-key-button")
     ?.addEventListener("click", guarded(() => renderMainKeyEditor(testId, test, () => renderTestDetail(testId))));
