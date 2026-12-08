@@ -8930,11 +8930,7 @@ function renderSchoolProfile(school) {
       }
 
       <button class="btn" id="edit-school-profile" style="margin-top:20px">✏️ Profilni tahrirlash</button>
-      ${
-        isOwner(school)
-          ? `<button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>`
-          : `<p class="subtitle" style="margin:12px 4px 0">Maktabdan chiqish kerak bo'lsa — maktab adminiga murojaat qiling.</p>`
-      }
+      <button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>
       ${
         !isOwner(school)
           ? ""
@@ -8949,7 +8945,20 @@ function renderSchoolProfile(school) {
 
   wireSchoolTab("profile");
   document.getElementById("edit-school-profile").addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
-  document.getElementById("leave-school-button")?.addEventListener("click", () => renderLeaveSchool(school));
+  document.getElementById("leave-school-button")?.addEventListener(
+    "click",
+    isOwner(school)
+      ? () => renderLeaveSchool(school)
+      : guarded(async () => {
+          // Xodim maktab kodini ko'rmaydi — shuning uchun faqat tasdiqlash so'raladi
+          if (!(await askConfirm(`"${school.name}" maktabidan chiqasizmi?`))) return;
+          await api("/api/schools/me/leave", { method: "POST" });
+          currentSchool = null;
+          schoolMembershipKnown = true;
+          showToast("Maktabdan chiqdingiz");
+          renderPrivateSchoolStart();
+        })
+  );
   document.getElementById("delete-school-button")?.addEventListener(
     "click",
     guarded(async () => {

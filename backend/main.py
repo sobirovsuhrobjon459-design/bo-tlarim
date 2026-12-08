@@ -13505,6 +13505,23 @@ def set_member_position(
     return {"school": _school_view(db, member, user)}
 
 
+def _detach_member(db: Session, target: SchoolMember) -> None:
+    """Xodimni maktabdan chiqaradi: left_at qo'yiladi, sinflari kuratorsiz qoladi."""
+
+    target.left_at = utcnow()
+    target.position = None
+    for school_class in db.scalars(
+        select(SchoolClass).where(
+            SchoolClass.school_id == target.school_id,
+            or_(SchoolClass.curator_user_id == target.user_id, SchoolClass.assistant_user_id == target.user_id),
+        )
+    ):
+        if school_class.curator_user_id == target.user_id:
+            school_class.curator_user_id = None
+        if school_class.assistant_user_id == target.user_id:
+            school_class.assistant_user_id = None
+
+
 @app.delete("/api/schools/members/{user_id}")
 def remove_member(user_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
@@ -13530,16 +13547,7 @@ def remove_member(user_id: int, user: User = Depends(get_current_user), db: Sess
     if target.id == member.id:
         raise HTTPException(status_code=422, detail="O'zingizni chiqarib bo'lmaydi")
 
-    target.left_at = utcnow()
-    target.position = None
-    for school_class in db.scalars(
-        select(SchoolClass).where(SchoolClass.school_id == member.school_id,
-                                  or_(SchoolClass.curator_user_id == user_id, SchoolClass.assistant_user_id == user_id))
-    ):
-        if school_class.curator_user_id == user_id:
-            school_class.curator_user_id = None
-        if school_class.assistant_user_id == user_id:
-            school_class.assistant_user_id = None
+    _detach_member(db, target)
     db.commit()
     db.refresh(member)
     logging.getLogger("backend").info("Xodim maktabdan chiqarildi: school=%s user=%s", member.school_id, user_id)
@@ -13734,6 +13742,25 @@ def leave_school(body: SchoolCodeIn, user: User = Depends(get_current_user), db:
             school.owner_user_id = successor.user_id
 
     db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/schools/me/leave")
+def leave_school_as_staff(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    O'qituvchi (xodim) maktabdan o'zi chiqadi. Kod so'ralmaydi — xodim maktab
+    kodini ko'rmaydi; tasdiqlash ilovada so'raladi. Admin uchun /api/schools/leave.
+    """
+
+    member = _active_membership(db, user)
+    if not member:
+        raise HTTPException(status_code=404, detail="Siz hech qaysi maktabga a'zo emassiz")
+    if member.role == "owner":
+        raise HTTPException(status_code=422, detail="Admin chiqishda adminlikni boshqaga topshirishi kerak")
+
+    _detach_member(db, member)
+    db.commit()
+    logging.getLogger("backend").info("Xodim maktabdan o'zi chiqdi: school=%s user=%s", member.school_id, user.id)
     return {"ok": True}
 
 
