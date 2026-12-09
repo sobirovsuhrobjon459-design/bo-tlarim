@@ -66,6 +66,10 @@ ADMIN_IDS: tuple[int, ...] = tuple(
 )
 ADMIN_ID = ADMIN_IDS[0] if ADMIN_IDS else 0  # birinchi (asosiy) admin
 
+# Topshiriqlarning audio/video fayllari saqlanadigan yopiq Telegram kanal (bot unda admin). Bo'sh bo'lsa —
+# asosiy admin chati. Bazada faqat file_id turadi (baza bepul va kichik, server diski vaqtinchalik).
+MEDIA_CHAT_ID = os.getenv("MEDIA_CHAT_ID", "").strip()
+
 
 def is_admin_tg(tg_id: int | None) -> bool:
     return bool(tg_id) and tg_id in ADMIN_IDS
@@ -1175,6 +1179,12 @@ class Assignment(Base):
     body: Mapped[str] = mapped_column(Text, default="")  # ko'rsatma yoki reading matni
     content: Mapped[str] = mapped_column(Text, default="{}")
     video_url: Mapped[str | None] = mapped_column(String(500), default=None)
+    # Yuklangan audio (listening) yoki video — Telegram kanalidagi fayl (MEDIA_CHAT_ID), bazada faqat file_id
+    media_file_id: Mapped[str | None] = mapped_column(String(300), default=None)
+    media_kind: Mapped[str | None] = mapped_column(String(10), default=None)  # "audio" | "video"
+    media_mime: Mapped[str | None] = mapped_column(String(100), default=None)
+    media_name: Mapped[str | None] = mapped_column(String(200), default=None)
+    media_size: Mapped[int | None] = mapped_column(default=None)
     due_on: Mapped[date | None] = mapped_column(default=None)
     max_score: Mapped[int] = mapped_column(default=5)  # task — o'qituvchi belgilaydi; qolganlari — savollar soni
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -2042,7 +2052,7 @@ class SchoolCodeIn(BaseModel):
         return self
 
 
-ASSIGNMENT_KINDS = ("task", "vocab", "reading", "video")
+ASSIGNMENT_KINDS = ("task", "vocab", "reading", "listening", "video")
 
 
 class AssignmentWord(BaseModel):
@@ -2081,11 +2091,13 @@ class AssignmentQuestion(BaseModel):
 class AssignmentIn(BaseModel):
     """Topshiriq yaratish: turi, fani, sarlavha, matn, muddat va turiga qarab so'zlar yoki savollar."""
 
-    kind: Literal["task", "vocab", "reading", "video"] = "task"
+    kind: Literal["task", "vocab", "reading", "listening", "video"] = "task"
     subject: str = Field(default="", max_length=100)
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(default="", max_length=20000)
     video_url: str | None = Field(default=None, max_length=500)
+    # Yuklangan fayl (POST /api/assignment-media javobi) — imzolangan, server tekshiradi
+    media_token: str | None = Field(default=None, max_length=1000)
     due_on: date | None = None
     max_score: int = Field(default=5, ge=1, le=100)
     words: list[AssignmentWord] = Field(default_factory=list, max_length=300)
@@ -2115,12 +2127,22 @@ class AssignmentIn(BaseModel):
             if not self.questions:
                 raise ValueError("Matnga kamida bitta savol qo'shing")
             self.words = []
+        elif self.kind == "listening":
+            if not self.media_token:
+                raise ValueError("Audio faylni yuklang")
+            if not self.questions:
+                raise ValueError("Audioga kamida bitta savol qo'shing")
+            self.words = []
         else:
-            if not self.video_url or not re.match(r"^https?://\S+$", self.video_url):
-                raise ValueError("Video havolasini kiriting (https://...)")
+            if self.media_token:
+                self.video_url = None
+            elif not self.video_url or not re.match(r"^https?://\S+$", self.video_url):
+                raise ValueError("Video havolasini kiriting yoki video faylni yuklang")
             self.words = []
         if self.kind != "video":
             self.video_url = None
+        if self.kind not in ("listening", "video"):
+            self.media_token = None
         return self
 
 

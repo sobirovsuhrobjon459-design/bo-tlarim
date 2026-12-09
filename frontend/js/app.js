@@ -3624,9 +3624,58 @@ const ASSIGNMENT_KINDS = [
   { id: "task", icon: "📝", label: "Topshiriq", hint: "Matnli vazifa — o'quvchi javob yozadi, siz baholaysiz." },
   { id: "vocab", icon: "🔤", label: "Vocabulary", hint: "So'zlar va tarjimasi — o'quvchi kartochkada yodlaydi, keyin avtomatik savollarga javob beradi." },
   { id: "reading", icon: "📖", label: "Reading", hint: "Matn va unga savollar — avtomatik tekshiriladi." },
-  { id: "video", icon: "🎬", label: "Video", hint: "YouTube yoki boshqa video havolasi va (ixtiyoriy) savollar." },
+  { id: "listening", icon: "🎧", label: "Listening", hint: "Audio fayl (MP3, M4A … 20 MB gacha) va savollar — avtomatik tekshiriladi." },
+  {
+    id: "video",
+    icon: "🎬",
+    label: "Video",
+    hint: "YouTube havolasi (uzun video uchun shu ma'qul) yoki 20 MB gacha video fayl va (ixtiyoriy) savollar.",
+  },
 ];
 const ASSIGNMENT_KIND_BY_ID = Object.fromEntries(ASSIGNMENT_KINDS.map((kind) => [kind.id, kind]));
+
+// Topshiriq fayllari: server Telegram kanalida saqlaydi, bot 20 MB dan kattasini ololmaydi
+const ASSIGNMENT_MEDIA_MAX = 20 * 1024 * 1024;
+const ASSIGNMENT_MEDIA_ACCEPT = {
+  audio: ".mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,audio/*",
+  video: ".mp4,.m4v,.mov,.webm,video/*",
+};
+
+function fileSizeLabel(bytes) {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+// Faylni yuklaydi (so'rov tanasi — faylning o'zi), progress — 0..1. Javob: { token, name, size, kind }
+function uploadAssignmentMedia(file, kind, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/assignment-media?kind=${kind}&name=${encodeURIComponent(file.name)}`);
+    Object.entries(authHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch (_) {
+        /* javob JSON emas */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data?.token) resolve(data);
+      else reject(new Error(typeof data?.detail === "string" ? data.detail : `Fayl yuklanmadi (${xhr.status}) — qayta urinib ko'ring`));
+    };
+    xhr.onerror = () => reject(new TypeError("📶 Internet aloqasi uzildi — qayta urinib ko'ring"));
+    xhr.send(file);
+  });
+}
+
+// Yuklangan audio/video pleeri (havola imzolangan, bir necha soat amal qiladi)
+function assignmentMediaHtml(media) {
+  if (!media?.url) return "";
+  return media.kind === "audio"
+    ? `<audio controls preload="metadata" src="${escapeHtml(media.url)}" style="width:100%;display:block"></audio>`
+    : `<video controls playsinline preload="metadata" src="${escapeHtml(media.url)}"
+         style="width:100%;display:block;border-radius:14px;background:#000;max-height:60vh"></video>`;
+}
 
 // Bugungi sana (qurilma vaqti bo'yicha) — "YYYY-MM-DD"
 function todayIsoDate() {
@@ -3758,11 +3807,17 @@ function renderAssignmentForm(schoolClass, subjects = []) {
         <label class="field-label" for="assignment-title">Nomi</label>
         <input class="input" id="assignment-title" maxlength="200" placeholder="Masalan: Unit 3 — Family" />
       </div>
+      <div data-for="listening video" hidden>
+        <label class="field-label" id="assignment-media-label">Audio fayl</label>
+        <input type="file" id="assignment-media-input" hidden />
+        <button type="button" class="btn btn-ghost" id="assignment-media-pick" style="margin:0">📎 Fayl tanlash (20 MB gacha)</button>
+        <div id="assignment-media-status" class="panel" hidden style="padding:10px 12px;margin-top:8px"></div>
+      </div>
       <div data-for="video" hidden>
-        <label class="field-label" for="assignment-video">Video havolasi</label>
+        <label class="field-label" for="assignment-video">Yoki video havolasi (YouTube)</label>
         <input class="input" id="assignment-video" type="url" maxlength="500" placeholder="https://youtu.be/..." />
       </div>
-      <div data-for="task reading video">
+      <div data-for="task reading listening video">
         <label class="field-label" for="assignment-body" id="assignment-body-label">Topshiriq matni</label>
         <textarea class="input" id="assignment-body" rows="6" maxlength="20000"></textarea>
       </div>
@@ -3771,7 +3826,7 @@ function renderAssignmentForm(schoolClass, subjects = []) {
         <textarea class="input" id="assignment-words" rows="8" placeholder="apple — olma&#10;book — kitob&#10;family — oila"></textarea>
         <p class="subtitle" id="assignment-words-count" style="margin:4px 0 0">Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.</p>
       </div>
-      <div data-for="reading video" hidden>
+      <div data-for="reading listening video" hidden>
         <p class="section-label" style="margin:6px 0 0">SAVOLLAR</p>
         <div id="assignment-questions"></div>
         <button type="button" class="btn btn-ghost" id="add-question-button" style="margin-top:10px">＋ Savol qo'shish</button>
@@ -3827,13 +3882,79 @@ function renderAssignmentForm(schoolClass, subjects = []) {
       : "Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.";
   });
 
+  // 🎧/🎬 Fayl: tanlanishi bilan yuklanadi (progress bilan), javobdagi token topshiriq bilan yuboriladi
+  let media = null;
+  let uploading = false;
+  const mediaKind = () => (kind === "listening" ? "audio" : "video");
+  const mediaInput = document.getElementById("assignment-media-input");
+  const mediaPick = document.getElementById("assignment-media-pick");
+  const mediaStatus = document.getElementById("assignment-media-status");
+  const drawMedia = (progress) => {
+    mediaStatus.hidden = !media && progress === undefined;
+    if (progress !== undefined) {
+      const percent = Math.round(progress * 100);
+      mediaStatus.innerHTML = `⏳ Yuklanmoqda... ${percent}%
+        <div style="height:6px;border-radius:3px;background:var(--color-border);margin-top:6px;overflow:hidden">
+          <div style="height:100%;width:${percent}%;background:#00a844"></div>
+        </div>`;
+    } else if (media) {
+      mediaStatus.innerHTML = `
+        <div class="row-between" style="gap:8px">
+          <span>${media.kind === "audio" ? "🎧" : "🎬"} <b>${escapeHtml(media.name)}</b> · ${fileSizeLabel(media.size)}</span>
+          <button type="button" class="link-button danger-text" id="assignment-media-remove">O'chirish</button>
+        </div>`;
+      mediaStatus.querySelector("#assignment-media-remove").addEventListener("click", () => {
+        media = null;
+        drawMedia();
+      });
+    }
+    mediaPick.textContent = media ? "🔁 Boshqa fayl tanlash" : "📎 Fayl tanlash (20 MB gacha)";
+  };
+  mediaPick.addEventListener("click", () => {
+    mediaInput.accept = ASSIGNMENT_MEDIA_ACCEPT[mediaKind()];
+    mediaInput.value = "";
+    mediaInput.click();
+  });
+  mediaInput.addEventListener(
+    "change",
+    guarded(async () => {
+      const file = mediaInput.files?.[0];
+      if (!file) return;
+      if (file.size > ASSIGNMENT_MEDIA_MAX) {
+        throw new Error(
+          `Fayl ${fileSizeLabel(file.size)} — 20 MB gacha bo'lsin.` +
+            (mediaKind() === "video" ? " Uzun videoni YouTube'ga yuklab, havolasini qo'ying." : " Audioni MP3 qilib siqib ko'ring.")
+        );
+      }
+      uploading = true;
+      mediaPick.disabled = true;
+      try {
+        media = await uploadAssignmentMedia(file, mediaKind(), (progress) => drawMedia(progress));
+        showToast("✅ Fayl yuklandi");
+      } finally {
+        uploading = false;
+        mediaPick.disabled = false;
+        drawMedia();
+      }
+    })
+  );
+
   const applyKind = () => {
     document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) => button.classList.toggle("active", button.dataset.kind === kind));
     document.getElementById("assignment-kind-hint").textContent = ASSIGNMENT_KIND_BY_ID[kind].hint;
     document.querySelectorAll("[data-for]").forEach((block) => (block.hidden = !block.dataset.for.split(" ").includes(kind)));
     document.getElementById("assignment-body-label").textContent =
-      kind === "reading" ? "O'qish uchun matn" : kind === "video" ? "Ko'rsatma (ixtiyoriy)" : "Topshiriq matni";
-    if (kind === "reading" && !questions.children.length) addQuestion();
+      kind === "reading"
+        ? "O'qish uchun matn"
+        : kind === "video" || kind === "listening"
+        ? "Ko'rsatma (ixtiyoriy)"
+        : "Topshiriq matni";
+    document.getElementById("assignment-media-label").textContent = kind === "listening" ? "Audio fayl" : "Video fayl";
+    if (media && media.kind !== mediaKind() && !uploading) {
+      media = null; // turi almashdi — boshqa turdagi fayl yaramaydi
+      drawMedia();
+    }
+    if ((kind === "reading" || kind === "listening") && !questions.children.length) addQuestion();
   };
   document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) =>
     button.addEventListener("click", () => {
@@ -3851,13 +3972,17 @@ function renderAssignmentForm(schoolClass, subjects = []) {
         subject: document.getElementById("assignment-subject")?.value || (subjects.length === 1 ? subjects[0] : ""),
         title: document.getElementById("assignment-title").value,
         body: kind === "vocab" ? "" : document.getElementById("assignment-body").value,
-        video_url: kind === "video" ? document.getElementById("assignment-video").value : null,
+        video_url: kind === "video" && !media ? document.getElementById("assignment-video").value : null,
+        media_token: (kind === "listening" || kind === "video") && media?.kind === mediaKind() ? media.token : null,
         due_on: document.getElementById("assignment-due").value || null,
         max_score: Number(document.getElementById("assignment-max").value) || 5,
         words: [],
         questions: [],
       };
       if (!body.title.trim()) throw new Error("Topshiriq nomini yozing");
+      if (uploading) throw new Error("Fayl hali yuklanmoqda — biroz kuting");
+      if (kind === "listening" && !body.media_token) throw new Error("Audio faylni yuklang");
+      if (kind === "video" && !body.media_token && !body.video_url?.trim()) throw new Error("Video havolasini qo'ying yoki video faylni yuklang");
       if (kind === "vocab") {
         const parsed = parseVocabularyLines(words.value);
         const broken = parsed.find((item) => !item.translation);
@@ -3917,8 +4042,8 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
       : data.kind === "task"
       ? escapeHtml(data.body)
       : `${data.video_url ? `🎬 <a href="#" id="assignment-video-link">${escapeHtml(data.video_url)}</a><br>` : ""}${
-          data.questions.length ? `${data.questions.length} ta savol` : "Savolsiz"
-        }`;
+          data.media ? `${assignmentMediaHtml(data.media)}<small class="subtitle">${escapeHtml(data.media.name)} · ${fileSizeLabel(data.media.size)}</small><br>` : ""
+        }${data.questions.length ? `${data.questions.length} ta savol` : "Savolsiz"}`;
 
   showPage(`
     ${schoolPageHeader(data.title, "back-tasks")}
@@ -6416,10 +6541,14 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       </div>
       <div id="vocab-area"></div>`;
   } else {
-    const videoId = data.kind === "video" ? youtubeId(data.video_url) : "";
+    const videoId = data.kind === "video" && !data.media ? youtubeId(data.video_url) : "";
     mainHtml = `
       ${
-        data.kind === "video"
+        data.media
+          ? `${assignmentMediaHtml(data.media)}${
+              data.kind === "listening" ? `<p class="subtitle" style="margin:6px 0 0">🎧 Tinglang, keyin savollarga javob bering.</p>` : ""
+            }`
+          : data.kind === "video"
           ? videoId
             ? `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000">
                  <iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="${escapeHtml(data.title)}" allowfullscreen

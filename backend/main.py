@@ -45,7 +45,8 @@ from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
@@ -91,6 +92,7 @@ from .database import (
     ADMIN_CARD_NUMBER,
     ADMIN_ID,
     ADMIN_IDS,
+    MEDIA_CHAT_ID,
     is_admin_tg,
     BOT_TOKEN,
     PAYME_MERCHANT_ID,
@@ -310,6 +312,10 @@ def _add_missing_columns() -> None:
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
             "subjects": "TEXT DEFAULT '[]'",
+        },
+        "assignments": {
+            "media_file_id": "VARCHAR(300)", "media_kind": "VARCHAR(10)", "media_mime": "VARCHAR(100)",
+            "media_name": "VARCHAR(200)", "media_size": "INTEGER",
         },
         "pupil_accounts": {"own_password": "VARCHAR(100)"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "kind": "VARCHAR(10) DEFAULT 'school'",
@@ -18072,7 +18078,180 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
 # rahbariyat va sinf kuratori — har qanday fan, fan o'qituvchisi — faqat o'z fani (profilidagi fanlar).
 # Avtomatik va qo'yilgan ballar o'quvchi natijalariga («Natijalar», fan o'rtachasi) qo'shiladi.
 
-ASSIGNMENT_KIND_LABELS = {"task": "Topshiriq", "vocab": "Vocabulary", "reading": "Reading", "video": "Video"}
+ASSIGNMENT_KIND_LABELS = {"task": "Topshiriq", "vocab": "Vocabulary", "reading": "Reading", "listening": "Listening",
+                          "video": "Video"}
+
+# ---- Topshiriq fayllari (audio, video) — Telegram kanalida ----
+# O'qituvchi faylni serverga yuklaydi → bot uni MEDIA_CHAT_ID kanaliga yuboradi → bazada faqat file_id.
+# O'quvchi ochganda server faylni Telegram'dan bir marta oladi va vaqtinchalik diskda keshlaydi (Range bilan
+# beradi — iPhone pleeri shuni talab qiladi). Bot Telegram'dan 20 MB dan katta faylni ololmaydi — chegara shu.
+# <audio>/<video> sarlavha yubora olmaydi, shuning uchun havola imzolanadi (muddati bir necha soat).
+
+MEDIA_MAX_BYTES = 20 * 1024 * 1024
+MEDIA_TYPES = {
+    "audio": {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
+              ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg"},
+    "video": {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"},
+}
+MEDIA_CACHE_DIR = Path(tempfile.gettempdir()) / "chittak-media"
+MEDIA_CACHE_LIMIT = 400 * 1024 * 1024  # disk keshi shundan oshsa — eng eskisi o'chadi
+_MEDIA_SECRET = hashlib.sha256(b"chittak-media:" + (BOT_TOKEN or secrets.token_hex(16)).encode()).digest()
+
+
+def _media_sign(text: str) -> str:
+    return hmac.new(_MEDIA_SECRET, text.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _media_token(data: dict) -> str:
+    """Yuklangan fayl ma'lumoti (file_id, turi, nomi …) — o'qituvchi topshiriq yaratganda qaytarib yuboradi."""
+    raw = base64.urlsafe_b64encode(json.dumps(data, ensure_ascii=False).encode()).decode().rstrip("=")
+    return f"{raw}.{_media_sign(raw)}"
+
+
+def _read_media_token(token: str, user_id: int) -> dict:
+    raw, _, signature = (token or "").partition(".")
+    if not raw or not hmac.compare_digest(signature, _media_sign(raw)):
+        raise HTTPException(status_code=422, detail="Fayl topilmadi — qaytadan yuklang")
+    data = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    if data.get("uid") != user_id:
+        raise HTTPException(status_code=422, detail="Fayl topilmadi — qaytadan yuklang")
+    return data
+
+
+def _media_url(assignment: Assignment) -> str | None:
+    """Imzolangan havola: 6–12 soat amal qiladi (bir oraliqda bir xil — brauzer keshlaydi)."""
+    if not assignment.media_file_id:
+        return None
+    expires = (int(time.time()) // 21600 + 2) * 21600
+    signature = _media_sign(f"{assignment.id}:{assignment.media_file_id}:{expires}")
+    return f"/api/media/{assignment.id}?e={expires}&s={signature}"
+
+
+def _media_chat() -> str:
+    chat = MEDIA_CHAT_ID or (str(ADMIN_ID) if ADMIN_ID else "")
+    if not BOT_TOKEN or not chat:
+        raise HTTPException(status_code=503, detail="Fayl saqlash sozlanmagan (MEDIA_CHAT_ID) — adminga ayting")
+    return chat
+
+
+def _store_media_in_telegram(path: Path, file_name: str, mime: str, caption: str) -> str:
+    """Faylni kanalga yuboradi va file_id qaytaradi (diskdan oqim bilan — xotiraga to'liq yuklanmaydi)."""
+    chat = _media_chat()
+    for _ in range(3):
+        with path.open("rb") as payload:
+            response = httpx.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument",
+                data={"chat_id": chat, "caption": caption[:1000], "disable_content_type_detection": "true"},
+                files={"document": (file_name, payload, mime)},
+                timeout=300,
+            )
+        if response.status_code != 429:
+            break
+        try:
+            retry_after = int(response.json().get("parameters", {}).get("retry_after", 3))
+        except ValueError:
+            retry_after = 3
+        time.sleep(min(retry_after, 30) + 0.5)
+    try:
+        result = response.json()["result"]
+        for key in ("document", "audio", "video", "voice"):
+            if key in result:
+                return result[key]["file_id"]
+    except (ValueError, KeyError, TypeError):
+        pass
+    logging.getLogger("backend").warning("Topshiriq fayli Telegram'ga yuklanmadi: %s", response.text[:300])
+    raise HTTPException(status_code=502, detail="Fayl saqlanmadi — birozdan keyin qayta urinib ko'ring")
+
+
+def _cached_media(file_id: str) -> Path:
+    """Telegram'dagi faylni disk keshidan beradi; yo'q bo'lsa — yuklab oladi (20 MB gacha)."""
+    MEDIA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = MEDIA_CACHE_DIR / hashlib.sha256(file_id.encode()).hexdigest()
+    if path.exists():
+        os.utime(path)  # yaqinda ishlatilgan — keshdan oxirgi navbatda o'chadi
+        return path
+    info = httpx.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getFile", params={"file_id": file_id}, timeout=30)
+    try:
+        file_path = info.json()["result"]["file_path"]
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(status_code=502, detail="Fayl Telegram'dan olinmadi — birozdan keyin qayta oching")
+    partial = path.with_suffix(f".{secrets.token_hex(4)}.part")
+    try:
+        with httpx.stream("GET", f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}", timeout=120) as response:
+            if response.status_code != 200:
+                raise HTTPException(status_code=502, detail="Fayl Telegram'dan olinmadi — birozdan keyin qayta oching")
+            with partial.open("wb") as output:
+                for chunk in response.iter_bytes(65536):
+                    output.write(chunk)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+    # Kesh chegarasi: eng uzoq ishlatilmaganlari o'chadi
+    files = sorted((item for item in MEDIA_CACHE_DIR.iterdir() if item.is_file() and item.suffix != ".part"),
+                   key=lambda item: item.stat().st_mtime, reverse=True)
+    total = 0
+    for item in files:
+        total += item.stat().st_size
+        if total > MEDIA_CACHE_LIMIT and item != path:
+            item.unlink(missing_ok=True)
+    return path
+
+
+@app.post("/api/assignment-media")
+async def upload_assignment_media(request: Request, kind: str, name: str = "",
+                                  user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    O'qituvchi topshiriq uchun audio yoki video yuklaydi (so'rov tanasi — faylning o'zi, 20 MB gacha).
+    Javobdagi token topshiriq yaratilganda yuboriladi.
+    """
+
+    await run_in_threadpool(_require_school_member, db, user)
+    if kind not in MEDIA_TYPES:
+        raise HTTPException(status_code=422, detail="Fayl turi noto'g'ri")
+    name = Path(name or "fayl").name[-150:] or "fayl"
+    suffix = Path(name).suffix.lower()
+    mime = MEDIA_TYPES[kind].get(suffix)
+    if not mime:
+        allowed = ", ".join(ext.lstrip(".").upper() for ext in MEDIA_TYPES[kind])
+        raise HTTPException(status_code=415, detail=f"Bu fayl turi qo'llanmaydi. Mumkin: {allowed}")
+    declared = int(request.headers.get("content-length") or 0)
+    if declared > MEDIA_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"Fayl {declared / 1048576:.0f} MB — 20 MB gacha bo'lsin")
+
+    handle, temp_name = tempfile.mkstemp(suffix=suffix)
+    temp_path = Path(temp_name)
+    size = 0
+    try:
+        with os.fdopen(handle, "wb") as output:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MEDIA_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="Fayl 20 MB dan katta — kichikroq fayl yuklang")
+                output.write(chunk)
+        if not size:
+            raise HTTPException(status_code=422, detail="Fayl bo'sh")
+        file_id = await run_in_threadpool(_store_media_in_telegram, temp_path, name, mime,
+                                          f"📎 {name}\n👤 {user.full_name} (id {user.id})")
+    finally:
+        temp_path.unlink(missing_ok=True)
+    data = {"file_id": file_id, "kind": kind, "mime": mime, "name": name, "size": size, "uid": user.id}
+    return {"token": _media_token(data), "kind": kind, "name": name, "size": size}
+
+
+@app.get("/api/media/{assignment_id}")
+def assignment_media(assignment_id: int, e: int = 0, s: str = "", db: Session = Depends(get_db)):
+    """Topshiriq fayli — imzolangan havola bo'yicha (o'quvchi va o'qituvchi pleerlari)."""
+
+    assignment = db.get(Assignment, assignment_id)
+    if (
+        not assignment or assignment.deleted_at is not None or not assignment.media_file_id or e < time.time()
+        or not hmac.compare_digest(s, _media_sign(f"{assignment.id}:{assignment.media_file_id}:{e}"))
+    ):
+        raise HTTPException(status_code=404, detail="Fayl topilmadi yoki havola eskirgan — sahifani yangilang")
+    path = _cached_media(assignment.media_file_id)
+    # Content-Encoding: identity — GZip qismlab (Range) beriladigan javobni siqmasin
+    return FileResponse(path, media_type=assignment.media_mime or "application/octet-stream",
+                        headers={"Cache-Control": "private, max-age=21600", "Content-Encoding": "identity"})
 
 
 def _assignment_content(assignment: Assignment) -> dict:
@@ -18132,6 +18311,10 @@ def _assignment_view(db: Session, assignment: Assignment, for_teacher: bool = Fa
         "title": assignment.title,
         "body": assignment.body,
         "video_url": assignment.video_url,
+        "media": {
+            "kind": assignment.media_kind, "name": assignment.media_name, "size": assignment.media_size,
+            "url": _media_url(assignment),
+        } if assignment.media_file_id else None,
         "due_on": assignment.due_on,
         "points": _assignment_points(assignment, content),
         "max_score": assignment.max_score,
@@ -18231,10 +18414,16 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
         "words": [item.model_dump() for item in body.words],
         "questions": [item.model_dump() for item in body.questions],
     }
+    media = _read_media_token(body.media_token, user.id) if body.media_token else None
+    if media and media["kind"] != ("audio" if body.kind == "listening" else "video"):
+        raise HTTPException(status_code=422, detail="Listening'ga audio, Video'ga video fayl yuklang")
     assignment = Assignment(
         school_id=school_class.school_id, class_id=school_class.id, teacher_user_id=user.id, subject=subject,
         kind=body.kind, title=body.title, body=body.body, content=json.dumps(content, ensure_ascii=False),
         video_url=body.video_url, due_on=body.due_on, max_score=body.max_score,
+        media_file_id=media["file_id"] if media else None, media_kind=media["kind"] if media else None,
+        media_mime=media["mime"] if media else None, media_name=media["name"] if media else None,
+        media_size=media["size"] if media else None,
     )
     db.add(assignment)
     db.commit()
