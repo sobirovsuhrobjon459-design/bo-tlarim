@@ -1637,8 +1637,12 @@ function homeDateText(data) {
   return month ? `${data.weekday_label}, ${day}-${FEE_MONTH_NAMES[month - 1].toLowerCase()}` : "";
 }
 
-function homeTile(attrs, icon, label) {
-  return `<button type="button" class="home-tile" ${attrs}><span class="card-icon">${icon}</span><span>${label}</span></button>`;
+// Bosh sahifa bo'limi: rangli blok — yuqorida ikonka, pastda nomi va qisqa izoh
+function homeTile(attrs, icon, label, note = "", badge = "") {
+  return `<button type="button" class="home-tile" ${attrs}>
+      <span class="card-icon">${icon}</span>${badge}
+      <span class="home-tile-text"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>
+    </button>`;
 }
 
 function homeCard(icon, title, note, attrs) {
@@ -1672,7 +1676,7 @@ function homePlacesHtml(data) {
     );
   });
   const label = places.length > 1 ? "MENING MUASSASALARIM" : titles[places[0].kind] || titles.school;
-  return `<p class="section-label">${label}</p>${cards.join("")}`;
+  return `<p class="section-label">${label}</p><div class="home-list">${cards.join("")}</div>`;
 }
 
 function drawHomePlaces(container) {
@@ -1697,28 +1701,30 @@ async function refreshHomePlaces() {
 }
 
 function renderHome(userName, backendOk) {
-  const greeting = userName ? `Xush kelibsiz,<br>${escapeHtml(userName)}` : "Chittakka<br>xush kelibsiz";
+  const firstName = String(userName || "").trim().split(/\s+/)[0];
+  const greeting = firstName ? `Salom, ${escapeHtml(firstName)}` : "Chittakka xush kelibsiz";
 
   // Hammasi joyida bo'lganda hech narsa ko'rsatilmaydi — faqat haqiqiy xatoda ogohlantirish chiqadi.
   const statusHtml = backendOk ? "" : `<p class="status">Backend bilan aloqa yo'q ❌</p>`;
 
   showPage(`
-    <div class="home-brand fade-up">
-      <img src="/img/chittak-icon.png" alt="" />
-      <span>Chittak</span>
+    <div class="home-head fade-up">
+      <div class="home-head-text">
+        <small id="home-date">${homeDateText(homeData) || "Chittak"}</small>
+        <h1>${greeting}</h1>
+      </div>
       <button type="button" class="home-account" id="home-account-button" aria-label="Akkaunt" title="Akkaunt">
         ${memberAvatarHtml({ name: userName, photo_url: homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url }, 42)}
       </button>
     </div>
-    <h1 class="fade-up">${greeting}</h1>
-    <p class="subtitle fade-up" id="home-date">${homeDateText(homeData) || "Bilimingizni sinang va natijangizni kuzating."}</p>
 
+    <p class="section-label">BO'LIMLAR</p>
     <div class="home-tiles home-menu">
-      ${homeTile('data-action="school-folder"', ROLE_ICONS.school, "Ta'lim muassasasi")}
-      ${homeTile('data-action="teacher"', ROLE_ICONS.teacher, "O'qituvchi")}
-      ${homeTile('data-action="student"', ROLE_ICONS.student, "O'quvchi")}
+      ${homeTile('data-action="school-folder"', ROLE_ICONS.school, "Ta'lim muassasasi", "Maktab, kurs, to'garak")}
+      ${homeTile('data-action="teacher"', ROLE_ICONS.teacher, "O'qituvchi", "Testlar, titul, natijalar")}
+      ${homeTile('data-action="student"', ROLE_ICONS.student, "O'quvchi", "Test ishlash, natijalar")}
+      ${isAdmin ? homeTile('data-action="admin"', ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv") : ""}
     </div>
-    ${isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Umumiy statistika va boshqaruv", 'data-action="admin"') : ""}
 
     <section id="home-places" class="home-places"></section>
 
@@ -1794,11 +1800,20 @@ function nextAttendanceState(current) {
   return ATTENDANCE_STATES[(index + 1) % ATTENDANCE_STATES.length].id;
 }
 
+// Davomat tugmalaridagi belgilar: bor ✓, yo'q ✕, sababli S, kechikdi — soat
+const ATTENDANCE_PICK_MARKS = {
+  present: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+  absent: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
+  excused: `<b aria-hidden="true">S</b>`,
+  late: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>`,
+};
+
+// Davomat sonlari: har holat o'z rangli blokida — katta raqam, ostida nomi
 function attendanceCountsHtml(counts) {
   return `
     <div class="att-counts">
       ${ATTENDANCE_STATES.map(
-        (state) => `<span class="att-count ${state.id}">${state.icon} ${state.label}: <b>${counts[state.id] || 0}</b></span>`
+        (state) => `<span class="att-count ${state.id}"><b>${counts[state.id] || 0}</b>${state.label.toLowerCase()}</span>`
       ).join("")}
     </div>`;
 }
@@ -4072,11 +4087,14 @@ function renderAttendanceForm(schoolClass, existing = null) {
     rows
       .map(
         (row, index) => `
-          <button type="button" class="att-row" data-row="${index}">
-            <span class="att-number">${index + 1}</span>
+          <div class="att-row" data-row="${index}">
+            <span class="att-avatar">${initials(row.name)}</span>
             <span class="att-name">${escapeHtml(row.name)}</span>
-            <span class="att-status ${row.status}">${ATTENDANCE_STATE_BY_ID[row.status].icon} ${ATTENDANCE_STATE_BY_ID[row.status].label}</span>
-          </button>`
+            <span class="att-pick" role="radiogroup" aria-label="${escapeHtml(row.name)}">${ATTENDANCE_STATES.map(
+              (state) => `<button type="button" class="att-pick-btn ${state.id}${row.status === state.id ? " on" : ""}" data-status="${state.id}"
+                 role="radio" aria-checked="${row.status === state.id}" aria-label="${state.label}" title="${state.label}">${ATTENDANCE_PICK_MARKS[state.id]}</button>`
+            ).join("")}</span>
+          </div>`
       )
       .join("");
 
@@ -4097,8 +4115,7 @@ function renderAttendanceForm(schoolClass, existing = null) {
       <label>Dars tugadi<input type="text" class="input time-input" inputmode="numeric" maxlength="5" placeholder="08:00" autocomplete="off" id="lesson-end" value="${lesson.end}" required /></label>
     </div>
     <div id="att-counts-host">${attendanceCountsHtml(counts())}</div>
-    <p class="subtitle" style="margin:4px 0 8px">O'quvchini bosing: Bor → Yo'q → Sababli → Kechikdi</p>
-    <div class="panel" style="padding:4px 0" id="att-rows">${rowsHtml()}</div>
+    <div class="panel att-list" id="att-rows">${rowsHtml()}</div>
     ${schoolClass.is_group ? "" : `<button type="button" class="btn btn-ghost" id="att-add-student" style="margin-top:10px">➕ Ro'yxatda yo'q o'quvchini qo'shish</button>`}
     <div class="att-save-bar">
       <button class="btn" id="save-attendance-button" style="margin:0">💾 Saqlash</button>
@@ -4115,15 +4132,18 @@ function renderAttendanceForm(schoolClass, existing = null) {
     })
   );
 
+  // Har qatorda to'rt tugma: bosilgani tanlanadi (ism bosilsa — keyingi holatga o'tadi)
   document.getElementById("att-rows").addEventListener("click", (event) => {
-    const button = event.target.closest(".att-row");
-    if (!button) return;
-    const row = rows[Number(button.dataset.row)];
-    row.status = nextAttendanceState(row.status);
-    const state = ATTENDANCE_STATE_BY_ID[row.status];
-    const pill = button.querySelector(".att-status");
-    pill.className = `att-status ${row.status}`;
-    pill.textContent = `${state.icon} ${state.label}`;
+    const line = event.target.closest(".att-row");
+    if (!line) return;
+    const row = rows[Number(line.dataset.row)];
+    const picked = event.target.closest("[data-status]");
+    row.status = picked ? picked.dataset.status : nextAttendanceState(row.status);
+    line.querySelectorAll("[data-status]").forEach((button) => {
+      const on = button.dataset.status === row.status;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-checked", String(on));
+    });
     document.getElementById("att-counts-host").innerHTML = attendanceCountsHtml(counts());
     telegram?.HapticFeedback?.selectionChanged?.();
   });
@@ -5173,20 +5193,16 @@ function renderMySchool(school, { refresh = true } = {}) {
 
   showPage(`
     <div data-school-tab="school">
-      ${schoolTabHeader()}
-      <section class="hero-card school-hero">
-        <div class="hero-top">
-          <div class="school-hero-icon">${svgIcon("school")}</div>
-          <div class="hero-who">
-            <small class="hero-kicker">MAKTAB</small>
-            <div class="hero-hello">${escapeHtml(school.name)}${schoolNameBadgeHtml(school)}</div>
-            <div class="hero-chips">
-              <span class="hero-chip is-sun">${schoolRoleLabel(school)}</span>
-              <span class="hero-chip">📍 ${escapeHtml(school.district)}</span>
-            </div>
-          </div>
+      <div class="page-header">
+        <button class="back-button" type="button" data-action="back-folder" style="margin:0">←</button>
+        <div class="page-title-stack">
+          <small>${schoolRoleLabel(school)} · ${escapeHtml(school.district)}</small>
+          <h2>${escapeHtml(school.name)}${schoolNameBadgeHtml(school)}</h2>
         </div>
-        <div class="hero-stats" id="school-stats">${schoolStatsHtml(schoolOverviewCache)}</div>
+        <span class="page-brand is-compact"><img src="/img/chittak-icon.png" alt=""></span>
+      </div>
+      <section class="hero-card school-hero">
+        <div id="school-stats">${schoolStatsHtml(schoolOverviewCache)}</div>
       </section>
 
       ${
@@ -6480,6 +6496,7 @@ function schoolRoleLabel(school) {
   return POSITION_TITLES[school.my_position] || "O'qituvchi";
 }
 
+// Maktab bosh kartasi: katta raqam — bugungi davomat, ostida o'quvchi, sinf va qarzdor/dars soni
 function schoolStatsHtml(overview) {
   const stats = overview?.stats;
   const value = (number) => (stats ? number : "…");
@@ -6490,10 +6507,15 @@ function schoolStatsHtml(overview) {
       ? `<div class="hero-stat${stats.debtors ? " is-warn" : ""}"><b>${stats.debtors}</b><small>qarzdor</small></div>`
       : `<div class="hero-stat"><b>${value(stats?.lessons_today ?? 0)}</b><small>dars bugun</small></div>`;
   return `
-    <div class="hero-stat"><b>${value(stats?.students)}</b><small>o'quvchi</small></div>
-    <div class="hero-stat"><b>${value(stats?.classes)}</b><small>sinf</small></div>
-    <div class="hero-stat is-sun"><b>${stats ? (attendance === null ? "—" : `${attendance}%`) : "…"}</b><small>davomat</small></div>
-    ${last}`;
+    <div class="school-hero-label">Bugungi davomat</div>
+    <div class="school-hero-value">${stats ? (attendance === null || attendance === undefined ? "—" : attendance) : "…"}${
+      stats && attendance !== null && attendance !== undefined ? "<small>%</small>" : ""
+    }</div>
+    <div class="hero-stats school-hero-stats">
+      <div class="hero-stat"><b>${value(stats?.students)}</b><small>o'quvchi</small></div>
+      <div class="hero-stat"><b>${value(stats?.classes)}</b><small>sinf</small></div>
+      ${last}
+    </div>`;
 }
 
 function schoolQuickActionsHtml(school, overview) {
@@ -6822,20 +6844,29 @@ function openFeeSheet(onSaved = null) {
   );
 }
 
+// Katta summa ixcham: 12 000 000 → ["12", "mln so'm"], 48 600 000 → ["48,6", "mln so'm"]
+function compactMoney(value) {
+  const number = Number(value) || 0;
+  const short = (amount) => String(Math.round(amount * 10) / 10).replace(".", ",");
+  if (number >= 1_000_000) return [short(number / 1_000_000), "mln so'm"];
+  if (number >= 10_000) return [short(number / 1_000), "ming so'm"];
+  return [formatNumber(number), "so'm"];
+}
+
+// To'lovlar bosh kartasi: tushgan summa katta, ostida reja bo'yicha chiziq va qisqa izoh
 function paymentTotalsHtml(totals, extra = "") {
   const collected = totals.due ? Math.round((totals.paid / totals.due) * 100) : 0;
+  const [paidValue, paidUnit] = compactMoney(totals.paid);
+  const [dueValue, dueUnit] = compactMoney(totals.due);
+  const [debtValue, debtUnit] = compactMoney(totals.remaining);
   return `
     <section class="hero-card payments-hero">
       <div class="payments-hero-top">
-        <div><small>Tushgan</small><b>${money(totals.paid)}</b></div>
+        <div><small>Tushgan</small><b>${paidValue}<em>${paidUnit}</em></b></div>
         <span class="hero-chip is-sun">${collected}%</span>
       </div>
       <div class="payments-progress"><span style="width:${Math.min(collected, 100)}%"></span></div>
-      <div class="hero-stats payments-stats">
-        <div class="hero-stat"><b>${formatNumber(totals.due)}</b><small>kutilgan</small></div>
-        <div class="hero-stat is-warn"><b>${formatNumber(totals.remaining)}</b><small>qarz</small></div>
-        <div class="hero-stat"><b>${totals.debtors}</b><small>qarzdor</small></div>
-      </div>
+      <p class="payments-hero-sub">Reja ${dueValue} ${dueUnit} · qarz ${debtValue} ${debtUnit} · ${totals.debtors} ta qarzdor</p>
       ${extra}
     </section>`;
 }
@@ -6861,7 +6892,7 @@ async function renderPaymentsSummary(month = null) {
               <span class="student-avatar is-class">${escapeHtml(row.name.slice(0, 4))}</span>
               <span class="student-info">
                 <b>${escapeHtml(row.name)}</b>
-                <small>${row.students} o'quvchi · tushgan ${formatNumber(row.paid)} / ${formatNumber(row.due)}${
+                <small>${row.students} o'quvchi · ${compactMoney(row.paid).join(" ")} / ${compactMoney(row.due).join(" ")}${
                   row.own_fee ? ` · narxi ${formatNumber(row.monthly_fee)}` : ""
                 }</small>
               </span>
@@ -6935,7 +6966,7 @@ async function renderClassPayments(classId, month = null) {
                 <b>${escapeHtml(row.name)}</b>
                 <small>${note}${row.discount ? ` · chegirma ${row.discount}%` : ""}</small>
               </span>
-              <span class="rate-badge ${status.tone}">${status.label}</span>
+              <span class="pay-side"><b>${formatNumber(row.due || row.paid || 0)}</b><span class="rate-badge ${status.tone}">${status.label}</span></span>
             </button>`;
         })
         .join("")
@@ -6953,10 +6984,33 @@ async function renderClassPayments(classId, month = null) {
             )
           : `<div class="notice">Maktabning oylik to'lov summasi hali belgilanmagan — uni admin yoki direktor belgilaydi.</div>`
       }
-      <p class="section-label">O'QUVCHILAR</p>
+      ${
+        info.students.length
+          ? `<div class="tabs pay-filter" role="tablist">
+               <button type="button" class="tab active" data-pay-filter="all">Hammasi</button>
+               <button type="button" class="tab" data-pay-filter="debt">Qarzdor · ${info.totals.debtors}</button>
+               <button type="button" class="tab" data-pay-filter="paid">To'lagan</button>
+             </div>`
+          : `<p class="section-label">O'QUVCHILAR</p>`
+      }
       <div class="student-list">${rows}</div>
     </div>
   `);
+
+  // Ro'yxat filtri: qarzdorlar (qisman yoki to'lamagan) yoki to'laganlar
+  const statusOf = Object.fromEntries(info.students.map((row) => [String(row.id), row.status]));
+  document.querySelectorAll("[data-pay-filter]").forEach((tab) =>
+    tab.addEventListener("click", () => {
+      document.querySelectorAll("[data-pay-filter]").forEach((item) => item.classList.toggle("active", item === tab));
+      document.querySelectorAll("[data-student-payments]").forEach((card) => {
+        const status = statusOf[card.dataset.studentPayments];
+        const show =
+          tab.dataset.payFilter === "all" ||
+          (tab.dataset.payFilter === "debt" ? ["unpaid", "partial"].includes(status) : status === "paid");
+        card.hidden = !show;
+      });
+    })
+  );
 
   hideSchoolNavs();
   document.querySelector('[data-action="back-payments"]').addEventListener(
@@ -7262,16 +7316,18 @@ function todayLessonsHtml(overview) {
     return `
       <div class="lesson-row ${state.tone}${lesson.mine ? " is-mine" : ""}">
         <span class="lesson-time"><b>${lesson.start_time}</b><small>${lesson.end_time}</small></span>
-        <span class="lesson-info">
-          <b>${escapeHtml(lesson.subject || "Dars")} · ${escapeHtml(lesson.class_name)}</b>
-          <small>${lesson.teacher_name ? escapeHtml(lesson.teacher_name) : "O'qituvchi belgilanmagan"}${lesson.state === "now" ? " · hozir" : ""}</small>
-        </span>
-        ${action}
+        <div class="lesson-card">
+          <span class="lesson-info">
+            <b>${escapeHtml(lesson.subject || "Dars")} · ${escapeHtml(lesson.class_name)}</b>
+            <small>${lesson.teacher_name ? escapeHtml(lesson.teacher_name) : "O'qituvchi belgilanmagan"}${lesson.state === "now" ? " · hozir" : ""}</small>
+          </span>
+          ${action}
+        </div>
       </div>`;
   });
   return `
     <p class="section-label" style="margin-top:16px">${escapeHtml((overview.weekday_label || "").toUpperCase())} · ${lessons.length} TA DARS</p>
-    <div class="panel lesson-list">${rows.join("")}</div>`;
+    <div class="lesson-timeline">${rows.join("")}</div>`;
 }
 
 function schoolAnnouncementsHtml(overview) {
@@ -9260,26 +9316,17 @@ function adminChips(items, active, dataName) {
     .join("")}</div>`;
 }
 
-// Admin sarlavha va katta raqamlar shrifti (Unbounded) — faqat admin ochilganda yuklanadi, boshqalarga og'irlik qilmaydi
-function loadAdminFont() {
-  if (document.getElementById("admin-font")) return;
-  const link = document.createElement("link");
-  link.id = "admin-font";
-  link.rel = "stylesheet";
-  link.href = "https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&display=swap";
-  document.head.appendChild(link);
-}
-
 // Ixcham ro'yxat: har yozuv alohida karta emas — bitta karta ichida chiziq bilan ajratilgan qatorlar
 function adminList(rows, emptyText) {
   return rows.length ? `<div class="admin-list">${rows.join("")}</div>` : adminEmpty(emptyText);
 }
 
 // Ro'yxat qatori: chapda nom va izoh, o'ngda summa yoki holat. userId bo'lsa — bosiladi, kartochka ochiladi
-function adminRow({ title, meta = "", side = "", userId = null }) {
+function adminRow({ title, meta = "", side = "", userId = null, avatar = "" }) {
   const link = userId ? ` role="button" tabindex="0" data-admin-user="${userId}"` : "";
   return `
     <div class="admin-row${userId ? " is-link" : ""}"${link}>
+      ${avatar ? `<span class="pay-avatar">${initials(avatar)}</span>` : ""}
       <div class="admin-row-main">
         <div class="admin-row-title">${title}</div>
         ${meta ? `<div class="admin-row-meta">${meta}</div>` : ""}
@@ -9299,7 +9346,6 @@ function adminRank(index) {
 
 async function renderAdminDashboard(tab = adminState.tab) {
   adminState.tab = tab;
-  loadAdminFont();
   const stats = await api("/api/admin/stats");
   const pendingTotal = (stats.pending?.card_topups || 0) + (stats.pending?.withdrawals || 0);
 
@@ -9565,6 +9611,7 @@ function adminPurchaseRow(purchase) {
       <br /><span class="nowrap">${formatDateTime(purchase.created_at)}</span>${order}`,
     side: `${formatNumber(purchase.amount)} so'm<span class="badge ${status.badge}">${status.label}</span>`,
     userId: purchase.user_id,
+    avatar: purchase.teacher,
   });
 }
 
@@ -9581,20 +9628,18 @@ async function adminPaymentsView() {
     cardTopUps
       .map(
         (topUp) => `
-          <div class="card" style="cursor:default" data-topup-id="${topUp.id}">
-            <div class="card-body" style="width:100%">
-              <div class="row-between">
-                <span>${escapeHtml(topUp.teacher)}</span>
-                <b>${formatNumber(topUp.amount)} so'm</b>
-              </div>
-              <p>${purchaseLabel(topUp)} • ${formatDateTime(topUp.created_at)}</p>
-              ${topUp.has_receipt ? `<button class="btn btn-ghost" data-action="receipt" style="padding:8px">🧾 Chekni ko'rish</button>` : ""}
-              <img data-receipt-image alt="" hidden
-                   style="max-width:100%;border-radius:10px;margin:8px 0;display:block" />
-              <div class="row-between" style="margin-top:8px;gap:8px">
-                <button class="btn" data-action="approve" style="padding:8px">✅ Pul tushdi</button>
-                <button class="btn btn-ghost" data-action="reject" style="padding:8px">❌ Rad etish</button>
-              </div>
+          <div class="card pay-card" style="cursor:default" data-topup-id="${topUp.id}">
+            <div class="pay-card-head">
+              <span class="pay-avatar">${initials(topUp.teacher)}</span>
+              <span class="pay-card-who"><b>${escapeHtml(topUp.teacher)}</b><small>${purchaseLabel(topUp)} · ${formatDateTime(topUp.created_at)}</small></span>
+              <b class="pay-card-sum">${formatNumber(topUp.amount)}</b>
+            </div>
+            ${topUp.has_receipt ? `<button class="pay-card-line" data-action="receipt">🧾 Chek rasmi<span>Ko'rish</span></button>` : ""}
+            <img data-receipt-image alt="" hidden
+                 style="max-width:100%;border-radius:10px;margin:8px 0;display:block" />
+            <div class="pay-card-actions">
+              <button class="btn btn-ghost" data-action="reject">❌ Rad etish</button>
+              <button class="btn btn-ok" data-action="approve">✅ Pul tushdi</button>
             </div>
           </div>`
       )
@@ -9604,21 +9649,20 @@ async function adminPaymentsView() {
     withdrawalRequests
       .map(
         (request) => `
-          <div class="card" style="cursor:default" data-withdrawal-id="${request.id}">
-            <div class="card-body" style="width:100%">
-              <div class="row-between">
-                <span>${escapeHtml(request.teacher)}</span>
-                <b>${formatNumber(request.amount)} so'm</b>
-              </div>
-              <div class="admin-card-number">
-                <span><small>Karta raqami</small><b>${escapeHtml(request.card_number)}</b></span>
-                <button type="button" class="btn btn-ghost" data-action="copy-card"
-                        data-card="${escapeHtml(request.card_number)}">📋 Nusxalash</button>
-              </div>
-              <div class="row-between" style="margin-top:8px;gap:8px">
-                <button class="btn" data-action="approve" style="padding:8px">✅ To'landi</button>
-                <button class="btn btn-ghost" data-action="reject" style="padding:8px">❌ Rad etish</button>
-              </div>
+          <div class="card pay-card" style="cursor:default" data-withdrawal-id="${request.id}">
+            <div class="pay-card-head">
+              <span class="pay-avatar">${initials(request.teacher)}</span>
+              <span class="pay-card-who"><b>${escapeHtml(request.teacher)}</b><small>Pul yechish so'rovi</small></span>
+              <b class="pay-card-sum">${formatNumber(request.amount)}</b>
+            </div>
+            <div class="admin-card-number">
+              <span><small>Karta raqami</small><b>${escapeHtml(request.card_number)}</b></span>
+              <button type="button" class="btn btn-ghost" data-action="copy-card"
+                      data-card="${escapeHtml(request.card_number)}">📋 Nusxalash</button>
+            </div>
+            <div class="pay-card-actions">
+              <button class="btn btn-ghost" data-action="reject">❌ Rad etish</button>
+              <button class="btn btn-ok" data-action="approve">✅ To'landi</button>
             </div>
           </div>`
       )
@@ -9738,6 +9782,7 @@ function adminUserRow(user) {
     meta: `${extra.join(" • ")}${user.school ? `<br>🏫 ${escapeHtml(user.school)}` : ""}`,
     side: user.is_teacher ? `${formatNumber(user.credits)} token` : "",
     userId: user.id,
+    avatar: user.name,
   });
 }
 
@@ -10876,17 +10921,29 @@ async function renderMyAttemptReview(attemptId) {
   const wrongCount = review.questions.filter((question) => !question.is_correct).length;
   const sections = Object.entries(review.sections || {});
   const gradeColor = GRADE_COLORS[review.grade] || "var(--color-primary)";
+  const ringPercent = Math.max(0, Math.min(100, Math.round(Number(review.percent ?? (review.total ? (review.correct / review.total) * 100 : 0)) || 0)));
 
   showPage(`
-    <button class="back-button" data-action="back">←</button>
+    <div class="page-header">
+      <button class="back-button" data-action="back">←</button>
+      <div class="page-title-stack">
+        <small>${escapeHtml(review.subject)}</small>
+        <h2>Natijangiz</h2>
+      </div>
+    </div>
     <div class="review-hero">
+      <div class="review-ring" style="--p:${ringPercent}">
+        <div class="review-ring-in">
+          <b>${ringPercent}<small>%</small></b>
+          <span>${review.correct}/${review.total} to'g'ri</span>
+        </div>
+      </div>
+      <h3 class="review-title">${escapeHtml(review.title)}</h3>
       ${
         review.grade
-          ? `<div class="grade-badge" style="--grade-color:${gradeColor}"><span>${escapeHtml(review.grade)}</span><small>${review.ball != null || review.dtm_ball != null ? "daraja" : "baho"}</small></div>`
+          ? `<span class="review-grade" style="--grade-color:${gradeColor}">${escapeHtml(review.grade)} ${review.ball != null || review.dtm_ball != null ? "daraja" : "baho"}</span>`
           : ""
       }
-      <h2 style="margin:12px 0 2px">${escapeHtml(review.title)}</h2>
-      <p class="subtitle" style="margin:0">${escapeHtml(review.subject)}</p>
     </div>
     <div class="stats-grid">
       ${
@@ -10926,8 +10983,8 @@ async function renderMyAttemptReview(attemptId) {
            </div>`
         : ""
     }
-    <div class="row-between" style="margin:18px 0 8px">
-      <h3 style="margin:0">Javoblaringiz</h3>
+    <div class="row-between" style="margin:22px 2px 8px">
+      <p class="section-label" style="margin:0">JAVOBLARINGIZ</p>
       ${wrongCount ? `<button type="button" class="share-pill" id="only-wrong-button">❌ Faqat xatolar (${wrongCount})</button>` : ""}
     </div>
     <div id="review-answers">${review.questions.map(rowHtml).join("")}</div>
@@ -12395,23 +12452,16 @@ function renderTeacherTestList(tests) {
     visibleTests
       .map(
         (test) => `
-          <div class="card card-entrance" data-test-id="${test.id}">
-            <div class="card-body" style="width:100%">
-              <div class="row-between" style="align-items:flex-start">
-                <div>
-                  <h3 style="margin-bottom:6px">
-                    ${escapeHtml(test.title)}
-                    ${testBadges(test)}
-                  </h3>
-                  <p><b>${escapeHtml(test.subject)}</b></p>
-                  <p class="subtitle" style="margin:0">Test kodi: ${copyCodeChip(test.code)}</p>
-                  <p class="subtitle" style="margin:0">Yaratilgan vaqti: ${formatDateTime(test.created_at)}</p>
-                </div>
-                <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-                  ${deleteButton("data-delete-test", test.id)}
-                  <span style="color:var(--color-text-muted);font-size:22px">›</span>
-                </div>
-              </div>
+          <div class="card card-entrance test-card${test.status === "closed" ? " is-closed" : ""}" data-test-id="${test.id}">
+            <div class="test-card-head">
+              <span class="test-card-badges">${testBadges(test)}</span>
+              ${copyCodeChip(test.code)}
+            </div>
+            <h3 class="test-card-title">${escapeHtml(test.title)}</h3>
+            <small class="test-card-meta">${escapeHtml(test.subject)} · ${test.count} savol · ${formatDateTime(test.created_at)}</small>
+            <div class="test-card-foot">
+              <span><b>${test.students || 0}</b> ta natija</span>
+              ${deleteButton("data-delete-test", test.id)}
             </div>
           </div>`
       )
@@ -18806,45 +18856,81 @@ async function renderTestResults(testId) {
           }
         </tr>`;
 
+  // Asosiy ko'rsatkich (laym blok) va uchta kichik ko'rsatkich — test turiga qarab
+  const summary = results.summary;
+  const heroMain = summary.dtm_max
+    ? ["O'rtacha DTM bali", dtmNumber(summary.avg_dtm_ball), ""]
+    : results.uses_rasch
+    ? ["O'rtacha ball", ballText(summary.avg_ball), ""]
+    : ["O'rtacha natija", summary.avg_percent, "%"];
+  const heroMinis = summary.dtm_max
+    ? [[dtmNumber(summary.max_dtm_ball), `eng yuqori / ${summary.dtm_max}`], [`${summary.avg_percent}%`, "o'rtacha foiz"]]
+    : results.uses_rasch
+    ? [[ballText(summary.max_ball), "eng yuqori"], [summary.top_count, "A+ va A"]]
+    : [[`${summary.max_percent}%`, "eng yuqori"]];
+
+  // Ballar taqsimoti: foiz oraliqlari bo'yicha nechta o'quvchi
+  const buckets = [[0, 40], [40, 55], [55, 70], [70, 85], [85, 101]].map(([from, to]) => ({
+    label: to > 100 ? `${from}–100` : `${from}–${to}`,
+    count: results.rows.filter((row) => {
+      const value = Number(row.percent ?? row.cert_percent);
+      return !row.pending && Number.isFinite(value) && value >= from && value < to;
+    }).length,
+  }));
+  const bucketMax = Math.max(...buckets.map((bucket) => bucket.count));
+  const chartHtml = bucketMax
+    ? `<div class="panel results-chart">
+        <p class="results-chart-title">Ballar taqsimoti</p>
+        <div class="results-bars">${buckets
+          .map(
+            (bucket) => `<div class="results-bar${bucket.count === bucketMax ? " is-top" : ""}">
+              <b>${bucket.count || ""}</b><i style="height:${Math.max(6, Math.round((bucket.count / bucketMax) * 100))}%"></i><small>${bucket.label}</small>
+            </div>`
+          )
+          .join("")}</div>
+      </div>`
+    : "";
+
   showPage(`
-    <button class="back-button" data-action="test">←</button>
-    <h2>${escapeHtml(results.title)}</h2>
-    <div class="card row-between" style="cursor:default" id="price-card">
-      <span>💰 Narxi: <b id="price-display">${results.price ? formatNumber(results.price) + " so'm" : "Bepul"}</b></span>
-      <button class="btn btn-ghost" id="edit-price-button" style="width:auto;padding:8px 16px">✏️ Tahrirlash</button>
+    <div class="page-header">
+      <button class="back-button" data-action="test">←</button>
+      <div class="page-title-stack">
+        <small>${results.code ? `#${escapeHtml(results.code)} · ` : ""}${summary.participants} ta natija</small>
+        <h2>${escapeHtml(results.title)}</h2>
+      </div>
     </div>
 
-    <div class="stats-grid">
-      <div class="stat-tile"><span class="stat-value">${results.summary.participants}</span>Qatnashchilar</div>
-      ${
-        results.summary.dtm_max
-          ? `<div class="stat-tile"><span class="stat-value">${dtmNumber(results.summary.avg_dtm_ball)}</span>O'rtacha DTM bali</div>
-             <div class="stat-tile"><span class="stat-value">${dtmNumber(results.summary.max_dtm_ball)}</span>Eng yuqori (${results.summary.dtm_max} dan)</div>
-             <div class="stat-tile"><span class="stat-value">${results.summary.avg_percent}%</span>O'rtacha foiz</div>`
-          : results.uses_rasch
-          ? `<div class="stat-tile"><span class="stat-value">${ballText(results.summary.avg_ball)}</span>O'rtacha ball</div>
-             <div class="stat-tile"><span class="stat-value">${ballText(results.summary.max_ball)}</span>Eng yuqori ball</div>
-             <div class="stat-tile"><span class="stat-value">${results.summary.top_count} ta</span>A+ va A</div>`
-          : `<div class="stat-tile"><span class="stat-value">${results.summary.avg_percent}%</span>O'rtacha foiz</div>
-             <div class="stat-tile"><span class="stat-value">${results.summary.max_percent}%</span>Eng yuqori</div>`
-      }
-    </div>
-    <button class="btn" id="pdf-button">📄 PDF HISOBOT</button>
-    <button class="btn btn-ghost" id="image-button">🖼 RASM (guruhga yuborish uchun)</button>
-    <button class="btn btn-ghost" id="excel-button">📊 EXCEL (javoblar va tahlil)</button>
-    <div class="contact-actions" style="margin-top:10px">
+    <section class="hero-card results-hero">
+      <div class="results-hero-label">${heroMain[0]}</div>
+      <div class="results-hero-value">${heroMain[1]}<small>${heroMain[2]}</small></div>
+      <div class="hero-stats results-hero-stats">
+        <div class="hero-stat"><b>${summary.participants}</b><small>qatnashchi</small></div>
+        ${heroMinis.map(([value, label]) => `<div class="hero-stat"><b>${value}</b><small>${label}</small></div>`).join("")}
+      </div>
+    </section>
+
+    ${chartHtml}
+
+    <div class="results-actions">
+      <button class="btn" id="pdf-button">📄 PDF hisobot</button>
+      <button class="btn btn-ghost" id="image-button">🖼 Rasm</button>
+      <button class="btn btn-ghost" id="excel-button">📊 Excel</button>
       <button class="btn btn-ghost" id="results-sections-button">🧩 Bo'limlar${testSectionNames(results).length ? ` (${testSectionNames(results).length})` : ""}</button>
       <button class="btn btn-ghost" id="results-certificates-button">🎓 Sertifikatlar</button>
     </div>
-    <button class="btn btn-ghost" id="results-send-students-button" style="margin-top:10px">📨 Sertifikatlarni o'quvchilarga yuborish</button>
+    <button class="btn btn-ghost" id="results-send-students-button" style="margin-top:8px">📨 Sertifikatlarni o'quvchilarga yuborish</button>
     ${
       results.status === "closed"
         ? ""
         : `<p class="subtitle" style="margin:6px 4px 0;font-size:12px">🔒 Test yakunlangach yuborish mumkin bo'ladi</p>`
     }
-    <h3>Natijalar</h3>
+    <div class="card row-between price-row" style="cursor:default" id="price-card">
+      <span>💰 Narxi: <b id="price-display">${results.price ? formatNumber(results.price) + " so'm" : "Bepul"}</b></span>
+      <button class="btn btn-ghost" id="edit-price-button" style="width:auto;padding:8px 16px">✏️ Tahrirlash</button>
+    </div>
+    <p class="section-label">O'QUVCHILAR</p>
     <input class="input is-search" id="filter-input" placeholder="O'quvchini qidirish..." />
-    <div style="overflow-x:auto">
+    <div class="results-table-wrap">
       <table>
         <thead>${
           isDtm

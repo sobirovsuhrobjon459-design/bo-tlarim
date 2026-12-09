@@ -10,7 +10,7 @@
     Sahifa foni        #F3FAF5
     Chegara            #DDEFE2
     Ikkilamchi matn    #4F6670
-  Shrift: Plus Jakarta Sans (500–800). Radius: 14 · 18 · 24 · 32 px.
+  Shrift: Plus Jakarta Sans (500–800); to'q panel raqamlari — Unbounded. Radius: 14 · 18 · 24 · 32 px.
   Ikonka (--icon-*): 18 · 22 · 26 px.
   Tugma: #00C853 ustida #0B1F2A matn.
 */
@@ -1842,10 +1842,10 @@ button.tt-cell {
 
 /*
   Admin uslubi — "daftar": katakli varaq (sahifa foni), to'q siyoh (#0B1F2A) va bitta yorqin yashil.
-  Sarlavha va katta raqamlar — Unbounded (loadAdminFont yuklaydi), qolgani — Plus Jakarta Sans.
+  Sarlavha va matn — Plus Jakarta Sans; to'q panel raqamlari — Unbounded.
 */
 [data-admin-page] {
-  --admin-display: "Unbounded", var(--font-main);
+  --admin-display: var(--font-main);
   --admin-soft: #eef3f0;
 }
 
@@ -3114,4 +3114,2018 @@ button.tt-cell {
 .sheet-row.scan-check-row .scan-note {
   flex-basis: 100%;
   margin-left: 44px;
+}
+
+/* =====================================================================
+   "Yorug' bloklar" uslubi (butun ilova): oq daftar asosi + rangli bloklar.
+   - Fon tekis, kartalar oq, ingichka chegara; ro'yxatlar — chiziq bilan ajratilgan.
+   - Har sahifaning asosiy raqami — laym blokda (.hero-card, .admin-hero).
+   - Bo'limlar o'z rangida (yalpiz, havorang, qum, pushti); hozirgi/tanlangan narsa — laym.
+   - Tugma: to'q siyoh, ichidagi ikonka laym. Katta raqamlar — Unbounded.
+   ===================================================================== */
+
+:root {
+  --color-bg: #f5f8f6;
+  --color-border: #e2e9e5;
+  --lime: #a8f063;
+  --tint-mint: #d4f3de;
+  --tint-sky: #dcedf1;
+  --tint-sand: #ffe7bd;
+  --tint-rose: #ffd9d4;
+  --soft: #eef3f0;
+  --font-num: var(--font-main);
+  --btn-bg: var(--ink);
+  --btn-fg: #ffffff;
+}
+
+/* Fon: katak va yorug'lik o'rniga tekis och rang */
+body,
+[data-theme="dark"] body {
+  background: var(--color-bg);
+}
+
+h1 {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.section-label {
+  margin: 22px 2px 8px;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+}
+
+/* ---------- Tugmalar ---------- */
+
+.btn {
+  border-radius: 14px;
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.btn .ph,
+.btn svg {
+  color: var(--lime);
+}
+
+.btn-ghost {
+  background: var(--color-surface);
+  color: var(--ink);
+  border: 1px solid var(--color-border);
+}
+
+.btn-ghost .ph,
+.btn-ghost svg {
+  color: currentColor;
+}
+
+.btn-sun {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.btn-sun .ph,
+.btn-sun svg {
+  color: var(--ink);
+}
+
+.btn-danger {
+  background: #e5484d;
+  color: #ffffff;
+}
+
+.btn-danger .ph,
+.btn-danger svg {
+  color: #ffffff;
+}
+
+.back-button,
+.icon-button {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: none;
+}
+
+/* O'chirish tugmasi — qizil doira emas, yumshoq pushti */
+.delete-button {
+  background: var(--tint-rose);
+  color: #b4231f;
+  box-shadow: none;
+}
+
+/* ---------- Tablar: kulrang trek, tanlangani oq ---------- */
+
+.tabs {
+  padding: 4px;
+  border-radius: 14px;
+  background: #e7eee9;
+  box-shadow: none;
+}
+
+.tab {
+  border-radius: 10px;
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.tab.active {
+  background: var(--color-surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(11, 31, 42, 0.14);
+}
+
+/* ---------- Pastki menyu: oq panel, o'rtadagi tugma laym doira ---------- */
+
+.bottom-nav {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(70px + env(safe-area-inset-bottom));
+  padding: 0 8px env(safe-area-inset-bottom);
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -8px 24px rgba(11, 31, 42, 0.05);
+}
+
+.nav-item {
+  color: #7f9197;
+}
+
+.nav-item.active {
+  color: var(--ink);
+}
+
+.nav-item.active .nav-icon {
+  background: var(--tint-mint);
+  color: var(--ink);
+}
+
+.nav-item[data-nav="create"] .nav-icon,
+.nav-item[data-nav="create"].active .nav-icon {
+  color: var(--ink);
+  background: var(--lime);
+  box-shadow: 0 0 0 5px var(--color-surface), 0 10px 18px -8px rgba(11, 31, 42, 0.35);
+}
+
+/* ---------- Asosiy blok (hero) — laym ---------- */
+
+.hero-card {
+  color: var(--ink);
+  background: var(--lime);
+  border-radius: 26px;
+  box-shadow: none;
+}
+
+.hero-card::before {
+  display: none;
+}
+
+.hero-brand,
+.hero-hello {
+  color: var(--ink);
+}
+
+.hero-kicker,
+.payments-hero-top small {
+  color: rgba(11, 31, 42, 0.62);
+  letter-spacing: 0.8px;
+}
+
+.hero-chip {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.hero-chip.is-sun {
+  color: var(--lime);
+  background: var(--ink);
+}
+
+.hero-avatar {
+  color: var(--ink);
+  background: #ffffff;
+  border: 0;
+}
+
+.hero-edit {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.7);
+  border: 0;
+}
+
+.school-hero-icon {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: none;
+}
+
+.hero-stat {
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: none;
+}
+
+.hero-stat b {
+  font-family: var(--font-num);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hero-stat small,
+.hero-stat.is-sun small {
+  color: rgba(11, 31, 42, 0.62);
+}
+
+.hero-stat.is-sun {
+  background: var(--ink);
+  box-shadow: none;
+}
+
+.hero-stat.is-sun b {
+  color: var(--lime);
+}
+
+.hero-stat.is-sun small {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.hero-stat.is-warn b {
+  color: #b4231f;
+}
+
+.payments-hero-top b {
+  font-family: var(--font-num);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.payments-progress {
+  background: rgba(11, 31, 42, 0.12);
+}
+
+.payments-progress span {
+  background: var(--ink);
+}
+
+.hero-card .badge {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.hero-card .test-blocked {
+  color: var(--ink);
+}
+
+.hero-code-row .copy-code {
+  color: var(--lime);
+  background: var(--ink);
+}
+
+.hero-card .btn-sun,
+.hero-card .btn:not(.btn-ghost) {
+  color: #ffffff;
+  background: var(--ink);
+}
+
+.hero-card .btn-sun .ph,
+.hero-card .btn-sun svg {
+  color: var(--lime);
+}
+
+/* ---------- Bosh sahifa: sana + salom, bo'limlar 2 × 2 rangli bloklarda ---------- */
+
+.home-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 2px 6px;
+}
+
+.home-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-head small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.home-head h1 {
+  margin: 2px 0 0;
+  font-size: 27px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.home-account {
+  box-shadow: none;
+}
+
+.home-menu {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.home-menu .home-tile {
+  position: relative;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 118px;
+  padding: 14px;
+  border: 0;
+  border-radius: 22px;
+  text-align: left;
+  box-shadow: none;
+}
+
+.home-tile:nth-child(4n + 1) { background: var(--tint-mint); }
+.home-tile:nth-child(4n + 2) { background: var(--tint-sky); }
+.home-tile:nth-child(4n + 3) { background: var(--tint-sand); }
+.home-tile:nth-child(4n + 4) { background: var(--tint-rose); }
+
+.home-menu .home-tile .card-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.home-menu .home-tile .card-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.home-tile-text {
+  display: grid;
+  gap: 2px;
+}
+
+.home-tile-text b {
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+.home-tile-text small {
+  color: rgba(11, 31, 42, 0.62);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* "Mening maktabim": kartalar bitta ro'yxatda, chiziq bilan ajraladi */
+.home-list {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-surface);
+}
+
+.home-list .home-card {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.home-list .home-card + .home-card {
+  border-top: 1px solid var(--color-border);
+}
+
+/* ---------- Ikonka fonlari: yalpiz, chizig'i to'q ---------- */
+
+.card-icon,
+.quick-action-icon,
+.school-tiles .school-tile-icon {
+  color: var(--ink);
+  background: var(--tint-mint);
+}
+
+/* Tezkor amallar: birinchisi (asosiy ish) — laym */
+.quick-action:first-child {
+  border-color: transparent;
+  background: var(--lime);
+}
+
+.quick-action:first-child .quick-action-icon {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+/* Diqqat talab qiladi: chap chiziq o'rniga rangli ikonka */
+.attention-item,
+.attention-item.is-warn,
+.attention-item.is-danger,
+.attention-item.is-info,
+.attention-item.is-party {
+  border-left: 1px solid var(--color-border);
+}
+
+.attention-item.is-warn .attention-icon { color: #8a4b00; background: var(--tint-sand); }
+.attention-item.is-danger .attention-icon { color: #b4231f; background: var(--tint-rose); }
+.attention-item.is-info .attention-icon { color: var(--ink); background: var(--tint-sky); }
+.attention-item.is-party .attention-icon { color: var(--ink); background: var(--lime); }
+
+/* ---------- Ro'yxat va kartalar ---------- */
+
+.student-avatar {
+  color: var(--ink);
+  background: var(--tint-mint);
+}
+
+.student-card:nth-child(4n + 2) .student-avatar { background: var(--tint-sky); }
+.student-card:nth-child(4n + 3) .student-avatar { background: var(--tint-sand); }
+.student-card:nth-child(4n + 4) .student-avatar { background: var(--tint-rose); }
+
+.rate-badge.low {
+  color: #b4231f;
+  background: var(--tint-rose);
+}
+
+.chart-col.is-current .chart-bar {
+  background: var(--ink);
+}
+
+.chart-bar {
+  background: var(--tint-mint);
+}
+
+/* Dars jadvali: keyingi dars — to'q yorliq */
+.lesson-state.is-next {
+  color: var(--lime);
+  background: var(--ink);
+}
+
+/* To'lovlar: katta summa bir qatorda */
+.payments-hero-top b {
+  font-size: 25px;
+  white-space: nowrap;
+}
+
+.payments-stats .hero-stat b {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* ---------- Admin: bosh karta laym, kutayotgan ishlar — to'q blok ---------- */
+
+.admin-hero {
+  color: var(--ink);
+  background: var(--lime);
+}
+
+.admin-hero::before {
+  display: none;
+}
+
+.admin-hero-label {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.admin-hero-value {
+  color: var(--ink);
+}
+
+.admin-hero-value small {
+  color: rgba(11, 31, 42, 0.7);
+}
+
+.admin-hero-stats div {
+  border: 0;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.admin-hero-stats span {
+  color: rgba(11, 31, 42, 0.62);
+}
+
+.admin-hero-todo {
+  color: #ffffff;
+  background: var(--ink);
+  border: 0;
+}
+
+.admin-hero-todo-head {
+  color: #ffffff;
+}
+
+.admin-hero-todo p b {
+  color: var(--lime);
+}
+
+.admin-hero-todo .btn {
+  color: var(--ink);
+  background: var(--lime);
+}
+
+.admin-hero-ok {
+  color: var(--ink);
+}
+
+.admin-hero .admin-dot {
+  background: var(--ink);
+}
+
+.admin-tab.active .ph {
+  color: var(--lime);
+}
+
+/* O'qituvchining test kartasi: tepada holat va kod, nomi, izoh, pastda natijalar soni */
+.test-card {
+  display: block;
+  padding: 14px 16px 12px 20px;
+  box-shadow: inset 6px 0 0 var(--lime);
+  cursor: pointer;
+}
+
+.test-card.is-closed {
+  box-shadow: inset 6px 0 0 #c9d4ce;
+}
+
+.test-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.test-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.test-card-badges .badge {
+  margin: 0;
+}
+
+.test-card-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.test-card-meta {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.test-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 13.5px;
+}
+
+.test-card-foot b {
+  color: var(--ink);
+  font-family: var(--font-num);
+  font-size: 15px;
+}
+
+.test-card .delete-button {
+  width: 34px;
+  height: 34px;
+}
+
+/* Sarlavha ustida kichik izoh (kod, natijalar soni) */
+.page-title-stack {
+  flex: 1;
+  min-width: 0;
+}
+
+.page-title-stack small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.page-title-stack h2 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Test natijalari ---------- */
+
+.results-hero {
+  gap: 4px;
+}
+
+.results-hero-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.results-hero-value {
+  font-family: var(--font-num);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.results-hero-value small {
+  margin-left: 2px;
+  font-family: var(--font-main);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.results-hero-stats {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  margin-top: 12px;
+}
+
+.results-hero-stats .hero-stat {
+  justify-items: start;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.results-hero-stats .hero-stat b {
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.results-chart {
+  margin-top: 10px;
+  padding: 16px;
+}
+
+.results-chart-title {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.results-bars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  height: 130px;
+  align-items: end;
+}
+
+.results-bar {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+
+.results-bar b {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.results-bar i {
+  width: 100%;
+  border-radius: 9px 9px 4px 4px;
+  background: var(--tint-mint);
+}
+
+.results-bar.is-top i {
+  background: var(--ink);
+}
+
+.results-bar.is-top b {
+  color: var(--ink);
+}
+
+.results-bar small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* Amallar: asosiysi butun qatorda, qolganlari 2 ustunda */
+.results-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.results-actions .btn {
+  margin: 0;
+}
+
+.results-actions .btn:first-child {
+  grid-column: 1 / -1;
+}
+
+.price-row {
+  margin-top: 10px;
+}
+
+/* Natijalar jadvali: oq karta ichida, qatorlar chiziq bilan */
+.results-table-wrap {
+  overflow-x: auto;
+  margin-top: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface);
+}
+
+.results-table-wrap table {
+  margin: 0;
+}
+
+/* ---------- Maktab bosh sahifasi: katta raqam — bugungi davomat ---------- */
+
+.school-hero {
+  gap: 0;
+}
+
+.school-hero-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.school-hero-value {
+  margin-top: 2px;
+  font-family: var(--font-num);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.school-hero-value small {
+  margin-left: 2px;
+  font-family: var(--font-main);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.school-hero-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 14px;
+}
+
+.school-hero-stats .hero-stat {
+  justify-items: start;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+/* Diqqat talab qiladi: bitta oq karta, bandlar chiziq bilan ajraladi */
+.attention-list {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-surface);
+}
+
+.attention-list .attention-item {
+  border: 0;
+  border-radius: 0;
+}
+
+.attention-list .attention-item + .attention-item {
+  border-top: 1px solid var(--color-border);
+}
+
+/* ---------- Davomat: sonlar rangli bloklarda, har qatorda to'rt tugma ---------- */
+
+.att-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0 10px;
+}
+
+.att-count {
+  display: grid;
+  gap: 1px;
+  padding: 10px 10px 9px;
+  border: 0;
+  border-radius: 16px;
+  color: rgba(11, 31, 42, 0.7);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.att-count b {
+  color: var(--ink);
+  font-family: var(--font-num);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.att-count.present { background: var(--tint-mint); }
+.att-count.absent { background: var(--tint-rose); }
+.att-count.excused { background: var(--tint-sky); }
+.att-count.late { background: var(--tint-sand); }
+
+div.lesson-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+}
+
+div.lesson-time .slot-times-dash {
+  padding-bottom: 14px;
+}
+
+.att-list {
+  padding: 0;
+  overflow: hidden;
+}
+
+.att-row {
+  gap: 10px;
+  padding: 9px 10px 9px 12px;
+  cursor: default;
+}
+
+.att-avatar {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--tint-mint);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.att-row:nth-child(4n + 2) .att-avatar { background: var(--tint-sky); }
+.att-row:nth-child(4n + 3) .att-avatar { background: var(--tint-sand); }
+.att-row:nth-child(4n + 4) .att-avatar { background: var(--tint-rose); }
+
+.att-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.att-pick {
+  display: flex;
+  gap: 3px;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--soft);
+}
+
+.att-pick-btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8a9aa0;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.att-pick-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.att-pick-btn:focus-visible {
+  outline: 3px solid rgba(0, 200, 83, 0.45);
+  outline-offset: 1px;
+}
+
+.att-pick-btn.present.on { background: var(--ink); color: var(--lime); }
+.att-pick-btn.absent.on { background: #e5484d; color: #ffffff; }
+.att-pick-btn.excused.on { background: #3e7f93; color: #ffffff; }
+.att-pick-btn.late.on { background: #f59e0b; color: #ffffff; }
+
+/* ---------- To'lovlar: summa katta, ostida izoh; ro'yxat bitta kartada ---------- */
+
+.payments-hero {
+  gap: 12px;
+}
+
+.payments-hero-top small {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.payments-hero-top b {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 46px;
+  line-height: 1.05;
+}
+
+.payments-hero-top b em {
+  font-family: var(--font-main);
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.payments-progress {
+  height: 10px;
+}
+
+.payments-hero-sub {
+  margin: -2px 0 0;
+  color: rgba(11, 31, 42, 0.72);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.student-list {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-surface);
+}
+
+.student-list .student-card {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.student-list .student-card + .student-card {
+  border-top: 1px solid var(--color-border);
+}
+
+.pay-side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  flex: none;
+}
+
+.pay-side b {
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-filter {
+  margin: 16px 0 10px;
+}
+
+.rate-badge.good {
+  color: #0a7d3a;
+  background: var(--tint-mint);
+}
+
+.rate-badge.mid {
+  color: #8a4b00;
+  background: var(--tint-sand);
+}
+
+/* ---------- Bugungi darslar: vaqt chizig'i — chapda vaqt, o'ngda dars kartasi ---------- */
+
+.lesson-timeline {
+  display: grid;
+  gap: 8px;
+}
+
+.lesson-timeline .lesson-row,
+.lesson-timeline .lesson-row.is-now {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  align-items: stretch;
+}
+
+.lesson-timeline .lesson-time {
+  width: 50px;
+  flex: none;
+  padding-top: 12px;
+}
+
+.lesson-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px 11px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface);
+}
+
+.lesson-timeline .is-now .lesson-card {
+  border-color: transparent;
+  background: var(--lime);
+}
+
+.lesson-timeline .is-now .lesson-info small {
+  color: rgba(11, 31, 42, 0.72);
+}
+
+.lesson-timeline .is-now .lesson-time b {
+  color: var(--ink);
+}
+
+.lesson-timeline .is-done .lesson-card {
+  background: transparent;
+}
+
+.lesson-timeline .lesson-row:nth-child(4n + 2):not(.is-now):not(.is-done) .lesson-card { background: var(--tint-sky); border-color: transparent; }
+.lesson-timeline .lesson-row:nth-child(4n + 3):not(.is-now):not(.is-done) .lesson-card { background: var(--tint-sand); border-color: transparent; }
+.lesson-timeline .lesson-row:nth-child(4n + 4):not(.is-now):not(.is-done) .lesson-card { background: var(--tint-mint); border-color: transparent; }
+
+/* ---------- O'quvchi natijasi: halqa (to'g'ri javoblar foizi), daraja, javoblar ro'yxati ---------- */
+
+.review-ring {
+  --p: 0;
+  width: 200px;
+  height: 200px;
+  margin: 6px auto 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--ink) calc(var(--p) * 1%), var(--tint-mint) 0);
+}
+
+.review-ring-in {
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  border-radius: 50%;
+  background: var(--lime);
+}
+
+.review-ring-in b {
+  font-family: var(--font-num);
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.review-ring-in b small {
+  font-size: 20px;
+}
+
+.review-ring-in span {
+  color: rgba(11, 31, 42, 0.72);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.review-title {
+  margin: 14px 0 6px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.review-grade {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--lime);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+#review-answers {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface);
+}
+
+#review-answers .answer-row:last-child {
+  border-bottom: 0;
+}
+
+#review-answers .answer-row.wrong {
+  border-radius: 0;
+  background: #fff4f2;
+}
+
+/* ---------- Test ishlash: vaqt — to'q yorliq, tanlangan javob — to'q doira laym harf bilan ---------- */
+
+.quiz-sticky {
+  border: 1px solid var(--color-border);
+  box-shadow: 0 8px 20px -14px rgba(11, 31, 42, 0.35);
+}
+
+.quiz-timer {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--lime);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-sticky .progress-fill,
+#answered-progress {
+  background: var(--ink);
+}
+
+.sheet-option.selected {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--lime);
+  box-shadow: none;
+}
+
+.answer-sheet .sheet-row:nth-child(even) {
+  background: #fafcfb;
+}
+
+/* ---------- Admin: to'lov kartasi — avatar, ism, summa; pastda "Rad etish" va "Pul tushdi" ---------- */
+
+.pay-avatar {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--tint-mint);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.admin-list .admin-row:nth-child(4n + 2) .pay-avatar { background: var(--tint-sky); }
+.admin-list .admin-row:nth-child(4n + 3) .pay-avatar { background: var(--tint-sand); }
+.admin-list .admin-row:nth-child(4n + 4) .pay-avatar { background: var(--tint-rose); }
+
+/* Avatarli qator: avatar | matn | o'ng tomon | strelka */
+.admin-row:has(> .pay-avatar) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.pay-card {
+  display: block;
+  padding: 14px;
+}
+
+.pay-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pay-card-who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.pay-card-who b {
+  font-size: 15px;
+}
+
+.pay-card-who small {
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}
+
+.pay-card-sum {
+  font-family: var(--font-num);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pay-card-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tint-sky);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay-card-line span {
+  font-weight: 800;
+}
+
+.pay-card .admin-card-number {
+  margin-top: 12px;
+  background: var(--tint-mint);
+}
+
+.pay-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pay-card-actions .btn {
+  margin: 0;
+  padding: 11px 8px;
+}
+
+/* Pul bilan bog'liq tasdiq — yashil (qolgan tugmalardan ajralib turadi) */
+.btn-ok {
+  background: #00a844;
+  color: #ffffff;
+}
+
+.btn-ok .ph,
+.btn-ok svg {
+  color: #ffffff;
+}
+
+/* =====================================================================
+   Brend — landing sahifasi ranglari (asosiy uslub).
+   To'q siyoh-yashil blok + yorqin yashil amal + och yashil fon. Tuzilish D niki.
+   ===================================================================== */
+
+html:root {
+  --b-ink: #0b1f2a;
+  --b-green: #00c853;
+  --b-green-hover: #18d968;
+  --b-lime: #a8f063;
+  --b-soft: #eaf7ee;
+  --b-line: #ddefe2;
+  --b-bar: #cfeedd;
+  --b-text-green: #0a7d3a;
+  --b-muted: #4f6670;
+  --b-dark: radial-gradient(120% 90% at 100% 0%, rgba(0, 200, 83, 0.32), rgba(0, 200, 83, 0) 60%),
+    linear-gradient(160deg, #11313a 0%, #0b1f2a 62%);
+  --color-bg: #f3faf5;
+  --color-border: var(--b-line);
+  --color-text-muted: var(--b-muted);
+}
+
+html:root body {
+  background: #f3faf5;
+}
+
+/* Tugmalar — yorqin yashil, matn to'q (landingdagi "Telegramda ochish") */
+html:root .btn {
+  background: var(--b-green);
+  color: var(--b-ink);
+}
+
+html:root .btn:hover {
+  background: var(--b-green-hover);
+}
+
+html:root .btn .ph,
+html:root .btn svg {
+  color: var(--b-ink);
+}
+
+html:root .btn-ghost {
+  border-color: var(--b-line);
+  background: #ffffff;
+  color: var(--b-ink);
+}
+
+html:root .btn-ghost .ph,
+html:root .btn-ghost svg {
+  color: var(--b-text-green);
+}
+
+html:root .btn-ok {
+  background: var(--b-green);
+  color: var(--b-ink);
+}
+
+html:root .btn-ok .ph,
+html:root .btn-ok svg {
+  color: var(--b-ink);
+}
+
+/* Asosiy blok — to'q fon, burchakda yashil nur, matn oq */
+html:root .hero-card,
+html:root .admin-hero {
+  color: #ffffff;
+  background: var(--b-dark);
+  border: 0;
+}
+
+html:root :is(.hero-card, .admin-hero) :where(*) {
+  color: inherit;
+}
+
+html:root :is(.hero-card, .admin-hero) :is(
+    .results-hero-label, .school-hero-label, .admin-hero-label, .hero-kicker,
+    .payments-hero-top small, .payments-hero-sub, .hero-stat small, .admin-hero-stats span
+  ),
+html:root :is(.results-hero-value, .school-hero-value, .admin-hero-value) small,
+html:root .payments-hero-top b em {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+html:root .hero-stat,
+html:root .admin-hero-stats div {
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+html:root .hero-stat b,
+html:root .admin-hero-stats b {
+  color: #ffffff;
+}
+
+/* Eng yaxshi ko'rsatkich — laym ramka (landingdagi "eng yuqori") */
+html:root .hero-stat.is-sun {
+  border-color: var(--b-lime);
+  background: rgba(168, 240, 99, 0.08);
+}
+
+html:root .hero-stat.is-sun b,
+html:root .hero-stat.is-sun small {
+  color: var(--b-lime);
+}
+
+html:root .hero-stat.is-warn b {
+  color: #ff9b8f;
+}
+
+html:root .hero-chip,
+html:root .hero-card .badge {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+html:root .hero-chip.is-sun,
+html:root .hero-code-row .copy-code {
+  color: var(--b-ink);
+  background: var(--b-lime);
+}
+
+html:root .hero-avatar {
+  color: var(--b-ink);
+  background: var(--b-lime);
+}
+
+html:root .hero-edit,
+html:root .school-hero-icon {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+html:root .hero-card .btn-sun,
+html:root .hero-card .btn:not(.btn-ghost),
+html:root .admin-hero-todo .btn {
+  color: var(--b-ink);
+  background: var(--b-green);
+}
+
+html:root .hero-card .btn-sun .ph,
+html:root .hero-card .btn-sun svg,
+html:root .hero-card .btn .ph,
+html:root .hero-card .btn svg {
+  color: var(--b-ink);
+}
+
+html:root .hero-card .test-blocked {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+html:root .payments-progress {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html:root .payments-progress span {
+  background: var(--b-green);
+}
+
+html:root .admin-hero-todo {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+html:root .admin-hero-todo p b {
+  color: var(--b-lime);
+}
+
+html:root .admin-pulse,
+html:root .admin-pulse::after,
+html:root .admin-hero .admin-dot {
+  background: var(--b-lime);
+}
+
+/* Bosh sahifa bloklari — birinchisi to'q, qolganlari och yashil */
+html:root .home-menu .home-tile {
+  border: 1px solid var(--b-line);
+  background: #ffffff;
+}
+
+html:root .home-menu .home-tile:first-child {
+  border-color: transparent;
+  color: #ffffff;
+  background: var(--b-dark);
+}
+
+html:root .home-menu .home-tile:first-child small {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+html:root .home-menu .home-tile:first-child .card-icon {
+  color: var(--b-ink);
+  background: var(--b-lime);
+}
+
+html:root .home-menu .home-tile .card-icon,
+html:root .card-icon,
+html:root .quick-action-icon,
+html:root .school-tiles .school-tile-icon {
+  color: var(--b-text-green);
+  background: var(--b-soft);
+}
+
+html:root .quick-action:first-child {
+  border-color: var(--b-green);
+  background: var(--b-soft);
+}
+
+html:root .quick-action:first-child .quick-action-icon {
+  color: var(--b-ink);
+  background: var(--b-green);
+}
+
+/* Ism bosh harflari — och yashil */
+html:root :is(.att-avatar, .student-avatar, .pay-avatar),
+html:root .att-row .att-avatar,
+html:root .student-card .student-avatar,
+html:root .admin-list .admin-row .pay-avatar {
+  color: var(--b-text-green);
+  background: var(--b-soft);
+}
+
+/* Pastki menyu: tanlangani yashil, o'rtadagi tugma yashil doira */
+html:root .nav-item.active {
+  color: var(--b-text-green);
+}
+
+html:root .nav-item.active .nav-icon {
+  color: var(--b-text-green);
+  background: var(--b-soft);
+}
+
+html:root .nav-item[data-nav="create"] .nav-icon,
+html:root .nav-item[data-nav="create"].active .nav-icon {
+  color: var(--b-ink);
+  background: var(--b-green);
+  box-shadow: 0 8px 22px -8px rgba(0, 200, 83, 0.7);
+}
+
+/* Testlar, grafiklar */
+html:root .test-card {
+  box-shadow: inset 6px 0 0 var(--b-green);
+}
+
+html:root .results-bar i,
+html:root .chart-bar {
+  background: var(--b-bar);
+}
+
+html:root .results-bar.is-top i,
+html:root .chart-col.is-current .chart-bar {
+  background: var(--b-green);
+}
+
+html:root .stats-grid .stat-tile:nth-child(n) {
+  border: 1px solid var(--b-line);
+  background: #ffffff;
+}
+
+html:root .stats-grid .stat-tile:first-child {
+  border-color: transparent;
+  background: var(--b-soft);
+}
+
+/* Davomat */
+html:root .att-count.present { background: var(--b-soft); }
+html:root .att-count.present b { color: var(--b-text-green); }
+
+html:root .att-pick-btn.present.on {
+  color: var(--b-ink);
+  background: var(--b-green);
+}
+
+/* Jadval: hozirgi dars — to'q karta */
+html:root .lesson-timeline .is-now .lesson-card {
+  border-color: transparent;
+  color: #ffffff;
+  background: var(--b-dark);
+}
+
+html:root .lesson-timeline .is-now .lesson-card :where(*) {
+  color: inherit;
+}
+
+html:root .lesson-timeline .is-now .lesson-card small {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+html:root .lesson-timeline .is-now .lesson-time b {
+  color: var(--b-text-green);
+}
+
+html:root .lesson-state.is-next {
+  color: var(--b-ink);
+  background: var(--b-green);
+}
+
+/* Test ishlash va natija */
+html:root .quiz-timer {
+  color: var(--b-lime);
+  background: var(--b-ink);
+}
+
+html:root #answered-progress,
+html:root .quiz-sticky .progress-fill {
+  background: var(--b-green);
+}
+
+html:root .sheet-option.selected {
+  border-color: var(--b-green);
+  color: var(--b-ink);
+  background: var(--b-green);
+}
+
+html:root .review-ring {
+  background: conic-gradient(var(--b-green) calc(var(--p) * 1%), var(--b-bar) 0);
+}
+
+html:root .review-ring-in {
+  color: #ffffff;
+  background: var(--b-dark);
+}
+
+html:root .review-ring-in b small {
+  color: var(--b-lime);
+}
+
+html:root .review-ring-in span {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+html:root .review-grade {
+  color: var(--b-text-green);
+  background: var(--b-soft);
+}
+
+/* Admin */
+html:root .admin-tab.active {
+  color: #ffffff;
+  background: var(--b-ink);
+}
+
+html:root .admin-tab.active .ph {
+  color: var(--b-lime);
+}
+
+html:root .pay-card-line,
+html:root .pay-card .admin-card-number {
+  background: var(--b-soft);
+}
+
+html:root .pay-card-line span {
+  color: var(--b-text-green);
+}
+
+/* =====================================================================
+   Yozuv shkalasi — landing bilan bir xil: Plus Jakarta Sans (to'q panel raqamlari — Unbounded).
+   O'lchamlar: 11 · 12.5 · 14 · 15 · 16 · 18 · 24 · 28, raqamlar 20 / 48.
+   Qalinlik: izoh 500 · yorliq 600 · nom 700 · sarlavha va raqam 800.
+   ===================================================================== */
+
+html:root {
+  --font-num: var(--font-main);
+  --admin-display: var(--font-main);
+  --t-micro: 11px;
+  --t-meta: 12.5px;
+  --t-body: 14px;
+  --t-row: 15px;
+  --t-card: 16px;
+  --t-lead: 18px;
+  --t-page: 24px;
+  --t-hello: 28px;
+}
+
+body {
+  font-weight: 500;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Raqamlar ustun bo'lib turadi: bir xil kenglik, zich harf oralig'i */
+:is(.results-hero-value, .school-hero-value, .admin-hero-value, .payments-hero-top b,
+    .hero-stat b, .admin-hero-stats b, .admin-stat b, .stat-value, .review-ring-in b,
+    .test-card-foot b, .pay-card-sum, .pay-side b, .lesson-time b, .att-count b,
+    .admin-row-side, .result-row b, .results-bar b) {
+  font-family: var(--font-main);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Sarlavhalar ---------- */
+
+.home-head-text h1 {
+  font-size: var(--t-hello);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+
+.home-head-text small {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--t-meta);
+  font-weight: 600;
+}
+
+.page-header h2,
+[data-admin-page] .page-header h2,
+.page-title-stack h2 {
+  font-family: var(--font-main);
+  font-size: var(--t-page);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.page-title-stack {
+  display: grid;
+  gap: 2px;
+}
+
+.page-title-stack small {
+  color: var(--color-text-muted);
+  font-size: var(--t-meta);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Bo'lim yorlig'i — kichik, tinch, sarlavhadan oldin havo */
+.section-label,
+.admin-cols h3,
+.page.page-enter > h3,
+.admin-subhead {
+  margin: 26px 2px 10px;
+  color: var(--color-text-muted);
+  font-size: var(--t-micro);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+}
+
+/* ---------- Kartalar ---------- */
+
+.card-body h3,
+.card-title-row,
+.test-card-title,
+.review-title {
+  font-size: var(--t-card);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.test-card-title {
+  margin: 8px 0 2px;
+  font-size: 17px;
+}
+
+.card-body p,
+.test-card-meta,
+.admin-row-meta,
+.admin-fact span {
+  color: var(--color-text-muted);
+  font-size: var(--t-body);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.test-card-meta {
+  font-size: var(--t-meta);
+}
+
+.subtitle,
+.subtitle.admin-hint {
+  color: var(--color-text-muted);
+  font-size: var(--t-body);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.subtitle b {
+  font-weight: 700;
+}
+
+/* Ro'yxat qatorlari: nom 15/700, izoh 12.5/500 */
+:is(.home-tile-text, .school-tile-text, .attention-text, .student-info, .lesson-info, .pay-card-who) b,
+.admin-row-title,
+.att-name {
+  font-size: var(--t-row);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+:is(.home-tile-text, .school-tile-text, .attention-text, .student-info, .lesson-info, .pay-card-who, .lesson-time) small,
+.menu-count {
+  color: var(--color-text-muted);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+:is(.home-tile-text, .school-tile-text, .attention-text, .student-info, .lesson-info, .pay-card-who) {
+  display: grid;
+  gap: 2px;
+}
+
+.home-menu .home-tile-text b {
+  font-size: var(--t-card);
+}
+
+.student-avatar,
+.att-avatar,
+.pay-avatar,
+.member-avatar,
+.hero-avatar {
+  font-family: var(--font-main);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* ---------- Asosiy blok raqamlari ---------- */
+
+:is(.results-hero-label, .school-hero-label, .admin-hero-label, .payments-hero-top small, .hero-kicker) {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:is(.results-hero-value, .school-hero-value, .payments-hero-top b) {
+  margin-top: 2px;
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+.admin-hero-value {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+
+:is(.results-hero-value, .school-hero-value, .admin-hero-value) small,
+.payments-hero-top b em {
+  margin-left: 3px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.hero-stat b,
+.admin-hero-stats b {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.hero-stat small,
+.admin-hero-stats span {
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.admin-stat b,
+.stat-value {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.admin-stat span,
+.stat-tile {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.review-ring-in b {
+  font-size: 48px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+
+.review-ring-in b small {
+  font-size: 22px;
+  letter-spacing: 0;
+}
+
+.review-ring-in span {
+  font-size: var(--t-meta);
+  font-weight: 600;
+}
+
+.hero-hello {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.hero-brand {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* ---------- Tugmalar, yorliqlar, tablar ---------- */
+
+.btn {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+
+.btn.btn-ghost {
+  font-weight: 600;
+}
+
+.tab,
+.admin-seg-btn {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tab.active,
+.admin-seg-btn.active {
+  font-weight: 700;
+}
+
+.badge,
+.hero-chip,
+.rate-badge,
+.review-grade {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.rate-badge {
+  font-size: 12px;
+}
+
+.share-pill,
+.lesson-done,
+.quick-action span,
+.admin-tab {
+  font-weight: 600;
+}
+
+/* ---------- Kichik joylar ---------- */
+
+.test-card-foot span {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.test-card-foot b {
+  margin-right: 3px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.lesson-time b {
+  font-size: var(--t-row);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.pay-side b,
+.admin-row-side {
+  font-size: var(--t-row);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.att-count b {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.att-count {
+  font-size: var(--t-micro);
+  font-weight: 600;
+}
+
+.results-chart-title {
+  font-size: var(--t-body);
+  font-weight: 700;
+}
+
+.results-bar small {
+  font-size: var(--t-micro);
+  font-weight: 500;
+}
+
+.answer-row b {
+  font-weight: 600;
+}
+
+.answer-row span {
+  font-weight: 600;
+}
+
+/* To'q panel (asosiy blok) raqamlari — Unbounded: keng, ko'zga darhol tashlanadi */
+:is(.hero-card, .admin-hero) :is(.results-hero-value, .school-hero-value, .admin-hero-value,
+    .payments-hero-top b, .hero-stat b, .admin-hero-stats b) {
+  font-family: "Unbounded", var(--font-main);
+  font-weight: 700;
+}
+
+:is(.hero-card, .admin-hero) :is(.results-hero-value, .school-hero-value, .payments-hero-top b) {
+  font-size: 52px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.admin-hero .admin-hero-value {
+  font-size: 31px;
+  letter-spacing: -0.02em;
+}
+
+:is(.hero-card, .admin-hero) :is(.hero-stat b, .admin-hero-stats b) {
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+/* Raqam yonidagi birlik (%, so'm) — oddiy shriftda */
+:is(.hero-card, .admin-hero) :is(.results-hero-value, .school-hero-value, .admin-hero-value) small,
+:is(.hero-card, .admin-hero) .payments-hero-top b em {
+  font-family: var(--font-main);
+  font-weight: 800;
 }
