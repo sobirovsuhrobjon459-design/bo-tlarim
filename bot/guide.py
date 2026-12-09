@@ -49,7 +49,7 @@ _TEST_CREATE = """🧑‍🏫 <b>TEST YARATISH</b>
    • <b>ochiq</b> (o'quvchi o'zi ishlaydi) yoki <b>yopiq</b> (qog'ozda ishlanadi, javoblarni siz kiritasiz);
    • <b>bepul</b> yoki <b>pullik</b> (pullik — o'quvchi pulni <b>sizning kartangizga</b> o'tkazib, chek yuboradi; siz tasdiqlagach test ochiladi);
    • savollar soni, variantlar soni (A–D, A–F) va <b>to'g'ri javoblar kaliti</b>;
-   • fan tanlanganda savollar soni, vaqt va <b>🧩 bo'limlar</b> Milliy sertifikat bo'yicha o'zi qo'yiladi (Matematika, Fizika, Kimyo, Biologiya, Tarix, Geografiya, Rus tili).
+   • fan tanlanganda savollar soni, vaqt va <b>🧩 bo'limlar</b> Milliy sertifikat bo'yicha o'zi qo'yiladi (Matematika, Fizika, Kimyo, Biologiya, Tarix, Huquq, Geografiya, Rus tili).
 3️⃣ Saqlang — test <b>kodi</b> chiqadi. Kodni o'quvchilarga yuboring.
 
 📢 <b>Majburiy obuna:</b> barcha testlarda @sukhrobmath kanaliga obuna shart. Xohlasangiz, o'z kanalingizni ham qo'shasiz — bot u yerda <b>administrator</b> bo'lishi kerak."""

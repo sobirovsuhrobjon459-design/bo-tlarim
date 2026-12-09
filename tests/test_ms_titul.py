@@ -189,6 +189,14 @@ def test_tarix_tituli_katakchali():
     assert not written_is_blank(images["36a"]) and not written_is_blank(images["40b"])
     assert written_is_blank(images["36b"]) and written_is_blank(images["45b"])
 
+    # Huquq — Tarix bilan bir xil titul; 1-betda fanlar ro'yxatida Huquq ham bor
+    law_pdf, law_bubbles = _sheet(_ms_test(subject="Huquq"))
+    law = fitz.open(stream=law_pdf, filetype="pdf")
+    assert len(law) == 2 and "Huquq" in law[0].get_text()
+    assert "Bo‘shang" in law[1].get_text() and "YOZILMASIN" not in law[1].get_text()
+    law_written = [b for b in law_bubbles if b["kind"] == "write"]
+    assert [(b["x"], b["y"], b["w"]) for b in law_written] == [(b["x"], b["y"], b["w"]) for b in written]
+
     # Geografiya — Tarixdagidek katakchali, o'z namunasi va "Diqqat! Yozilmasin" ustuni bilan
     geo_pdf, geo_bubbles = _sheet(_ms_test(subject="Geografiya"))
     geo_text = fitz.open(stream=geo_pdf, filetype="pdf")[1].get_text()

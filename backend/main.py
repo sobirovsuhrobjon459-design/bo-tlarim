@@ -5037,7 +5037,7 @@ MS15_ROW = 29.0             # 1–35 qatorlari oralig'i
 MS15_ID_RADIUS = 5.6
 MS15_ID_STEP = 13.6         # ID raqamlari (1 … 9, 0) oralig'i
 MS15_ID_BLOCK = (120.0, 186.0)  # 1-betdagi ID bloki (eni, bo'yi)
-MS15_SUBJECTS = ("Matematika", "Fizika", "Kimyo", "Biologiya", "Tarix", "Geografiya")
+MS15_SUBJECTS = ("Matematika", "Fizika", "Kimyo", "Biologiya", "Tarix", "Geografiya", "Huquq")
 MS15_WRITTEN = [f"{number}{part}" for number in range(36, 46) for part in "ab"]
 # Titul tayyor (imtihondagi 2-beti tasdiqlangan) fanlar; qolganlari — o'z namunasi kelguncha eski titulda
 MS15_NATIVE_SUBJECT = "ona tili va adabiyot"
@@ -5045,7 +5045,7 @@ MS15_SCIENCE_SUBJECTS = {"kimyo", "biologiya"}  # 36–40 — qisqa javob, 41–
 # Rus tili: 36–44 — yozma (a, b), 45 (insho) testga kirmaydi — 2-betda 9 qator erkin katak (Matematikadagidek)
 MS15_RUS_SUBJECT = "rus tili"
 MS15_RUS_WRITTEN = [f"{number}{part}" for number in range(36, 45) for part in "ab"]
-MS15_READY_SUBJECTS = {"matematika", "fizika", "tarix", "geografiya", MS15_NATIVE_SUBJECT, MS15_RUS_SUBJECT,
+MS15_READY_SUBJECTS = {"matematika", "fizika", "tarix", "huquq", "geografiya", MS15_NATIVE_SUBJECT, MS15_RUS_SUBJECT,
                        *MS15_SCIENCE_SUBJECTS}
 MS15_WORK_BANDS = 7          # yozma ishdagi bandlar soni — ko'pi bilan
 MS15_SCIENCE_NOTE = ("Talabgorlar diqqatiga! O‘zgartirilgan javoblar hisobga olinmaydi. Sharikli ko‘k ruchkadan "
@@ -5062,7 +5062,7 @@ MS15_NATIVE_CELLS = 14       # 36–44: har qatorda katakchalar soni (imtihondag
 MS15_ESSAY_LINES = 32        # esse betidagi chiziqlar
 MS15_ESSAY_RED = colors.HexColor("#F08A8A")   # har 10 qator — rangli (qatorlarni sanash oson)
 MS15_ESSAY_LINE = colors.HexColor("#B9B9B9")
-MS15_CELL_SUBJECTS = {"tarix", "geografiya"}  # 2-betda javob katakchalarga harfma-harf yoziladigan fanlar
+MS15_CELL_SUBJECTS = {"tarix", "huquq", "geografiya"}  # 2-betda javob harfma-harf katakchalarga (Huquq — Tarixdagidek)
 MS15_GEO_NOTE = ("Javobni namunadagidek bosh harflar bilan yozing: har bir belgi — harf, raqam, tutuq belgisi va "
                  "chiziqcha — alohida katakchaga yoziladi. O‘zgartirilgan javoblar hisobga olinmaydi.")
 MS15_GEO_SAMPLE = ["S", "H", "C", "H", "O", "‘", "G", "‘", "1", "2", "’", "N", "G", "-"]

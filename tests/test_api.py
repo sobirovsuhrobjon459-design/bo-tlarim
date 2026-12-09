@@ -4881,7 +4881,7 @@ def test_har_fan_milliy_sertifikat_pasporti_boyicha_ishlaydi():
     reset_database()
     register_teacher()
     expected_keyboard = {"Matematika": "math", "Fizika": "math", "Kimyo": "math", "Biologiya": "text",
-                         "Tarix": "text", "Geografiya": "text", "Rus tili": "text",
+                         "Tarix": "text", "Huquq": "text", "Geografiya": "text", "Rus tili": "text",
                          "Ona tili va adabiyot": "text", "DTM testi": "text"}
     assert set(SUBJECTS) == set(expected_keyboard)
     for index, (subject, config) in enumerate(SUBJECTS.items()):

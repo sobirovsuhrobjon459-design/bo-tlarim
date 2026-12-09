@@ -93,6 +93,16 @@ SUBJECTS: dict[str, dict] = {
         ],
         "note": "Tarix: 35 ta test (33–35 — moslashtirish), 10 ta yozma (a, b), 90 daqiqa",
     },
+    # Huquq — tuzilishi Tarixdagidek (titul ham bir xil: 2-betda harfma-harf katakchalar)
+    "Huquq": {
+        "tests": 35, "options": MATCHING, "written": 10, "parts": 2, "duration": 90, "keyboard": "text",
+        "sections": [
+            ("Test savollari", "1-32"),
+            ("Moslashtirish", "33-35"),
+            ("Yozma savollar", None),
+        ],
+        "note": "Huquq: 35 ta test (33–35 — moslashtirish), 10 ta yozma (a, b), 90 daqiqa",
+    },
     "Geografiya": {
         "tests": 35, "options": MATCHING, "written": 10, "parts": 2, "duration": 150, "keyboard": "text",
         "sections": [
