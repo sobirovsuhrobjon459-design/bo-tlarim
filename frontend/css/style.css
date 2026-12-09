@@ -3619,6 +3619,11 @@ button {
   border-color: #dc2626;
 }
 
+/* ½ ball (yozma ish bandi): yechim qisman to'g'ri */
+.written-item.is-half {
+  border-color: #d97706;
+}
+
 .written-item-head {
   display: flex;
   flex-wrap: wrap;
@@ -3668,6 +3673,32 @@ button {
   border-color: #dc2626;
   background: #dc2626;
   color: #fff;
+}
+
+.verdict-button.is-half {
+  flex: 0.6;
+}
+
+.verdict-button.is-half.selected {
+  border-color: #d97706;
+  background: #d97706;
+  color: #fff;
+}
+
+/* Savollar tahlili (Rasch): belgilangan savollar */
+.item-analysis-table td,
+.item-analysis-table th {
+  text-align: center;
+}
+
+.item-analysis-table tr.is-flagged td {
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.item-analysis-legend {
+  margin: 10px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .written-scan-grid {

@@ -589,6 +589,9 @@ class WrittenAnswer(Base):
     ai_status: Mapped[str | None] = mapped_column(String(10), default=None)
     # Bahoni AI qo'ydi (aniq o'qilgan va kalitga mos — ✓); o'qituvchi o'zgartirsa — False
     auto_verdict: Mapped[bool] = mapped_column(default=False)
+    # ½ ball (Kimyo, Biologiya 41–43 yozma ish bandlari): yechim qisman to'g'ri. Shunda verdict — False
+    # (to'g'ri javoblar soni va foizga kirmaydi), Rasch'da esa band 0,5 deb olinadi
+    half: Mapped[bool] = mapped_column(default=False)
 
 
 class Payment(Base):
@@ -1892,6 +1895,8 @@ class WrittenVerdictIn(BaseModel):
     """Yozma javobga o'qituvchi bahosi: True — to'g'ri, False — xato, None — bahoni olib tashlash."""
 
     verdict: bool | None = None
+    # ½ ball — faqat yozma ish bandlarida (Kimyo, Biologiya 41–43); verdict e'tiborga olinmaydi
+    half: bool = False
 
 
 class WrittenRestIn(BaseModel):

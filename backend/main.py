@@ -68,12 +68,13 @@ from . import keymath
 from .barcode import BAR_HEIGHT as BARCODE_HEIGHT, MODULE as BARCODE_MODULE, modules as barcode_modules
 from .barcode import parse_sheet_value, sheet_value as barcode_value
 from .memory import MEMORY_WARN_MB, limit_malloc_arenas, release_memory, rss_mb, storage_report
-from .rasch import grade_for, rasch_scores
+from .rasch import MIN_FOR_ANALYSIS, grade_for, item_analysis, rasch_scores
 from .timetable import ClassInput, Period, TeacherInput, build_timetable
 
 # Ko'p oqimda xotira bo'laklanib, 512 MB'dan oshib ketmasin (qarang: backend/memory.py)
 limit_malloc_arenas()
-from .subjects import band_label, default_sections, essay_max, frontend_config, score_weights, subject_keyboard
+from .subjects import (band_label, default_sections, essay_max, frontend_config, score_weights, subject_config,
+                       subject_keyboard)
 from .regions import REGIONS, is_valid_location
 from .student_import import names_from_rows, parse_student_file, rows_from_text
 from .auth import (
@@ -359,7 +360,7 @@ def _add_missing_columns() -> None:
         # Yozma javoblarni AI o'qishi (jadval oldingi yangilanishda AI ustunlarisiz yaratilgan)
         "written_answers": {
             "ai_text": "VARCHAR(300)", "ai_sure": "BOOLEAN", "ai_status": "VARCHAR(10)",
-            "auto_verdict": "BOOLEAN DEFAULT FALSE",
+            "auto_verdict": "BOOLEAN DEFAULT FALSE", "half": "BOOLEAN DEFAULT FALSE",
         },
     }
 
@@ -2077,7 +2078,18 @@ def build_rasch_report(db: Session, test: Test) -> dict:
         ).all():
             correct_refs[attempt_id].add(question_ref)
 
-    matrix = [[1 if ref in correct_refs[attempt.id] else 0 for ref, _ in items] for attempt, _ in results]
+    # Yozma ish bandiga o'qituvchi qo'ygan ½ ball — Rasch'da 0,5 (yechim qisman to'g'ri)
+    half_refs: dict[int, set[int]] = {attempt_id: set() for attempt_id in correct_refs}
+    if correct_refs:
+        for attempt_id, question_ref in db.execute(
+            select(WrittenAnswer.attempt_id, WrittenAnswer.question_ref).where(
+                WrittenAnswer.attempt_id.in_(list(correct_refs)), WrittenAnswer.half.is_(True)
+            )
+        ).all():
+            half_refs[attempt_id].add(question_ref)
+
+    matrix = [[1 if ref in correct_refs[attempt.id] else 0.5 if ref in half_refs[attempt.id] else 0 for ref, _ in items]
+              for attempt, _ in results]
     # Rasch — faqat savollar (1–44) bo'yicha. Esse Rasch'ga kirmaydi: umumiy ball = (Rasch + esse) / 2
     rasch = rasch_scores(matrix) if uses_rasch else None
     test_scores = rasch["scores"] if uses_rasch else [None] * len(results)
@@ -2210,16 +2222,19 @@ def build_rasch_report(db: Session, test: Test) -> dict:
         row["rank"] = rows[index - 1]["rank"] if same_as_previous else index + 1
 
     participants = len(rows)
+    # Savollar tahlili (Rasch testida): qiyinlik (logit), modelga mosligi va ajratish kuchi
+    analysis = item_analysis(matrix, rasch["thetas"], rasch["difficulties"]) if uses_rasch and participants else []
     item_stats = []
     for column, (ref, label) in enumerate(items):
         solved = sum(matrix_row[column] for matrix_row in matrix)
-        item_stats.append(
-            {
-                "label": label,
-                "correct": solved,
-                "share": round(solved / participants * 100, 1) if participants else 0.0,
-            }
-        )
+        stat = {
+            "label": label,
+            "correct": round(solved, 1) if solved % 1 else int(solved),  # ½ ballar bilan — 3.5
+            "share": round(solved / participants * 100, 1) if participants else 0.0,
+        }
+        if analysis:
+            stat.update({"difficulty": round(rasch["difficulties"][column], 2), **analysis[column]})
+        item_stats.append(stat)
 
     top_count = sum(1 for row in rows if row["ball"] >= 65) if uses_rasch else 0
     best = rows[0] if rows else None
@@ -2228,6 +2243,8 @@ def build_rasch_report(db: Session, test: Test) -> dict:
         "rows": rows,
         "items": item_stats,
         "uses_rasch": uses_rasch,
+        # Savollar tahlili shuncha qatnashchidan boshlab beriladi (kamida — statistika ishonchsiz)
+        "analysis_min": MIN_FOR_ANALYSIS,
         "section_names": section_names,
         "essay_max": test.essay_max,
         "essay_pending": sum(1 for row in rows if row["essay_pending"]),
@@ -7208,15 +7225,75 @@ def _normalize_word_answer(value: str) -> str:
     return text.replace("_", "")
 
 
-def _text_answer_is_correct(student_answer: str, correct: str) -> bool:
+# Kimyo: formulalar (H₂SO₄, CuSO₄·5H₂O, SO₄²⁻). Kichik harfga o'tkazib bo'lmaydi — "Co" (kobalt) va
+# "CO" (is gazi) har xil. Pastki indeks "₂", LaTeX "_2" / "_{2}" va oddiy "2" esa bir xil.
+CHEMICAL_ELEMENTS = frozenset(
+    "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr "
+    "Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb "
+    "Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr "
+    "Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split()
+)
+_SUBSCRIPT_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+_SUPERSCRIPT_CHARS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+_SUPERSCRIPT_RUN = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+")
+_CHEM_TOKEN = re.compile(r"[A-Z][a-z]?|\d+(?:\.\d+)?|[()\[\]·^+\-]")
+
+
+def _is_chemistry(subject: str | None) -> bool:
+    text = (subject or "").lower()
+    return "kimyo" in text or "химия" in text or "chem" in text
+
+
+def _normalize_chem_answer(value: str) -> str:
+    """
+    Kimyoviy formulani bitta ko'rinishga keltiradi, KATTA-KICHIK HARFNI saqlagan holda:
+    "H_{2}SO_4" = "H₂SO₄" = "H2SO4"; "SO_4^{2-}" = "SO₄²⁻" = "SO4^2-"; "CuSO4*5H2O" = "CuSO₄·5H₂O".
+    """
+    text = (value or "").strip()
+    # Ustki belgilar (zaryad): "²⁻" -> "^2-"
+    text = _SUPERSCRIPT_RUN.sub(lambda match: "^" + match.group(0).translate(_SUPERSCRIPT_CHARS), text)
+    text = text.translate(_SUBSCRIPT_DIGITS)
+    for command in ("\\left", "\\right", "\\mathrm", "\\text", "\\ce", "\\operatorname", "\\placeholder{}", "$"):
+        text = text.replace(command, "")
+    for source in ("\\cdot", "\\times", "*", "×", "•", "⋅"):
+        text = text.replace(source, "·")
+    text = re.sub(r"[−–—]", "-", text)
+    text = re.sub(r"_\{([^{}]*)\}", r"\1", text)  # H_{2} -> H2
+    text = re.sub(r"\^\{([^{}]*)\}", r"^\1", text)  # ^{2-} -> ^2-
+    text = text.replace("_", "").replace("{", "").replace("}", "").replace("\\", "")
+    text = re.sub(r"(?<=\d),(?=\d)", ".", text)
+    return "".join(text.split())
+
+
+def _is_chem_formula(normalized: str) -> bool:
+    """Formula: faqat haqiqiy element belgilari, sonlar, qavslar, "·" va zaryaddan iborat ("NaCl", "Co", "SO4^2-")."""
+    if not normalized or not re.search(r"[A-Z]", normalized):
+        return False
+    tokens = _CHEM_TOKEN.findall(normalized)
+    if "".join(tokens) != normalized:
+        return False
+    return all(token in CHEMICAL_ELEMENTS for token in tokens if token[0].isalpha())
+
+
+def _text_answer_is_correct(student_answer: str, correct: str, subject: str | None = None) -> bool:
     """
     Har bir qabul qilinadigan variant o'z qoidasi bilan solishtiriladi:
     so'zli kalit ("21 asr") — so'z qoidasi bilan, matematik kalit ("2√3", "-3") — matematik qoida bilan.
+    Kimyoda kalit formula bo'lsa ("CO", "H₂SO₄") — formula qoidasi: harf katta-kichikligi muhim
+    ("Co" ≠ "CO"), indeks yozilishi esa yo'q ("H₂O" = "H2O" = "H_2O").
     """
     if not (student_answer or "").strip():
         return False
+    chemistry = _is_chemistry(subject)
+    chem_answer = _normalize_chem_answer(student_answer) if chemistry else ""
     math_answer, word_answer = _normalize_text_answer(student_answer), _normalize_word_answer(student_answer)
     for variant in _split_accepted_variants(correct):
+        if chemistry:
+            chem_variant = _normalize_chem_answer(variant)
+            if _is_chem_formula(chem_variant):
+                if chem_answer == chem_variant:
+                    return True
+                continue
         if _is_word_answer(variant):
             if word_answer and _normalize_word_answer(variant) == word_answer:
                 return True
@@ -7272,7 +7349,8 @@ def _grade_answers(db: Session, attempt: Attempt, test: Test, answers: dict[str,
                 # Yozma javob: yozilish farqlari hisobga olinmaydi (qarang: _normalize_text_answer),
                 # o'qituvchi kiritgan variantlardan biriga mos kelsa yetarli.
                 verdict = verdicts.get(key_question.number)
-                is_correct = verdict if verdict is not None else _text_answer_is_correct(student_answer, key_correct)
+                is_correct = (verdict if verdict is not None
+                              else _text_answer_is_correct(student_answer, key_correct, test.subject))
                 chosen_value = student_answer.strip()[:300] or None
             else:
                 raw_answer = student_answer.upper().replace(" ", "")
@@ -9300,7 +9378,8 @@ def _teacher_answer_sheet(db: Session, test: Test, attempt: Attempt) -> dict:
             row = written.get(kq.number) if kq.question_type == "text" else None
             if row:
                 item.update({
-                    "image": row.image, "verdict": row.verdict, "blank": row.blank, "ai_text": row.ai_text,
+                    "image": row.image, "verdict": row.verdict, "half": bool(row.half), "blank": row.blank,
+                    "half_allowed": _allows_half(test, kq), "ai_text": row.ai_text,
                     "ai_sure": row.ai_sure, "ai_status": row.ai_status, "auto": bool(row.auto_verdict),
                 })
             items.append(item)
@@ -10523,7 +10602,7 @@ _ai_running: set[int] = set()  # hozir AI o'qiyotgan o'quvchilar (bir varaq ikki
 _ai_lock = threading.Lock()
 
 
-def _apply_ai_verdict(row: WrittenAnswer, key: str) -> bool:
+def _apply_ai_verdict(row: WrittenAnswer, key: str, subject: str | None = None) -> bool:
     """
     AI aniq o'qigan javobga baho: kalitga mos — ✓, mos emas (yoki AI bo'sh deb o'qidi) — ✗.
     AI "aniq emas" degan bo'lsa yoki o'qituvchi allaqachon baholagan bo'lsa — tegmaydi.
@@ -10531,7 +10610,7 @@ def _apply_ai_verdict(row: WrittenAnswer, key: str) -> bool:
 
     if row.verdict is not None or row.ai_status != "done" or not row.ai_sure or not (key or "").strip():
         return False  # kalit hali kiritilmagan bo'lsa ham — kalit kiritilgach baholanadi
-    row.verdict = bool(row.ai_text) and _text_answer_is_correct(row.ai_text, key)
+    row.verdict = bool(row.ai_text) and _text_answer_is_correct(row.ai_text, key, subject)
     row.auto_verdict, row.checked_at = True, utcnow()
     return True
 
@@ -10554,7 +10633,7 @@ def _apply_saved_ai_verdicts(db: Session, attempt_ids: list[int]) -> int:
         test = db.get(Test, attempt.test_id)
         kq = next((item for item in test.key_questions if item.number == row.question_ref), None)
         key = _key_override(db, test, attempt.variant).get(row.question_ref, kq.correct if kq else "")
-        if _apply_ai_verdict(row, key):
+        if _apply_ai_verdict(row, key, test.subject):
             touched.add(row.attempt_id)
     db.commit()
     for attempt_id in touched:
@@ -10628,7 +10707,7 @@ def _ai_read_attempt(attempt_id: int) -> None:
                     continue
                 row.ai_text, row.ai_sure = found
                 row.ai_status = "done"
-                changed |= _apply_ai_verdict(row, keys.get(row.question_ref, ""))
+                changed |= _apply_ai_verdict(row, keys.get(row.question_ref, ""), test.subject)
             db.commit()
             if changed:
                 _regrade_attempt(db, test, test.teacher, db.get(Attempt, attempt_id))
@@ -10692,6 +10771,7 @@ def _store_written_images(db: Session, test: Test, attempt: Attempt, images: dic
         row.image = image
         row.blank = written_is_blank(image)
         row.verdict = False if row.blank else None
+        row.half = False
         row.checked_at = None
         row.created_at = utcnow()
         # Yangi rasm — AI ham qaytadan o'qiydi
@@ -10736,6 +10816,16 @@ def _written_stats(db: Session, test: Test) -> dict | None:
 
 def _text_questions(test: Test) -> list[KeyQuestion]:
     return [kq for kq in test.key_questions if kq.question_type == "text"]
+
+
+def _allows_half(test: Test, question: KeyQuestion) -> bool:
+    """
+    ½ ball qo'yish mumkinmi: faqat yozma ish bandlarida (Kimyo, Biologiya 41–43 — fan pasportidagi part_overrides).
+    Imtihonda u yerda yechim bosqichlari ham baholanadi — yechim qisman to'g'ri bo'lsa, o'qituvchi ½ qo'yadi.
+    """
+    config = subject_config(test.subject)
+    number = _item_number(question.label or str(question.number))
+    return bool(config and number in config.get("part_overrides", {}))
 
 
 @app.get("/api/teacher/tests/{test_id}/written")
@@ -10806,6 +10896,7 @@ def written_question(
         "ref": ref,
         "label": _key_question_label(question),
         "key": question.correct,
+        "half_allowed": _allows_half(test, question),  # ½ tugmasi (yozma ish bandi)
         "prev": questions[index - 1].number if index > 0 else None,
         "next": questions[index + 1].number if index + 1 < len(questions) else None,
         "items": [
@@ -10819,6 +10910,7 @@ def written_question(
                 if attempt.variant and attempt.variant != "A" else question.correct,
                 "image": row.image,
                 "verdict": row.verdict,
+                "half": bool(row.half),
                 "blank": row.blank,
                 # AI o'qigani: matn, aniqmi, holati; auto — bahoni AI qo'ygan
                 "ai_text": row.ai_text,
@@ -10860,6 +10952,7 @@ def set_written_rest(
     pending = [(row, attempt) for row, attempt in _written_rows(db, test, ref=ref) if row.verdict is None]
     for row, _ in pending:
         row.verdict = body.verdict
+        row.half = False
         row.auto_verdict = False
         row.checked_at = utcnow()
     db.flush()
@@ -10884,12 +10977,19 @@ def set_written_verdict(
     )
     if not row:
         raise HTTPException(status_code=404, detail="Yozma javob topilmadi")
-    row.verdict = body.verdict
+    if body.half:
+        question = next((kq for kq in test.key_questions if kq.number == ref), None)
+        if not question or not _allows_half(test, question):
+            raise HTTPException(status_code=400, detail="½ ball faqat yozma ish bandlarida (Kimyo, Biologiya 41–43)")
+    # ½ ball: band to'liq to'g'ri emas (verdict — False), Rasch'da esa 0,5
+    row.verdict = False if body.half else body.verdict
+    row.half = body.half
     row.auto_verdict = False  # endi o'qituvchi bahosi
-    row.checked_at = utcnow() if body.verdict is not None else None
+    row.checked_at = utcnow() if row.verdict is not None else None
     attempt = db.get(Attempt, attempt_id)
     _regrade_attempt(db, test, teacher, attempt)
-    return {"ok": True, "verdict": row.verdict, "correct": attempt.correct, "percent": attempt.percent}
+    return {"ok": True, "verdict": row.verdict, "half": row.half, "correct": attempt.correct,
+            "percent": attempt.percent}
 
 
 @app.post("/api/teacher/tests/{test_id}/close")
@@ -10983,6 +11083,9 @@ def test_results(test_id: int, teacher: Teacher = Depends(get_current_teacher), 
         "section_names": report["section_names"],
         "essay_max": report["essay_max"],
         "essay_pending": report["essay_pending"],
+        # Savollar tahlili: to'g'ri yechganlar ulushi, qiyinlik, modelga mosligi, ajratish kuchi
+        "items": report["items"],
+        "analysis_min": report["analysis_min"],
         "sections_text": sections_text(_test_sections(test)),
         "sections": _test_sections(test),
         # Bo'limlarni tugmachalar bilan belgilash uchun savol raqamlari (a/b qismlar — bitta raqam)

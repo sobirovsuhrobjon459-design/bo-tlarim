@@ -17253,6 +17253,12 @@ async function renderWrittenQuestion(testId, ref) {
           }
           <div class="written-verdict">
             <button type="button" class="verdict-button is-right" data-verdict="true">✓ To'g'ri</button>
+            ${
+              // Yozma ish bandi (Kimyo, Biologiya 41–43): yechim qisman to'g'ri — ½ ball (Rasch'da 0,5)
+              data.half_allowed
+                ? `<button type="button" class="verdict-button is-half" data-verdict="half" title="Yechim qisman to'g'ri">½</button>`
+                : ""
+            }
             <button type="button" class="verdict-button is-wrong" data-verdict="false">✗ Xato</button>
           </div>
         </div>`
@@ -17270,14 +17276,15 @@ async function renderWrittenQuestion(testId, ref) {
     for (const item of data.items) {
       const row = document.querySelector(`.written-item[data-attempt="${item.attempt_id}"]`);
       row.classList.toggle("is-right", item.verdict === true);
-      row.classList.toggle("is-wrong", item.verdict === false);
+      row.classList.toggle("is-wrong", item.verdict === false && !item.half);
+      row.classList.toggle("is-half", Boolean(item.half));
       // AI qo'ygan baho: 🤖 AI ✓ (yashil) yoki 🤖 AI ✗ (qizil); o'qituvchi o'zgartirsa — yo'qoladi
       const badge = row.querySelector("[data-auto-badge]");
       badge.hidden = !item.auto || item.verdict === null;
       badge.textContent = item.verdict ? "🤖 AI ✓" : "🤖 AI ✗";
       badge.className = `badge ${item.verdict ? "badge-green" : "badge-red"}`;
       row.querySelectorAll(".verdict-button").forEach((button) =>
-        button.classList.toggle("selected", String(item.verdict) === button.dataset.verdict)
+        button.classList.toggle("selected", item.half ? button.dataset.verdict === "half" : String(item.verdict) === button.dataset.verdict)
       );
     }
     const rest = data.items.filter((item) => item.verdict === null).length;
@@ -17299,16 +17306,20 @@ async function renderWrittenQuestion(testId, ref) {
       button.addEventListener(
         "click",
         guarded(async () => {
-          // Tanlangan bahoni qayta bosish — bekor qilish
-          const verdict = String(item.verdict) === button.dataset.verdict ? null : button.dataset.verdict === "true";
-          const before = [item.verdict, item.auto];
+          // Tanlangan bahoni qayta bosish — bekor qilish. ½ — verdict false, half true
+          const choice = button.dataset.verdict;
+          const selected = item.half ? choice === "half" : String(item.verdict) === choice;
+          const half = !selected && choice === "half";
+          const verdict = selected ? null : half ? false : choice === "true";
+          const before = [item.verdict, item.half, item.auto];
           item.verdict = verdict;
+          item.half = half;
           item.auto = false; // endi o'qituvchi bahosi
           paint();
           try {
-            await api(`/api/teacher/tests/${testId}/written/${ref}/${item.attempt_id}`, { method: "POST", body: { verdict } });
+            await api(`/api/teacher/tests/${testId}/written/${ref}/${item.attempt_id}`, { method: "POST", body: { verdict, half } });
           } catch (error) {
-            [item.verdict, item.auto] = before;
+            [item.verdict, item.half, item.auto] = before;
             paint();
             throw error;
           }
@@ -18600,6 +18611,70 @@ function certPercentText(value) {
 }
 
 // Savol statistikasi — alohida sahifa. Ko'p o'quvchida eng foydalisi: qaysi savolda ko'p xato
+/*
+  Savollar tahlili (Rasch): har savolning qiyinligi, modelga mosligi (infit/outfit) va ajratish kuchi.
+  Backend (rasch.item_analysis) savolni belgilaydi: "misfit", "weak", "all", "none" yoki null — yaxshi savol.
+*/
+const ITEM_FLAGS = {
+  misfit: ["⚠️", "Modelga mos emas", "kuchli o'quvchilar xato qilgan yoki kuchsizlar taxmin bilan topgan — kalit va savol matnini tekshiring"],
+  none: ["⛔", "Hech kim yechmagan", "kalit to'g'riligini tekshiring"],
+  weak: ["〰️", "Ajratmaydi", "kuchli va kuchsiz o'quvchini farqlamaydi"],
+  all: ["✅", "Hamma yechgan", "juda oson — ball qo'shmaydi"],
+};
+const ITEM_FLAG_ORDER = ["misfit", "none", "weak", "all"];
+
+function itemAnalysisFlagged(items) {
+  return (items || []).filter((item) => item.flag === "misfit" || item.flag === "none" || item.flag === "weak");
+}
+
+function itemDifficultyText(value) {
+  if (value === null || value === undefined) return "—";
+  return value <= -1 ? "oson" : value >= 1 ? "qiyin" : "o'rtacha";
+}
+
+function openItemAnalysisSheet(results) {
+  const items = results.items.map((item, order) => ({ ...item, order }));
+  const rank = (item) => (item.flag ? ITEM_FLAG_ORDER.indexOf(item.flag) : ITEM_FLAG_ORDER.length);
+  items.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  const participants = results.summary?.participants || 0;
+  const enough = participants >= (results.analysis_min || 10);
+  const flagged = itemAnalysisFlagged(items).length;
+  openSheet(`
+    <h3 style="margin:0 0 4px">🔬 Savollar tahlili</h3>
+    <p class="subtitle" style="margin:0 0 10px">${
+      enough
+        ? flagged
+          ? `${flagged} ta savolni tekshirib ko'ring — ular ballni noto'g'ri o'lchashi mumkin.`
+          : "Barcha savollar yaxshi ishlagan."
+        : `To'liq tahlil uchun kamida ${results.analysis_min || 10} ta qatnashchi kerak (hozir ${participants} ta). Hozircha faqat hamma yoki hech kim yechmagan savollar belgilanadi.`
+    }</p>
+    <div class="results-table-wrap">
+      <table class="item-analysis-table">
+        <thead><tr><th>Savol</th><th>Yechgan</th><th>Qiyinlik</th>${enough ? "<th>Mosligi</th><th>Ajratish</th>" : ""}<th></th></tr></thead>
+        <tbody>${items
+          .map((item) => {
+            const flag = ITEM_FLAGS[item.flag];
+            const fit = item.infit === null || item.infit === undefined ? "—" : Math.max(item.infit, item.outfit ?? 0).toFixed(2);
+            const discrimination = item.discrimination === null || item.discrimination === undefined ? "—" : item.discrimination.toFixed(2);
+            return `<tr class="${flag && item.flag !== "all" ? "is-flagged" : ""}">
+              <td><b>${escapeHtml(item.label)}</b></td>
+              <td>${item.share}%</td>
+              <td>${itemDifficultyText(item.difficulty)}</td>
+              ${enough ? `<td>${fit}</td><td>${discrimination}</td>` : ""}
+              <td title="${flag ? escapeHtml(flag[1]) : ""}">${flag ? flag[0] : ""}</td>
+            </tr>`;
+          })
+          .join("")}</tbody>
+      </table>
+    </div>
+    <p class="subtitle item-analysis-legend">${ITEM_FLAG_ORDER.map(
+      (key) => `${ITEM_FLAGS[key][0]} <b>${ITEM_FLAGS[key][1]}</b> — ${ITEM_FLAGS[key][2]}`
+    ).join("<br>")}${
+      enough ? "<br><b>Mosligi</b> — 0,7–1,3 yaxshi (1 — ideal). <b>Ajratish</b> — 0,2 dan yuqori yaxshi." : ""
+    }</p>
+  `);
+}
+
 async function renderQuestionStatsPage(testId, mode, onBack) {
   const stats = await api(`/api/teacher/tests/${testId}/stats`);
   const questions = stats.questions.map((q, index) => ({
@@ -18945,7 +19020,15 @@ async function renderTestResults(testId) {
       </table>
     </div>
     <button class="btn btn-ghost" id="question-stats-button" style="margin-top:14px">📊 Savol statistikasi ›</button>
+    ${
+      results.uses_rasch && results.items?.length && results.rows.length
+        ? `<button class="btn btn-ghost" id="item-analysis-button" style="margin-top:8px">🔬 Savollar tahlili (Rasch)${
+            itemAnalysisFlagged(results.items).length ? ` · ⚠️ ${itemAnalysisFlagged(results.items).length}` : ""
+          } ›</button>`
+        : ""
+    }
   `);
+  document.getElementById("item-analysis-button")?.addEventListener("click", () => openItemAnalysisSheet(results));
 
   document.querySelector('[data-action="test"]').addEventListener("click", guarded(() => renderTestDetail(testId)));
   document.getElementById("pdf-button").addEventListener("click", guarded(() => downloadOrSendPdf(testId)));

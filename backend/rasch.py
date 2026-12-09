@@ -197,3 +197,75 @@ def rasch_scores(matrix: list[list[int]]) -> dict:
         scores.append(round(min(MAX_SCORE, max(0.0, 50 + 10 * z)), 2))
 
     return {"thetas": thetas, "scores": scores, "difficulties": all_difficulties}
+
+
+# ---------- Savollar tahlili (o'qituvchi uchun) ----------
+# Infit / outfit (MNSQ) — savol modelga qanchalik mos: 1 — ideal. 1,3 dan katta — javoblar "tasodifiy"
+# (kuchli o'quvchi xato qiladi, kuchsizi yechadi: kalit xato, savol noaniq yoki taxmin bilan yechiladi);
+# 0,7 dan kichik — haddan tashqari bashoratli (ko'pincha boshqa savolni takrorlaydi). Ajratish kuchi —
+# savolga javob va qolgan savollar bo'yicha ball orasidagi korrelyatsiya: 0,2 dan past — savol kuchli va
+# kuchsiz o'quvchini ajratmaydi, manfiy — kuchsizlar ko'proq yechgan (kalitni tekshirish kerak).
+MIN_FOR_ANALYSIS = 10  # bundan kam qatnashchida statistika ishonchsiz — tahlil berilmaydi
+FIT_LOW, FIT_HIGH = 0.7, 1.3
+WEAK_DISCRIMINATION = 0.2
+
+
+def _correlation(xs: list[float], ys: list[float]) -> float | None:
+    count = len(xs)
+    if count < 2:
+        return None
+    mean_x, mean_y = sum(xs) / count, sum(ys) / count
+    cov = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    var_x = sum((x - mean_x) ** 2 for x in xs)
+    var_y = sum((y - mean_y) ** 2 for y in ys)
+    if var_x < 1e-12 or var_y < 1e-12:
+        return None
+    return cov / math.sqrt(var_x * var_y)
+
+
+def item_analysis(matrix: list[list[float]], thetas: list[float], difficulties: list[float]) -> list[dict]:
+    """
+    Har savol uchun: infit, outfit, ajratish kuchi va belgi (flag):
+      "all"   — hamma yechgan, "none" — hech kim yechmagan (savol hech narsani o'lchamaydi);
+      "misfit" — modelga mos emas (infit yoki outfit > 1,3);
+      "weak"  — kuchli va kuchsizni ajratmaydi (ajratish kuchi < 0,2);
+      None    — yaxshi savol.
+    Qatnashchilar MIN_FOR_ANALYSIS dan kam bo'lsa — faqat "all" / "none" belgilari, qolgani None.
+    matrix qiymatlari 0..1 (yozma ish bandida ½ ball — 0,5).
+    """
+
+    persons = len(matrix)
+    items = len(matrix[0]) if persons else 0
+    totals = [sum(row) for row in matrix]
+    result = []
+    for i in range(items):
+        column = [row[i] for row in matrix]
+        solved = sum(column)
+        info = {"infit": None, "outfit": None, "discrimination": None, "flag": None}
+        if persons and solved >= persons:
+            info["flag"] = "all"
+        elif persons and solved <= 0:
+            info["flag"] = "none"
+        elif persons >= MIN_FOR_ANALYSIS:
+            squared, variances, z_squared = 0.0, 0.0, 0.0
+            for value, theta in zip(column, thetas):
+                p = _sigmoid(theta - difficulties[i])
+                variance = max(p * (1 - p), 1e-6)
+                squared += (value - p) ** 2
+                variances += variance
+                z_squared += (value - p) ** 2 / variance
+            infit = squared / variances if variances else None
+            outfit = z_squared / persons
+            # Savolning o'zi qo'shilmagan ball bilan korrelyatsiya (aks holda savol o'zi bilan bog'lanadi)
+            discrimination = _correlation(column, [total - value for total, value in zip(totals, column)])
+            info.update({
+                "infit": round(infit, 2) if infit is not None else None,
+                "outfit": round(outfit, 2),
+                "discrimination": round(discrimination, 2) if discrimination is not None else None,
+            })
+            if (infit is not None and infit > FIT_HIGH) or outfit > FIT_HIGH:
+                info["flag"] = "misfit"
+            elif discrimination is not None and discrimination < WEAK_DISCRIMINATION:
+                info["flag"] = "weak"
+        result.append(info)
+    return result
