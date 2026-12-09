@@ -9845,7 +9845,7 @@ async function openAdminUserSheet(userId) {
   if (user.is_teacher) {
     facts.push(
       ["Token", `${formatNumber(user.credits)} dona`],
-      ["Obuna", parseUtc(user.subscription_until) > new Date() ? `${subscriptionUntilText(user.subscription_until)} gacha` : "yo'q"],
+      ["Chittak Pro", parseUtc(user.subscription_until) > new Date() ? `${subscriptionUntilText(user.subscription_until)} gacha` : "yo'q"],
       ["Pul balansi", `${formatNumber(user.balance)} so'm`],
       ["Yaratgan testlari", `${user.tests} ta`],
       ["Jami to'lagan", `${formatNumber(user.paid_total)} so'm`]
@@ -10238,7 +10238,7 @@ async function adminSystemView() {
           <p style="margin:6px 0"><b>👥 Odamlar</b> — istalgan foydalanuvchini topish; o'qituvchiga token berish yoki ayirish; bot orqali xabar yozish.</p>
           <p style="margin:6px 0"><b>🏫 Muassasalar</b> — barcha maktab, o'quv markazi va to'garaklar: qayerda, kimniki, nechta o'quvchi.</p>
           <p style="margin:6px 0"><b>📢 E'lon</b> — o'qituvchilar, xodimlar yoki hammaga bot orqali xabar. Avval o'zingizga sinab ko'ring.</p>
-          <p style="margin:6px 0"><b>💰 Narxlar</b> — pullik testlarda muallif va platforma foizi (umumiy va har muallifga alohida), o'qituvchilar uchun oylik obuna narxlari, test e'loni narxi va muassasalar uchun ✓ tasdiq belgisi narxi.</p>
+          <p style="margin:6px 0"><b>💰 Narxlar</b> — pullik testlarda muallif va platforma foizi (umumiy va har muallifga alohida), o'qituvchilar uchun Chittak Pro narxlari, test e'loni narxi va muassasalar uchun ✓ tasdiq belgisi narxi.</p>
           <p style="margin:6px 0"><b>🎁 Promo</b> — o'qituvchilarga bepul token beruvchi kodlar.</p>
           <p style="margin:6px 0"><b>⚙️ Tizim</b> — Payme/Click kalitlari (onlayn to'lovni yoqadi) va bazaning zaxira nusxasi.</p>
         </div>
@@ -10600,16 +10600,16 @@ async function adminBroadcastPriceView() {
       <div class="admin-cols">
       <div class="card" style="cursor:default">
         <div class="card-body" style="width:100%">
-          <h3>⭐ Oylik obuna narxlari</h3>
+          <h3>⭐ Chittak Pro narxlari</h3>
           <p class="admin-card-note">
-            Obuna muddatida tekshiruvlar cheksiz — token yechilmaydi. Narxi <b>0</b> bo'lgan muddat sotilmaydi.
-            Yangi narx sotilgan obunalarga ta'sir qilmaydi.
+            Pro muddatida: tekshiruvlar cheksiz (token yechilmaydi), esseni Claude AI tekshiradi, testlarda Pro belgisi.
+            Narxi <b>0</b> bo'lgan muddat sotilmaydi. Yangi narx sotilgan Pro'larga ta'sir qilmaydi.
           </p>
-          <p class="subtitle" style="margin:0 0 4px">Hozir obunasi faol: <b>${formatNumber(subscription.active)} ta o'qituvchi</b></p>
+          <p class="subtitle" style="margin:0 0 4px">Hozir Chittak Pro'si faol: <b>${formatNumber(subscription.active)} ta o'qituvchi</b></p>
           ${subscription.plans
             .map(
               (plan) => `
-                <label class="field-label" for="sub-price-${plan.months}">${plan.months === 12 ? "1 yillik" : `${plan.months} oylik`} obuna (${plan.days} kun), so'm</label>
+                <label class="field-label" for="sub-price-${plan.months}">${plan.months === 12 ? "1 yillik" : `${plan.months} oylik`} Pro (${plan.days} kun), so'm</label>
                 <input class="input" id="sub-price-${plan.months}" data-sub-months="${plan.months}" inputmode="numeric"
                        autocomplete="off" placeholder="0 — sotilmaydi" value="${plan.price || ""}" />`
             )
@@ -10683,7 +10683,7 @@ async function adminBroadcastPriceView() {
             prices[input.dataset.subMonths] = Number(digits) || 0;
           });
           await api("/api/admin/subscription-settings", { method: "POST", body: { prices } });
-          showToast("✅ Obuna narxlari saqlandi");
+          showToast("✅ Chittak Pro narxlari saqlandi");
           await renderAdminDashboard("adprice");
         })
       );
@@ -11103,6 +11103,7 @@ function renderTestFound(test) {
       <div class="hero-who">
         <div class="hero-hello">${escapeHtml(test.title)}</div>
         <div class="hero-chips">
+          ${test.author_pro ? `<span class="hero-chip is-pro">⭐ Pro o'qituvchi</span>` : ""}
           ${test.subject ? `<span class="hero-chip">${escapeHtml(test.subject)}</span>` : ""}
           <span class="hero-chip">${test.count} ta savol</span>
           <span class="hero-chip">⏱ ${test.duration} daqiqa</span>
@@ -12143,6 +12144,47 @@ function heroAvatarHtml(me) {
             data-initials="${initials}" /></div>`;
 }
 
+// Chittak Pro afzalliklari — bosh sahifadagi kartada va xarid oynasida bir xil
+function proPerksHtml(essayPrice) {
+  return `
+    <ul class="pro-perks">
+      <li><span>♾️</span><span><b>Cheksiz tekshiruv</b> — natijalar uchun token yechilmaydi</span></li>
+      <li><span>🤖</span><span><b>Claude AI esse tekshiruvi</b> — faqat Pro'da, har esse ${formatNumber(essayPrice)} so'm</span></li>
+      <li><span>⭐</span><span><b>Pro belgisi</b> — o'quvchilar testingizda ko'radi</span></li>
+    </ul>`;
+}
+
+// Bosh sahifadagi Chittak Pro kartasi: faol bo'lsa — muddati, bo'lmasa — taklif (afzalliklar va "Pro olish")
+function proCardHtml(stats) {
+  const perks = proPerksHtml(stats.pro_essay_price || 500);
+  if (stats.subscription_active) {
+    return `
+    <div class="card pro-card" style="cursor:default">
+      <div class="card-body" style="width:100%">
+        <div class="row-between"><span class="card-title-row"><span class="card-title-icon">⭐</span>Chittak Pro faol</span>
+          <span class="badge badge-green">${subscriptionUntilText(stats.subscription_until)} gacha</span></div>
+        ${perks}
+        <p class="subtitle" style="margin:0 0 8px">Token: <b>${formatNumber(stats.credits)} ta</b> (Pro tugagach ishlatiladi)</p>
+        <button class="btn" id="buy-credit-button">⭐ Pro'ni uzaytirish yoki token olish</button>
+      </div>
+    </div>`;
+  }
+  return `
+    <div class="card pro-card is-offer" style="cursor:default">
+      <div class="card-body" style="width:100%">
+        <div class="row-between"><span class="card-title-row"><span class="card-title-icon">⭐</span>Chittak Pro</span>
+          <span class="pro-badge">PRO</span></div>
+        <p style="margin:6px 0 0">Ko'proq imkoniyat — kamroq tashvish:</p>
+        ${perks}
+        <button class="btn btn-sun" id="buy-pro-button">⭐ Chittak Pro olish</button>
+        <div class="row-between" style="margin-top:10px;gap:8px">
+          <span class="subtitle" style="margin:0">🎫 Token: <b>${formatNumber(stats.credits)} ta</b> · 1 natija = 1 token</span>
+          <button class="btn btn-ghost" id="buy-credit-button" style="width:auto;margin:0;padding:8px 12px">Token olish</button>
+        </div>
+      </div>
+    </div>`;
+}
+
 function drawTeacherDashboard(me, stats, tests) {
   // "←" — kelgan joyiga (odatda bosh sahifa)
   showPage(`
@@ -12155,6 +12197,7 @@ function drawTeacherDashboard(me, stats, tests) {
           <div class="hero-hello">Salom, ${escapeHtml((me.full_name || "").split(" ")[0] || "ustoz")}!</div>
           <div class="hero-chips">
             <span class="hero-chip is-sun">O'qituvchi</span>
+            ${stats.subscription_active ? `<span class="hero-chip is-pro">⭐ Pro</span>` : ""}
             <span class="hero-chip">ID ${me.tg_id}</span>
           </div>
         </div>
@@ -12184,7 +12227,9 @@ function drawTeacherDashboard(me, stats, tests) {
         <p class="subtitle" style="margin:4px 0 8px">${
           stats.card ? `Pul yechish kartasi: <b>${escapeHtml(stats.card.number)}</b>` : "Pul yechish uchun karta kiritilmagan."
         }</p>
-        <p class="subtitle" style="margin:0 0 8px">Bepul testda AI esse tekshiruvi (har esse — 1 000 so'm) shu hisobdan to'lanadi.</p>
+        <p class="subtitle" style="margin:0 0 8px">Chittak Pro'da bepul testning AI esse tekshiruvi (har esse — ${formatNumber(
+          stats.pro_essay_price || 500
+        )} so'm) shu hisobdan to'lanadi.</p>
         <div class="contact-actions">
           ${stats.payment_providers?.length ? `<button class="btn btn-ghost" id="topup-button">➕ To'ldirish</button>` : ""}
           ${stats.balance > 0 ? `<button class="btn" id="withdraw-button">💸 Yechish</button>` : ""}
@@ -12197,20 +12242,7 @@ function drawTeacherDashboard(me, stats, tests) {
         </div>
       </div>
     </div>
-    <div class="card tone-lilac" style="cursor:default">
-      <div class="card-body" style="width:100%">
-        ${
-          stats.subscription_active
-            ? `<div class="row-between"><span class="card-title-row"><span class="card-title-icon">⭐</span>Oylik obuna faol</span>
-                 <span class="badge badge-green">${subscriptionUntilText(stats.subscription_until)} gacha</span></div>
-               <p>Tekshiruvlar cheksiz — token yechilmaydi. Token: <b>${formatNumber(stats.credits)} ta</b> (obuna tugagach ishlatiladi)</p>
-               <button class="btn" id="buy-credit-button">🛒 Obunani uzaytirish yoki token olish</button>`
-            : `<div class="row-between"><span class="card-title-row"><span class="card-title-icon">🎫</span>Token balansi</span><b style="font-size:18px">${formatNumber(stats.credits)} ta</b></div>
-               <p>Har bir o'quvchi natijasi uchun 1 token sarflanadi (bepul testlarda). Yoki oylik obuna oling — tekshiruv cheksiz.</p>
-               <button class="btn" id="buy-credit-button">🛒 Token yoki obuna sotib olish</button>`
-        }
-      </div>
-    </div>
+    ${proCardHtml(stats)}
     ${stats.referral ? referralCardHtml(stats.referral) : ""}
   `);
 
@@ -12223,10 +12255,11 @@ function drawTeacherDashboard(me, stats, tests) {
   document.getElementById("topup-button")?.addEventListener("click", () => openBalanceTopUpSheet(stats.payment_providers));
   document.getElementById("test-payments-button")?.addEventListener("click", guarded(renderTestPaymentsPage));
   document.getElementById("card-settings-button").addEventListener("click", () => openCardSettingsSheet(renderTeacherDashboard));
-  // Obunasi faol o'qituvchi uchun oyna obuna tabida ochiladi (uzaytirish uchun)
+  // Pro'si faol o'qituvchi uchun oyna Pro tabida ochiladi (uzaytirish uchun)
   document
     .getElementById("buy-credit-button")
-    .addEventListener("click", guarded(() => renderCreditPurchaseForm(stats.subscription_active ? "subscription" : purchaseTab)));
+    .addEventListener("click", guarded(() => renderCreditPurchaseForm(stats.subscription_active ? "subscription" : "tokens")));
+  document.getElementById("buy-pro-button")?.addEventListener("click", guarded(() => renderCreditPurchaseForm("subscription")));
   document.getElementById("referral-share-button")?.addEventListener("click", () => shareReferral(stats.referral));
   document.getElementById("referral-copy-button")?.addEventListener(
     "click",
@@ -12277,7 +12310,7 @@ function openBalanceTopUpSheet(providers) {
     <div class="broadcast-sheet">
       <div class="broadcast-icon">💰</div>
       <h3>Hisobni to'ldirish</h3>
-      <p class="subtitle">AI esse tekshiruvi (har esse — 1 000 so'm) shu hisobdan to'lanadi</p>
+      <p class="subtitle">Chittak Pro'dagi AI esse tekshiruvi shu hisobdan to'lanadi</p>
       <div class="row-between" style="gap:6px;flex-wrap:wrap;margin:0 0 10px">
         ${presets.map((value) => `<button type="button" class="btn btn-ghost" data-topup="${value}" style="flex:1;min-width:70px;margin:0;padding:8px 4px">${formatNumber(value)}</button>`).join("")}
       </div>
@@ -12583,7 +12616,7 @@ const purchaseLabel = (purchase) =>
   purchase.kind === "broadcast"
     ? `📢 ${escapeHtml(purchase.label || "Test e'loni")}`
     : purchase.kind === "subscription"
-      ? `⭐ ${purchase.months} oylik obuna`
+      ? `⭐ Chittak Pro — ${purchase.months} oy`
       : `🎫 ${formatNumber(purchase.credits)} ta token`;
 
 const planTitle = (months) => (months === 12 ? "1 yil" : `${months} oy`);
@@ -12625,7 +12658,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
           <span class="plan-radio" aria-hidden="true"></span>
           <span class="plan-card-main">
             <b>${planTitle(plan.months)}</b>
-            <small>${plan.months > 1 ? `oyiga ${formatNumber(perMonth)} so'm · ` : ""}${plan.days} kun cheksiz tekshiruv</small>
+            <small>${plan.months > 1 ? `oyiga ${formatNumber(perMonth)} so'm · ` : ""}${plan.days} kun Pro</small>
           </span>
           ${saving > 0 ? `<span class="plan-save">−${saving}%</span>` : ""}
           <span class="plan-card-price">${formatNumber(plan.price)} so'm</span>
@@ -12699,22 +12732,22 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
   const noMethods =
     !balanceInfo.card_enabled && !balanceInfo.payme_enabled && !balanceInfo.click_enabled
       ? `<div class="card" style="cursor:default"><div class="card-body">
-           <p>To'lov usullari hali sozlanmagan. Token yoki obuna olish uchun admin bilan bog'laning.</p>
+           <p>To'lov usullari hali sozlanmagan. Chittak Pro yoki token olish uchun admin bilan bog'laning.</p>
          </div></div>`
       : "";
 
   const status = balanceInfo.subscription_active
-    ? `Obuna faol: <b>${subscriptionUntilText(balanceInfo.subscription_until)} gacha</b> · Token: <b>${formatNumber(balanceInfo.credits)} ta</b>`
-    : `Token: <b>${formatNumber(balanceInfo.credits)} ta</b> · Obuna yo'q`;
+    ? `⭐ Chittak Pro faol: <b>${subscriptionUntilText(balanceInfo.subscription_until)} gacha</b> · Token: <b>${formatNumber(balanceInfo.credits)} ta</b>`
+    : `Token: <b>${formatNumber(balanceInfo.credits)} ta</b> · Chittak Pro yo'q`;
 
   showPage(`
     <button class="back-button" data-action="dashboard">←</button>
-    <h2>Token yoki obuna</h2>
+    <h2>Chittak Pro yoki token</h2>
     <p class="subtitle">${status}</p>
 
     <div class="purchase-tabs" role="tablist">
       <button type="button" role="tab" class="purchase-tab${tab === "tokens" ? " active" : ""}" data-purchase-tab="tokens">🎫 Token</button>
-      <button type="button" role="tab" class="purchase-tab${tab === "subscription" ? " active" : ""}" data-purchase-tab="subscription">⭐ Oylik obuna</button>
+      <button type="button" role="tab" class="purchase-tab${tab === "subscription" ? " active" : ""}" data-purchase-tab="subscription">⭐ Chittak Pro</button>
     </div>
 
     <section data-purchase-panel="tokens" ${tab === "tokens" ? "" : "hidden"}>
@@ -12733,12 +12766,13 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     <section data-purchase-panel="subscription" ${tab === "subscription" ? "" : "hidden"}>
       ${
         plans.length
-          ? `<p class="subtitle">Obuna muddatida tekshiruvlar <b>cheksiz</b> — token umuman yechilmaydi.${
-              balanceInfo.subscription_active ? " Yangi obuna hozirgisining qolgan kunlariga qo'shiladi." : ""
-            }</p>
+          ? `${proPerksHtml(balanceInfo.pro_essay_price || 500)}
+             <p class="subtitle">${
+               balanceInfo.subscription_active ? "Yangi muddat hozirgi Pro'ning qolgan kunlariga qo'shiladi." : "Muddatni tanlang:"
+             }</p>
              <div class="plan-grid">${planCards}</div>`
           : `<div class="card" style="cursor:default"><div class="card-body">
-               <p>Oylik obuna hozircha sotilmayapti. Hozircha token sotib olishingiz mumkin.</p>
+               <p>Chittak Pro hozircha sotilmayapti. Hozircha token sotib olishingiz mumkin.</p>
              </div></div>`
       }
     </section>
@@ -12810,8 +12844,8 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
   const currentOrder = () => {
     if (purchaseTab === "subscription") {
       const plan = plans.find((item) => item.months === purchasePlan);
-      if (!plan) throw new Error("Obuna muddatini tanlang");
-      return { body: { months: plan.months }, amount: plan.price, label: `${planTitle(plan.months)}lik obuna` };
+      if (!plan) throw new Error("Pro muddatini tanlang");
+      return { body: { months: plan.months }, amount: plan.price, label: `Chittak Pro — ${planTitle(plan.months)}` };
     }
     const credits = readCredits();
     return { body: { credits }, amount: priceFor(credits), label: `${formatNumber(credits)} ta token` };
@@ -13395,10 +13429,12 @@ function renderNewTestForm(testType, draft = {}) {
           : `<label class="setting-row" style="margin-top:10px">
         <input type="radio" name="essay-mode" value="ai" ${essayMode === "ai" ? "checked" : ""} />
         <span>
-          <b>🤖 AI orqali tekshirish</b>
+          <b>🤖 AI orqali tekshirish</b> <span class="pro-badge">PRO</span>
           <p class="subtitle" style="margin:4px 0 0">O'quvchi testni topshirishi bilan AI esseni o'qib, ballni
             o'zi qo'yadi va qisqa izoh yozadi — har birini tasdiqlab chiqish shart emas. Istalgan o'quvchining
             esse balini natijalarda o'zgartirishingiz mumkin.</p>
+          <p class="subtitle" id="essay-ai-pro-note" style="margin:6px 0 0;color:#b45309;display:none">⭐ Faqat Chittak Pro'da
+            ishlaydi — bosh sahifadagi «Chittak Pro» kartasidan oling.</p>
         </span>
       </label>`
       }
@@ -13418,11 +13454,11 @@ function renderNewTestForm(testType, draft = {}) {
               ? `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;${essayMode === "ai" ? "" : "display:none"}">
           Pullik testda AI tekshiruvi bepul. AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>`
               : `<div id="essay-ai-warning" style="margin:8px 0 0;${essayMode === "ai" ? "" : "display:none"}">
-          <p class="subtitle" style="margin:0;color:#d97706">⚠️ <b>Pullik xizmat:</b> AI tekshirgan har bir esse — 1 000 so'm.
+          <p class="subtitle" style="margin:0;color:#d97706">⚠️ <b>Pullik xizmat:</b> AI tekshirgan har bir esse uchun to'lanadi.
             Kim to'laydi?</p>
           <label class="setting-row" style="margin-top:6px">
             <input type="radio" name="essay-fee" value="teacher" ${draft.essayFee === "student" ? "" : "checked"} />
-            <span><b>Men to'layman</b>
+            <span><b>Men to'layman</b> — har esse 500 so'm (Pro chegirmasi)
               <p class="subtitle" style="margin:2px 0 0">Pul hisobingizdan (bosh sahifadagi «Pul hisobi») yechiladi.
                 Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.</p></span>
           </label>
@@ -13642,6 +13678,17 @@ function renderNewTestForm(testType, draft = {}) {
       : `⚠️ Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan`;
     priceCardButton.textContent = card?.card_number ? "✏️ Yechish kartasi" : "+ Yechish kartasi";
     priceCardButton.classList.toggle("btn-ghost", true);
+    // AI esse tekshiruvi — faqat Chittak Pro'da: Pro yo'q bo'lsa tanlov o'chiriladi (server ham rad etadi)
+    const aiRadio = document.querySelector('input[name="essay-mode"][value="ai"]');
+    if (aiRadio && card && !card.pro) {
+      aiRadio.disabled = true;
+      document.getElementById("essay-ai-pro-note").style.display = "";
+      if (aiRadio.checked) {
+        const byTeacher = document.querySelector('input[name="essay-mode"][value="teacher"]');
+        byTeacher.checked = true;
+        byTeacher.dispatchEvent(new Event("change"));
+      }
+    }
   };
   refreshPriceCard();
   priceCardButton.addEventListener("click", () => openCardSettingsSheet(refreshPriceCard));
@@ -18392,7 +18439,11 @@ function essayAiHtml(essay) {
               changed ? ` <span class="subtitle">— siz ${essay.score} ga o'zgartirgansiz</span>` : ""
             }</p>
              <p class="subtitle" style="margin:0 0 8px;white-space:pre-wrap;line-height:1.45">${escapeHtml(essay.ai_comment || "")}</p>
-             <button type="button" class="btn btn-ghost" id="essay-ai-button" style="margin:0">🔄 AI bilan qayta baholash</button>`
+             ${essay.pro ? `<button type="button" class="btn btn-ghost" id="essay-ai-button" style="margin:0">🔄 AI bilan qayta baholash</button>` : ""}`
+          : !essay.pro
+            ? `<p class="subtitle" style="margin:0 0 8px">⭐ AI tekshiruvi — Chittak Pro imkoniyati. Pro faol emas, shuning uchun
+                 AI baholamadi: esseni o'zingiz baholang yoki Pro oling.</p>
+               <button type="button" class="btn btn-ghost" id="essay-pro-button" style="margin:0">⭐ Chittak Pro olish</button>`
           : essay.ai_enabled
             ? `<p class="subtitle" style="margin:0 0 8px">${
                 essay.ai_fee && !essay.ai_paid
@@ -18417,6 +18468,7 @@ function bindEssayGrading(testId, attemptId, essay) {
   const input = document.getElementById("essay-score");
   const clamp = (value) => Math.min(essay.max, Math.max(0, Math.round(value)));
   const aiButton = document.getElementById("essay-ai-button");
+  document.getElementById("essay-pro-button")?.addEventListener("click", guarded(() => renderCreditPurchaseForm("subscription")));
   aiButton?.addEventListener(
     "click",
     guarded(async () => {

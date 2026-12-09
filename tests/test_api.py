@@ -119,6 +119,19 @@ def register_teacher(tg_id: int = 555, first: str = "Ali", last: str = "Valiyev"
     return response.json()
 
 
+def give_pro(tg_id: int = 555, days: int = 30) -> None:
+    """O'qituvchiga Chittak Pro beradi (AI esse tekshiruvi faqat Pro'da). days < 0 — Pro tugagan."""
+    session = SessionLocal()
+    try:
+        teacher = session.scalars(
+            main.select(Teacher).join(main.User, main.User.id == Teacher.user_id).where(main.User.tg_id == tg_id)
+        ).one()
+        teacher.subscription_until = utcnow() + timedelta(days=days)
+        session.commit()
+    finally:
+        session.close()
+
+
 def finish_and_grade(attempt_id: int, json: dict | None = None, headers: dict | None = None) -> dict:
     """
     O'quvchi testni yakunlaydi. Natija o'quvchiga qaytarilmaydi (faqat
@@ -4494,6 +4507,7 @@ def test_esse_qogozdagi_rasmi_yuklanadi_va_matnga_aylanadi():
 
     reset_database()
     register_teacher()
+    give_pro()
     teacher = as_user(555)
     key = _subject_key("Ona tili va adabiyot")
     topic = ("Quyidagi vaziyat yuzasidan o'z munosabatingizni yozma bayon qiling. " * 6).strip()
@@ -4687,6 +4701,7 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
 
     reset_database()
     register_teacher()
+    give_pro()  # AI esse tekshiruvi — faqat Chittak Pro'da
     teacher = as_user(555)
     key = _subject_key("Ona tili va adabiyot")
     common = dict(subject="Ona tili va adabiyot", key_questions=key, duration=180, essay=True)
@@ -4722,13 +4737,13 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
     long_essay = ("Ilm " * 150).strip()
 
     def set_balance(value):
-        # Bepul testda AI tekshirgan har esse — 1 000 so'm, test tuzuvchining pul balansidan
+        # Bepul testda AI tekshirgan har esse — 500 so'm (Pro narxi), test tuzuvchining pul balansidan
         with SessionLocal() as session:
             session.query(Teacher).filter(Teacher.user_id == session.query(main.User).filter_by(tg_id=555).one().id) \
                 .update({"balance": value})
             session.commit()
 
-    set_balance(2000)  # ikkita esse uchun
+    set_balance(1000)  # ikkita esse uchun
     try:
         for name, created, user, text_value in (("ai", with_ai, 7500, long_essay), ("teacher", by_teacher, 7501, long_essay),
                                                 ("short", with_ai, 7502, "Qisqa esse"), ("empty", with_ai, 7503, "")):
@@ -4753,7 +4768,7 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
         assert sorted(calls) == sorted([("Ona tili va adabiyot", long_essay, 24, topic),
                                         ("Ona tili va adabiyot", "Qisqa esse", 24, topic)]), calls
         assert client.get(url("empty"), headers=teacher).json()["essay"]["score"] is None
-        assert balance_of() == 0 and essay["ai_fee"] == 1000 and essay["ai_paid"] is True  # 2 esse × 1 000 so'm
+        assert balance_of() == 0 and essay["ai_fee"] == 500 and essay["ai_paid"] is True  # 2 esse × 500 so'm
 
         # O'qituvchi baholaydigan testda AI ishlamaydi
         teacher_essay = client.get(url("teacher"), headers=teacher).json()["essay"]
@@ -4796,7 +4811,7 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
         new_essay("poor", 7504)
         poor = client.post(url("poor", "essay/ai"), headers=teacher)
         assert poor.status_code == 402 and "Balans" in poor.text, poor.text
-        set_balance(1000)
+        set_balance(500)  # Pro narxi
         assert client.post(url("poor", "essay/ai"), headers=teacher).status_code == 200
         assert _wait_essay(url("poor"), teacher)["ai_score"] == 12 and balance_of() == 0
 
@@ -8591,17 +8606,17 @@ def test_oylik_obuna_karta_orqali_admin_tasdiqlaydi():
         assert response.status_code == 200, response.text
         assert response.json()["amount"] == 270_000 and response.json()["kind"] == "subscription"
         # Admin chekda nima sotib olinganini ko'radi
-        assert "3 oylik obuna" in telegram.receipts[0] and "270 000 so'm" in telegram.receipts[0], telegram.receipts
+        assert "Chittak Pro — 3 oy" in telegram.receipts[0] and "270 000 so'm" in telegram.receipts[0], telegram.receipts
         assert _subscription_days_left() == 0
 
         purchase_id = response.json()["id"]
         listed = client.get("/api/admin/card-topups", headers=as_user(4242)).json()
-        assert listed[0]["label"] == "3 oylik obuna", listed
+        assert listed[0]["label"] == "Chittak Pro — 3 oy", listed
         approved = client.post(f"/api/admin/card-topups/{purchase_id}/approve", headers=as_user(4242))
 
     assert approved.status_code == 200, approved.text
     assert 89.9 < _subscription_days_left() <= 90, _subscription_days_left()
-    assert any("3 oylik obuna faollashdi" in text for text in telegram.teacher_messages), telegram.teacher_messages
+    assert any("Chittak Pro faollashdi (3 oy)" in text for text in telegram.teacher_messages), telegram.teacher_messages
     history = client.get("/api/teacher/credit-purchases", headers=as_user(555)).json()
     assert history[0]["kind"] == "subscription" and history[0]["months"] == 3 and history[0]["status"] == "paid"
 

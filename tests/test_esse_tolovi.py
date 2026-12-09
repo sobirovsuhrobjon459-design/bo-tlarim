@@ -5,7 +5,7 @@ import os
 # test_api birinchi: u muhitni (Payme kalitlari, sinov bazasi) backend yuklanishidan oldin sozlaydi
 from test_api import (
     SessionLocal, _capture_result_notices, _subject_key, _wait_essay, as_user, balance_of, client, create_test,
-    payme, register_teacher, reset_database,
+    give_pro, payme, register_teacher, reset_database,
 )
 
 from backend import ai_reader, main  # noqa: E402
@@ -30,6 +30,7 @@ def test_esse_pulini_oquvchi_tolaydi():
 
     reset_database()
     register_teacher()
+    give_pro()  # AI esse tekshiruvi — faqat Chittak Pro'da
     teacher = as_user(555)
     key = _subject_key("Ona tili va adabiyot")
     created = create_test(**ESSAY, key_questions=key, essay_ai=True, essay_fee_payer="student")
@@ -76,6 +77,7 @@ def test_esse_pulini_oqituvchi_tolaydi_va_tanlov_faqat_bepul_ai_testda():
 
     reset_database()
     register_teacher()
+    give_pro()  # AI esse tekshiruvi — faqat Chittak Pro'da
     key = _subject_key("Ona tili va adabiyot")
 
     by_teacher = create_test(**ESSAY, key_questions=key, essay_ai=True)

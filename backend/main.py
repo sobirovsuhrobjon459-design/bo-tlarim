@@ -6307,11 +6307,16 @@ def _essay_fee_by_student(test: Test) -> bool:
     return test.price <= 0 and bool(test.essay_ai) and test.essay_fee_payer == "student"
 
 
+def _student_pays_essay(test: Test) -> bool:
+    """O'quvchi testdan oldin esse pulini to'laydimi: AI tekshiruvi faqat muallifning Chittak Pro'si faol bo'lsa ishlaydi."""
+    return _essay_fee_by_student(test) and _essay_ai_on(test)
+
+
 def _student_price(test: Test) -> int:
     """O'quvchi testni boshlashdan oldin to'laydigan summa: test narxi yoki (bepul testda) AI esse tekshiruvi puli."""
     if test.price > 0:
         return test.price
-    return AI_ESSAY_PRICE if _essay_fee_by_student(test) else 0
+    return AI_ESSAY_PRICE if _student_pays_essay(test) else 0
 
 
 def _is_paid(db: Session, user: User, test: Test) -> bool:
@@ -6438,7 +6443,13 @@ def _subscription_plans(db: Session) -> list[dict]:
 
 
 def _subscription_active(teacher: Teacher) -> bool:
+    """Chittak Pro faolmi (bazada va API'da eski nomi — subscription, "oylik obuna")."""
     return bool(teacher.subscription_until and teacher.subscription_until > utcnow())
+
+
+def _essay_ai_on(test: Test) -> bool:
+    """Testda esseni AI (Claude) tekshiradimi: "AI orqali tekshirish" yoqilgan va muallifning Chittak Pro'si faol."""
+    return bool(test.essay_ai) and test.teacher is not None and _subscription_active(test.teacher)
 
 
 def _charges_tokens(test: Test, teacher: Teacher) -> bool:
@@ -6453,7 +6464,7 @@ def _purchase_label(purchase: CreditPurchase) -> str:
     if purchase.kind == "verify":
         return f"«{purchase.school.name}» — ✓ tasdiq belgisi" if purchase.school else "✓ Tasdiq belgisi"
     if purchase.kind == "subscription":
-        return f"{purchase.months} oylik obuna"
+        return f"Chittak Pro — {purchase.months} oy"
     if purchase.kind == "balance":
         return f"Balansni to'ldirish — {purchase.amount:,} so'm".replace(",", " ")
     return f"{purchase.credits} ta token"
@@ -6534,7 +6545,9 @@ def _purchase_granted_text(purchase: CreditPurchase, teacher: Teacher) -> str:
                 .replace(",", " "))
     if purchase.kind == "subscription":
         until = (teacher.subscription_until + TASHKENT_OFFSET).strftime("%d.%m.%Y")
-        return f"⭐ {purchase.months} oylik obuna faollashdi — {until} gacha tekshiruvlar cheksiz, token yechilmaydi."
+        return (f"⭐ Chittak Pro faollashdi ({purchase.months} oy) — {until} gacha: tekshiruvlar cheksiz (token "
+                f"yechilmaydi), esseni Claude AI tekshiradi ({AI_ESSAY_PRICE_PRO:,} so'm), testlaringizda Pro belgisi."
+                .replace(",", " "))
     return f"Hisobingizga {purchase.credits} ta token qo'shildi.\nJoriy token: {teacher.credits} ta"
 
 
@@ -8328,6 +8341,7 @@ def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Sessio
         "credits": teacher.credits,
         "subscription_until": teacher.subscription_until,
         "subscription_active": _subscription_active(teacher),
+        "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
         "referral": _referral_view(db, teacher),
         # Pullik test: Payme/Click orqali sotiladi (ulangan tizimlar, platforma ulushi); karta — pul yechish uchun;
         # nechta eski (karta orqali yuborilgan) chek hali tasdiq kutyapti
@@ -8351,6 +8365,7 @@ def teacher_balance(teacher: Teacher = Depends(get_current_teacher), db: Session
         "subscription_until": teacher.subscription_until,
         "subscription_active": _subscription_active(teacher),
         "subscription_plans": _subscription_plans(db),
+        "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
         "admin_card": ADMIN_CARD_NUMBER,
         "admin_cards": _admin_cards(),
         "credit_price_tiers": CREDIT_PRICE_TIERS_DISPLAY,
@@ -8830,6 +8845,8 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
     # AI esa mavzuga moslikni ham baholaydi. Oflayn esse qog'ozda — AI o'qiy olmaydi
     essay_on = bool(body.essay and essay_max(body.subject))
     essay_by_ai = essay_on and body.essay_ai and body.enrollment_type != "closed"
+    if essay_by_ai and not _subscription_active(teacher):
+        raise HTTPException(status_code=403, detail=PRO_ONLY_AI_MESSAGE)
     essay_topic = (body.essay_topic or "").strip()
     if essay_on and not essay_topic:
         raise HTTPException(status_code=422, detail="Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi")
@@ -8955,7 +8972,10 @@ def _start_broadcast(test_id: int) -> None:
 # O'qituvchining so'mdagi balansi: pullik testlardan tushgan ulush va o'zi to'ldirgan pul. Bepul testda AI esse
 # tekshiruvi (har esse — AI_ESSAY_PRICE so'm) shu balansdan to'lanadi.
 
-AI_ESSAY_PRICE = 1000          # bepul testda AI tekshirgan bitta esse narxi, so'm
+AI_ESSAY_PRICE = 1000          # bepul testda AI tekshirgan bitta esse narxi, so'm (o'quvchi to'laganda)
+AI_ESSAY_PRICE_PRO = 500       # Chittak Pro chegirmasi: o'qituvchi o'z balansidan to'laganda
+PRO_ONLY_AI_MESSAGE = ("Esseni AI (Claude) tekshirishi — Chittak Pro imkoniyati. Bosh sahifadagi «Chittak Pro» "
+                       "kartasidan Pro oling yoki esseni o'zingiz baholang")
 BALANCE_TOPUP_MIN, BALANCE_TOPUP_MAX = 5_000, 2_000_000
 
 
@@ -9627,8 +9647,9 @@ def _essay_review(test: Test, attempt: Attempt) -> dict | None:
         "ai_comment": attempt.essay_ai_comment,
         # Bepul testda AI tekshiruvi pullik: har esse — AI_ESSAY_PRICE so'm (test tuzuvchi balansidan, bir marta)
         # O'quvchi to'laydigan testda — o'qituvchidan olinmaydi
-        "ai_fee": AI_ESSAY_PRICE if test.price == 0 and not _essay_fee_by_student(test) else 0,
+        "ai_fee": AI_ESSAY_PRICE_PRO if test.price == 0 and not _essay_fee_by_student(test) else 0,
         "ai_paid": bool(attempt.essay_ai_paid),
+        "pro": bool(test.teacher and _subscription_active(test.teacher)),  # AI tekshiruvi faqat Chittak Pro'da
     }
 
 
@@ -9649,7 +9670,7 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
         if charged:  # AI baholay olmadi — pul qaytariladi (qayta so'ralganda yana yechiladi)
             db.refresh(attempt)
             attempt.essay_ai_paid = False
-            add_balance(test.teacher, AI_ESSAY_PRICE)
+            add_balance(test.teacher, charged)
             db.commit()
         raise
     db.refresh(attempt)  # AI o'qiyotganda o'qituvchi ball qo'ygan bo'lishi mumkin — bazadagisi olinadi
@@ -9661,27 +9682,38 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
 
 
 class EssayFeeError(Exception):
-    """Bepul testda AI esse tekshiruvi uchun test tuzuvchining balansida mablag' yetmaydi."""
+    """AI esse tekshiruvi to'lanmadi: muallifda Chittak Pro yo'q yoki (bepul testda) balansida mablag' yetmaydi."""
 
 
-def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> bool:
+def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> int:
     """
-    Bepul testda AI bahosi: test tuzuvchining pul balansidan AI_ESSAY_PRICE so'm yechiladi — bitta essega bir marta
-    (qayta baholash bepul). Pullik testda olinmaydi. Yetmasa — EssayFeeError (AI baholamaydi, o'qituvchi o'zi
-    baholaydi). Natija: shu chaqiruvda pul yechildimi.
+    AI (Claude) bahosi faqat Chittak Pro'da: muallifning Pro'si faol bo'lmasa — EssayFeeError.
+    Bepul testda test tuzuvchining pul balansidan AI_ESSAY_PRICE_PRO so'm (Pro chegirmasi) yechiladi — bitta essega
+    bir marta (qayta baholash bepul). Pullik testda olinmaydi. Yetmasa — EssayFeeError (AI baholamaydi, o'qituvchi
+    o'zi baholaydi). Natija: shu chaqiruvda yechilgan summa (0 — yechilmadi).
     """
 
-    # Pullik testda — bepul; o'quvchi to'laydigan testda pulni o'quvchi testdan oldin to'lagan
-    if test.price > 0 or _essay_fee_by_student(test) or attempt.essay_ai_paid or not test.teacher:
-        return False
-    if not withdraw_balance(test.teacher, AI_ESSAY_PRICE):
+    if attempt.essay_ai_paid:
+        return 0
+    # O'quvchi pulni testdan oldin to'lagan bo'lsa (o'shanda Pro faol edi) — Pro keyin tugagan bo'lsa ham baholanadi
+    if _essay_fee_by_student(test) and attempt.user_id and db.scalar(
+        select(Payment.id).where(Payment.user_id == attempt.user_id, Payment.test_id == test.id,
+                                 Payment.status == "paid")
+    ):
+        return 0
+    if not test.teacher or not _subscription_active(test.teacher):
+        raise EssayFeeError(PRO_ONLY_AI_MESSAGE)
+    # Pullik testda — bepul; o'quvchi to'laydigan testda pulni o'quvchi testdan oldin to'laydi
+    if test.price > 0 or _essay_fee_by_student(test):
+        return 0
+    if not withdraw_balance(test.teacher, AI_ESSAY_PRICE_PRO):
         raise EssayFeeError(
-            f"Balansingizda mablag' yetarli emas — AI tekshiruvi {AI_ESSAY_PRICE:,} so'm (har bir esse). "
+            f"Balansingizda mablag' yetarli emas — AI tekshiruvi {AI_ESSAY_PRICE_PRO:,} so'm (har bir esse). "
             "Bosh sahifada «Pul hisobi» → «To'ldirish», yoki esseni o'zingiz baholang".replace(",", " ")
         )
     attempt.essay_ai_paid = True
     db.commit()  # pul yechildi — AI javobini kutayotganda boshqa so'rov ikkinchi marta yechmasin
-    return True
+    return AI_ESSAY_PRICE_PRO
 
 
 @event.listens_for(Session, "after_commit")
@@ -9719,8 +9751,8 @@ def _ai_grade_essay(attempt_id: int) -> None:
                 _ai_grade_essay_now(db, test, attempt, overwrite=False)
             except AIReadError as error:
                 logger.warning("AI esseni baholay olmadi (o'quvchi %s): %s", attempt_id, error)
-            except EssayFeeError:
-                logger.info("AI esse: test tuzuvchi balansida mablag' yetmadi (o'quvchi %s)", attempt_id)
+            except EssayFeeError as error:
+                logger.info("AI esse baholanmadi (o'quvchi %s): %s", attempt_id, error)
     except Exception:  # noqa: BLE001 — fondagi ish: xato bo'lsa esseni o'qituvchi baholaydi
         logger.exception("AI esse baholashda kutilmagan xato (o'quvchi %s)", attempt_id)
 
@@ -12212,8 +12244,9 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "duration": test.duration,
         # Bepul testda esse pulini o'quvchi to'lasa — narx o'rnida AI tekshiruvi puli (essay_fee: True)
         "price": _student_price(test),
-        "essay_fee": _essay_fee_by_student(test),
+        "essay_fee": _student_pays_essay(test),
         "paid": _is_paid(db, user, test),
+        "author_pro": bool(test.teacher and _subscription_active(test.teacher)),  # ⭐ Pro belgisi
         # Karta orqali to'lov: o'qituvchi kartasi va o'quvchining tekshirilayotgan cheki
         # Click/Payme ulangan bo'lsa pul platformaga tushadi — karta ko'rsatilmaydi
         "teacher_card": None,  # o'qituvchi kartasiga to'g'ridan-to'g'ri to'lov o'chirilgan — faqat Payme/Click
@@ -12320,7 +12353,8 @@ def get_teacher_card(teacher: Teacher = Depends(get_current_teacher), db: Sessio
     """Pul yechish kartasi; pullik test sotish mumkinmi (Payme/Click ulangan) va platforma ulushi."""
     return {"card_number": teacher.card_number or "", "card_holder": teacher.card_holder or "",
             "card_expiry": teacher.card_expiry or "", "payment_providers": _enabled_providers(),
-            "commission_percent": _commission_percent(db, teacher)}
+            "commission_percent": _commission_percent(db, teacher),
+            "pro": _subscription_active(teacher), "pro_essay_price": AI_ESSAY_PRICE_PRO}
 
 
 @app.put("/api/teacher/card")
@@ -12750,7 +12784,7 @@ def start_test(code: str, user: User = Depends(get_current_user), db: Session = 
         # ai — esse rasmi matnga aylantiriladimi: faqat "AI orqali tekshirish" testida (AI matndan baholaydi);
         # o'qituvchi tekshiradigan testda rasm o'zgarmay o'qituvchiga boradi
         "essay": {"number": _essay_number(test), "topic": test.essay_topic, "photos": _essay_photo_pages(db, attempt.id),
-                  "ai": bool(test.essay_ai) and _ai_on()} if test.essay_max else None,
+                  "ai": _essay_ai_on(test) and _ai_on()} if test.essay_max else None,
     }
 
 
@@ -12867,7 +12901,7 @@ def upload_essay_photo(
 
     from .ai_reader import AIReadError, essay_ai_enabled, transcribe_essay
 
-    use_ai = bool(test.essay_ai) and essay_ai_enabled()
+    use_ai = _essay_ai_on(test) and essay_ai_enabled()
     text, error = "", None
     if use_ai:
         try:
