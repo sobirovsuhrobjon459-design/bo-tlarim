@@ -123,3 +123,90 @@ def test_esseni_faqat_claude_tekshiradi():
         for name in names:
             os.environ.pop(name, None)
         os.environ.update({name: value for name, value in saved.items() if value is not None})
+
+
+def test_esse_tolovchisini_keyin_ozgartirish():
+    """
+    Test yaratilgandan keyin to'lovchi o'zgaradi: avval to'laganlar va boshlab qo'yganlar ta'sirlanmaydi —
+    boshlagan o'quvchi to'lovsiz davom etadi (essesi uchun o'qituvchi to'laydi), to'lagan o'quvchidan
+    to'lovchi o'qituvchiga qaytsa ham o'qituvchi balansidan yechilmaydi.
+    """
+
+    reset_database()
+    register_teacher()
+    give_pro()  # AI esse tekshiruvi — faqat Chittak Pro'da
+    teacher = as_user(555)
+    key = _subject_key("Ona tili va adabiyot")
+    created = create_test(**ESSAY, key_questions=key, essay_ai=True)
+    url = f"/api/teacher/tests/{created['id']}/essay-fee"
+    results_url = f"/api/teacher/tests/{created['id']}/results"
+    assert client.get(results_url, headers=teacher).json()["essay_fee_payer"] == "teacher"
+
+    # O'quvchi A o'qituvchi to'laydigan paytda boshladi
+    early = client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(8500)).json()
+
+    changed = client.patch(url, json={"payer": "student"}, headers=teacher)
+    assert changed.status_code == 200 and changed.json()["essay_fee_payer"] == "student", changed.text
+    assert client.get(results_url, headers=teacher).json()["essay_fee_payer"] == "student"
+    assert client.patch(url, json={"payer": "boshqa"}, headers=teacher).status_code == 422
+    register_teacher(556, "Boshqa", "Ustoz")
+    assert client.patch(url, json={"payer": "teacher"}, headers=as_user(556)).status_code in (403, 404)
+
+    # A to'lovsiz davom etadi; yangi o'quvchi B — avval to'laydi
+    resumed = client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(8500))
+    assert resumed.status_code == 200 and resumed.json()["attempt_id"] == early["attempt_id"], resumed.text
+    info = client.get(f"/api/tests/{created['code']}", headers=as_user(8501)).json()
+    assert info["price"] == 1000 and info["essay_fee"] is True and info["paid"] is False, info
+    assert client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(8501)).status_code == 402
+    payment = client.post(f"/api/tests/{created['code']}/pay", json={}, headers=as_user(8501)).json()
+    payme("CreateTransaction", {"id": "tx-almash", "time": 1, "account": {"payment_id": str(payment["payment_id"])},
+                                "amount": payment["amount"] * 100})
+    payme("PerformTransaction", {"id": "tx-almash"})
+
+    sent, restore = _capture_result_notices()
+    original = ai_reader.grade_essay, os.environ.pop("ANTHROPIC_API_KEY", None)
+    os.environ["ANTHROPIC_API_KEY"] = "test"
+    ai_reader.grade_essay = lambda subject, text, max_score, topic: (19, "Yaxshi")
+    essay_text = "Ona yurt haqida esse. " * 30
+    try:
+        _set_balance(2000)
+        # A to'lamagan — essesi uchun o'qituvchi to'laydi (Pro narxi)
+        client.post(f"/api/attempts/{early['attempt_id']}/finish", headers=as_user(8500), json={"answers": {"essay": essay_text}})
+        essay = _wait_essay(f"/api/teacher/tests/{created['id']}/students/{early['attempt_id']}/detail", teacher)
+        assert essay["score"] == 19, essay
+        assert balance_of() == 2000 - main.AI_ESSAY_PRICE_PRO
+
+        # O'qituvchiga qaytdi: B (to'lagan) essesi o'qituvchidan yechilmaydi; yangi o'quvchi bepul boshlaydi
+        assert client.patch(url, json={"payer": "teacher"}, headers=teacher).status_code == 200
+        paid_start = client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(8501)).json()
+        client.post(f"/api/attempts/{paid_start['attempt_id']}/finish", headers=as_user(8501),
+                    json={"answers": {"essay": essay_text}})
+        essay = _wait_essay(f"/api/teacher/tests/{created['id']}/students/{paid_start['attempt_id']}/detail", teacher)
+        assert essay["score"] == 19, essay
+        assert balance_of() == 2000 - main.AI_ESSAY_PRICE_PRO
+        assert client.get(f"/api/tests/{created['code']}", headers=as_user(8502)).json()["price"] == 0
+    finally:
+        restore()
+        ai_reader.grade_essay = original[0]
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        if original[1] is not None:
+            os.environ["ANTHROPIC_API_KEY"] = original[1]
+
+    # Pullik, AI'siz va oflayn testda to'lovchi yo'q
+    paid = create_test(**ESSAY, key_questions=key, essay_ai=True, price=10_000)
+    plain = create_test(**ESSAY, key_questions=key)
+    offline = create_test(**ESSAY, key_questions=key, enrollment_type="closed")
+    for other in (paid, plain, offline):
+        assert client.get(f"/api/teacher/tests/{other['id']}/results", headers=teacher).json()["essay_fee_payer"] is None
+        assert client.patch(f"/api/teacher/tests/{other['id']}/essay-fee", json={"payer": "student"},
+                            headers=teacher).status_code == 400
+
+    # Payme/Click ulanmagan — o'quvchiga yuklab bo'lmaydi, o'qituvchiga qaytarsa bo'ladi
+    original_providers = main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID
+    main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = "", ""
+    try:
+        refused = client.patch(url, json={"payer": "student"}, headers=teacher)
+        assert refused.status_code == 422 and "Payme/Click" in refused.text, refused.text
+        assert client.patch(url, json={"payer": "teacher"}, headers=teacher).status_code == 200
+    finally:
+        main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = original_providers

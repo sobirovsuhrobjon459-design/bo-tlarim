@@ -35,7 +35,7 @@ import threading
 import time
 import zipfile
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from html import escape as html_escape
@@ -9695,16 +9695,18 @@ def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> int:
 
     if attempt.essay_ai_paid:
         return 0
-    # O'quvchi pulni testdan oldin to'lagan bo'lsa (o'shanda Pro faol edi) — Pro keyin tugagan bo'lsa ham baholanadi
-    if _essay_fee_by_student(test) and attempt.user_id and db.scalar(
+    # O'quvchi pulni testdan oldin to'lagan bo'lsa (o'shanda Pro faol edi) — Pro keyin tugagan yoki o'qituvchi
+    # to'lovchini keyin o'ziga almashtirgan bo'lsa ham baholanadi, o'qituvchidan yechilmaydi
+    if test.price <= 0 and attempt.user_id and db.scalar(
         select(Payment.id).where(Payment.user_id == attempt.user_id, Payment.test_id == test.id,
                                  Payment.status == "paid")
     ):
         return 0
     if not test.teacher or not _subscription_active(test.teacher):
         raise EssayFeeError(PRO_ONLY_AI_MESSAGE)
-    # Pullik testda — bepul; o'quvchi to'laydigan testda pulni o'quvchi testdan oldin to'laydi
-    if test.price > 0 or _essay_fee_by_student(test):
+    # Pullik testda — bepul. O'quvchi to'laydigan testda bu yergacha faqat to'lamasdan boshlagan o'quvchi keladi
+    # (to'lovchi u testni boshlagandan keyin o'quvchiga almashgan) — uning essesi uchun o'qituvchi to'laydi
+    if test.price > 0:
         return 0
     if not withdraw_balance(test.teacher, AI_ESSAY_PRICE_PRO):
         raise EssayFeeError(
@@ -11130,6 +11132,9 @@ def test_results(test_id: int, teacher: Teacher = Depends(get_current_teacher), 
         "code": test.code,
         "status": test.status,
         "price": test.price,
+        # Esseni AI tekshiradigan bepul testda — pulini kim to'laydi (natijalar sahifasida o'zgartiriladi)
+        "essay_fee_payer": (test.essay_fee_payer or "teacher")
+        if test.essay_ai and test.price <= 0 and test.enrollment_type != "closed" else None,
         "mode": test.mode,
         "enrollment_type": test.enrollment_type,
         "total_questions": _question_count(test),
@@ -11203,6 +11208,35 @@ def update_test_price(
     test.price = body.price
     db.commit()
     return {"id": test.id, "price": test.price}
+
+
+class EssayFeeUpdate(BaseModel):
+    payer: Literal["teacher", "student"]
+
+
+@app.patch("/api/teacher/tests/{test_id}/essay-fee")
+def update_essay_fee_payer(
+    test_id: int, body: EssayFeeUpdate, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)
+):
+    """
+    Bepul testda AI esse tekshiruvi pulini kim to'lashini test yaratilgandan keyin o'zgartirish.
+    Avval to'laganlar va testni boshlab qo'yganlar ta'sirlanmaydi: o'quvchiga almashsa — yangi boshlovchilar
+    to'laydi; o'qituvchiga almashsa — yangi esselar o'qituvchi balansidan, to'lagan o'quvchinikidan yechilmaydi.
+    """
+
+    test = _get_own_test(db, teacher, test_id)
+    if not test.essay_ai or test.enrollment_type == "closed":
+        raise HTTPException(status_code=400, detail="Bu testda esseni AI tekshirmaydi — to'lov yo'q")
+    if test.price > 0:
+        raise HTTPException(status_code=400, detail="Pullik testda AI esse tekshiruvi bepul — to'lovchini tanlash shart emas")
+    if body.payer == "student" and not _can_sell_tests(teacher):
+        raise HTTPException(
+            status_code=422,
+            detail="Esse pulini o'quvchi to'lashi uchun Payme/Click kerak — hozircha ulanmagan",
+        )
+    test.essay_fee_payer = body.payer
+    db.commit()
+    return {"id": test.id, "essay_fee_payer": test.essay_fee_payer}
 
 
 CERTIFICATE_BG = colors.HexColor("#f7eedb")
@@ -12683,15 +12717,16 @@ def start_test(code: str, user: User = Depends(get_current_user), db: Session = 
     """
 
     test = _get_test_by_code(db, code, user)
-    if not _is_paid(db, user, test):
-        raise HTTPException(status_code=402, detail="Avval to'lov qiling")
-    _check_enrollment(test)
-
     attempt = db.scalar(
         select(Attempt)
         .where(Attempt.test_id == test.id, Attempt.user_id == user.id)
         .order_by(Attempt.id.desc())
     )
+    # Boshlangan urinish to'lovsiz davom etadi: o'qituvchi keyin esse pulini o'quvchiga yuklasa (yoki narx
+    # qo'ysa), testni ishlayotgan o'quvchi yarim yo'lda qolib ketmasin
+    if not (attempt and attempt.status == "in_progress") and not _is_paid(db, user, test):
+        raise HTTPException(status_code=402, detail="Avval to'lov qiling")
+    _check_enrollment(test)
 
     # Testni allaqachon ishlagan o'quvchiga obuna ekrani emas, aniq xabar chiqsin
     if attempt and attempt.status == "done":

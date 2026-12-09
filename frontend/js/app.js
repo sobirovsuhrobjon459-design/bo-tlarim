@@ -19092,6 +19092,7 @@ async function renderTestResults(testId) {
       <span>💰 Narxi: <b id="price-display">${results.price ? formatNumber(results.price) + " so'm" : "Bepul"}</b></span>
       <button class="btn btn-ghost" id="edit-price-button" style="width:auto;padding:8px 16px">✏️ Tahrirlash</button>
     </div>
+    ${essayFeeCardHtml(results.essay_fee_payer)}
     <p class="section-label">O'QUVCHILAR</p>
     <input class="input is-search" id="filter-input" placeholder="O'quvchini qidirish..." />
     <div class="results-table-wrap">
@@ -19153,6 +19154,9 @@ async function renderTestResults(testId) {
   );
 
   document.getElementById("edit-price-button").addEventListener("click", () => showPriceEditor(testId, results.price));
+  document.querySelectorAll("[data-essay-fee]").forEach((button) =>
+    button.addEventListener("click", guarded(() => saveEssayFeePayer(testId, button.dataset.essayFee, results.essay_fee_payer)))
+  );
   document.getElementById("question-stats-button").addEventListener(
     "click",
     guarded(() => renderQuestionStatsPage(testId, results.mode, () => renderTestResults(testId)))
@@ -19183,6 +19187,32 @@ function showPriceEditor(testId, currentPrice) {
     <button class="btn" id="save-price-button" style="width:auto;padding:10px 16px">💾 Saqlash</button>
   `;
   document.getElementById("save-price-button").addEventListener("click", guarded(() => saveNewPrice(testId)));
+}
+
+// Bepul testda AI esse tekshiruvi pulini kim to'laydi — test yaratilgandan keyin ham o'zgartiriladi
+function essayFeeCardHtml(payer) {
+  if (!payer) return "";
+  const option = (value, label) =>
+    `<button type="button" class="btn ${payer === value ? "" : "btn-ghost"}" data-essay-fee="${value}" style="flex:1;margin:0">${label}</button>`;
+  return `
+    <div class="card" style="cursor:default" id="essay-fee-card">
+      <div class="card-body" style="width:100%">
+        <span>🤖 Esse AI tekshiruvi puli (har esse) kimdan:</span>
+        <div class="row-between" style="gap:8px;margin-top:8px">${option("teacher", "Men to'layman")}${option("student", "O'quvchi to'laydi")}</div>
+        <p class="subtitle" style="margin:6px 0 0;font-size:12px">${
+          payer === "student"
+            ? "Har bir o'quvchi testni boshlashdan oldin Payme yoki Click orqali to'laydi."
+            : "Pul hisobingizdan yechiladi."
+        } O'zgartirish avval to'laganlar va testni boshlab qo'yganlarga ta'sir qilmaydi.</p>
+      </div>
+    </div>`;
+}
+
+async function saveEssayFeePayer(testId, payer, current) {
+  if (payer === current) return;
+  await api(`/api/teacher/tests/${testId}/essay-fee`, { method: "PATCH", body: { payer } });
+  showToast(payer === "student" ? "✅ Endi esse pulini o'quvchi to'laydi" : "✅ Endi esse pulini siz to'laysiz");
+  await renderTestResults(testId);
 }
 
 async function saveNewPrice(testId) {
