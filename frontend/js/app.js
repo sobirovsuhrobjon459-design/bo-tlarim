@@ -9250,26 +9250,66 @@ function adminHint(text) {
   return `<p class="subtitle admin-hint">${text}</p>`;
 }
 
+// Segmentli tanlov (davr, holat, filtr): kulrang "trek" ichida tanlangani oq bo'lib ko'tariladi
 function adminChips(items, active, dataName) {
-  return `<div class="class-chips admin-chips">${items
+  return `<div class="admin-seg" role="group">${items
     .map(
       (item) =>
-        `<button type="button" class="class-chip${item.id === active ? " active" : ""}" data-${dataName}="${item.id}">${item.label}</button>`
+        `<button type="button" class="admin-seg-btn${item.id === active ? " active" : ""}" data-${dataName}="${item.id}">${item.label}</button>`
     )
     .join("")}</div>`;
 }
 
+// Admin sarlavha va katta raqamlar shrifti (Unbounded) — faqat admin ochilganda yuklanadi, boshqalarga og'irlik qilmaydi
+function loadAdminFont() {
+  if (document.getElementById("admin-font")) return;
+  const link = document.createElement("link");
+  link.id = "admin-font";
+  link.rel = "stylesheet";
+  link.href = "https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&display=swap";
+  document.head.appendChild(link);
+}
+
+// Ixcham ro'yxat: har yozuv alohida karta emas — bitta karta ichida chiziq bilan ajratilgan qatorlar
+function adminList(rows, emptyText) {
+  return rows.length ? `<div class="admin-list">${rows.join("")}</div>` : adminEmpty(emptyText);
+}
+
+// Ro'yxat qatori: chapda nom va izoh, o'ngda summa yoki holat. userId bo'lsa — bosiladi, kartochka ochiladi
+function adminRow({ title, meta = "", side = "", userId = null }) {
+  const link = userId ? ` role="button" tabindex="0" data-admin-user="${userId}"` : "";
+  return `
+    <div class="admin-row${userId ? " is-link" : ""}"${link}>
+      <div class="admin-row-main">
+        <div class="admin-row-title">${title}</div>
+        ${meta ? `<div class="admin-row-meta">${meta}</div>` : ""}
+      </div>
+      ${side ? `<div class="admin-row-side">${side}</div>` : ""}
+    </div>`;
+}
+
+function adminEmpty(text) {
+  return `<div class="admin-empty">${text}</div>`;
+}
+
+// Reytingdagi o'rin raqami (1, 2, 3...)
+function adminRank(index) {
+  return `<span class="admin-rank">${index + 1}</span>`;
+}
+
 async function renderAdminDashboard(tab = adminState.tab) {
   adminState.tab = tab;
+  loadAdminFont();
   const stats = await api("/api/admin/stats");
   const pendingTotal = (stats.pending?.card_topups || 0) + (stats.pending?.withdrawals || 0);
 
-  const tabsHtml = `<div class="class-chips admin-tabs">${ADMIN_TABS.map(
+  // Telefonda 4 ustunli setka (2 qator) — 8 bo'limning hammasi birdan ko'rinadi, faoli ekrandan chiqib ketmaydi
+  const tabsHtml = `<nav class="admin-tabs" aria-label="Admin bo'limlari">${ADMIN_TABS.map(
     (item) =>
-      `<button type="button" class="class-chip${item.id === tab ? " active" : ""}" data-admin-tab="${item.id}">${item.label}${
-        item.id === "payments" && pendingTotal ? `<span class="admin-count">${pendingTotal}</span>` : ""
-      }</button>`
-  ).join("")}</div>`;
+      `<button type="button" class="admin-tab${item.id === tab ? " active" : ""}" data-admin-tab="${item.id}"${
+        item.id === tab ? ' aria-current="page"' : ""
+      }>${item.label}${item.id === "payments" && pendingTotal ? `<span class="admin-count">${pendingTotal}</span>` : ""}</button>`
+  ).join("")}</nav>`;
 
   const view = await ADMIN_VIEWS[tab](stats);
 
@@ -9289,9 +9329,18 @@ async function renderAdminDashboard(tab = adminState.tab) {
     )
   );
   // Ism bosilsa — o'sha odamning kartochkasi ochiladi (istalgan bo'limda)
-  document.querySelector("[data-admin-page]").addEventListener("click", (event) => {
+  const adminPage = document.querySelector("[data-admin-page]");
+  adminPage.addEventListener("click", (event) => {
     const link = event.target.closest("[data-admin-user]");
     if (link) guarded(() => openAdminUserSheet(Number(link.dataset.adminUser)))();
+  });
+  // Klaviatura bilan ham: qatorda Enter yoki Probel — kartochka ochiladi
+  adminPage.addEventListener("keydown", (event) => {
+    const row = event.target.closest(".admin-row.is-link");
+    if (row && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      row.click();
+    }
   });
   view.wire?.();
 }
@@ -9302,16 +9351,14 @@ function adminPeriodTiles(stats) {
   const period = adminState.period;
   const p = stats.periods || {};
   const value = (key) => formatNumber(p[key]?.[period] ?? 0);
+  const stat = (key, label) => `<div class="admin-stat"><b>${value(key)}</b><span>${label}</span></div>`;
   return `
-    <div class="stats-grid">
-      <div class="stat-tile">🆕<span class="stat-value">${value("new_users")}</span>Yangi foydalanuvchi</div>
-      <div class="stat-tile">✅<span class="stat-value">${value("attempts")}</span>Yechilgan test</div>
-      <div class="stat-tile">📚<span class="stat-value">${value("new_tests")}</span>Yangi test</div>
-      <div class="stat-tile">🏫<span class="stat-value">${value("new_schools")}</span>Yangi muassasa</div>
-    </div>
-    <div class="row-between admin-line">
-      <span>🎟️ Token sotuvidan tushum</span>
-      <b style="color:var(--color-primary)">${value("credits_revenue")} so'm</b>
+    <div class="admin-stats">
+      ${stat("new_users", "Yangi foydalanuvchi")}
+      ${stat("attempts", "Yechilgan test")}
+      ${stat("new_tests", "Yangi test")}
+      ${stat("new_schools", "Yangi muassasa")}
+      <div class="admin-stat is-wide"><b>${value("credits_revenue")} <small>so'm</small></b><span>Token va obuna sotuvidan tushum</span></div>
     </div>
     ${adminSignupFunnel(stats.signup_funnel?.[period])}`;
 }
@@ -9319,25 +9366,32 @@ function adminPeriodTiles(stats) {
 // 🪜 Ro'yxatdan o'tish voronkasi: har qadamda nechta odam qoldi (oldingi qadamga nisbatan %)
 function adminSignupFunnel(funnel) {
   if (!funnel) return "";
-  const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
-  const row = (label, count, base) => `
-    <div class="row-between" style="margin-top:6px">
-      <span>${label}</span>
-      <b>${formatNumber(count)}${base === undefined ? "" : ` <span class="subtitle" style="font-weight:400">(${percent(count, base)})</span>`}</b>
-    </div>`;
+  const share = (part, whole) => (whole ? Math.round((part / whole) * 100) : null);
+  // Qadam: nom, son va oldingi qadamdan necha foiz o'tgani — ingichka chiziq bilan ham ko'rinadi
+  const row = (label, count, base) => {
+    const pct = base === undefined ? null : share(count, base);
+    return `
+      <div class="admin-step">
+        <div class="admin-fact">
+          <span>${label}</span>
+          <b>${formatNumber(count)}${base === undefined ? "" : ` <small>${pct === null ? "—" : `${pct}%`}</small>`}</b>
+        </div>
+        ${pct === null ? "" : `<i class="admin-step-bar" style="--pct:${Math.min(100, pct)}%"></i>`}
+      </div>`;
+  };
   return `
     <div class="card" style="cursor:default">
       <div class="card-body" style="width:100%">
         <h3>🪜 Ro'yxatdan o'tish voronkasi</h3>
-        ${row("🆕 Yangi foydalanuvchi (bot, ilova, sayt)", funnel.new_users)}
-        <p class="subtitle" style="margin:10px 0 0">Sayt va ilovaga bot orqali kirish:</p>
+        ${row("Yangi foydalanuvchi (bot, ilova, sayt)", funnel.new_users)}
+        <p class="admin-subhead">Sayt va ilovaga bot orqali kirish</p>
         ${row("1. «Telegram orqali kirish» bosildi", funnel.login_started)}
         ${row("2. Botda «Tasdiqlash» bosildi", funnel.login_confirmed, funnel.login_started)}
         ${row("3. Kirish yakunlandi", funnel.login_finished, funnel.login_confirmed)}
-        <p class="subtitle" style="margin:10px 0 0">Keyingi qadamlar:</p>
-        ${row("🧑‍🏫 O'qituvchi bo'ldi", funnel.new_teachers)}
-        ${row("📚 Shulardan test yaratdi", funnel.teachers_with_test, funnel.new_teachers)}
-        ${row("✅ Yangi foydalanuvchidan test ishladi", funnel.users_with_attempt, funnel.new_users)}
+        <p class="admin-subhead">Keyingi qadamlar</p>
+        ${row("O'qituvchi bo'ldi", funnel.new_teachers)}
+        ${row("Shulardan test yaratdi", funnel.teachers_with_test, funnel.new_teachers)}
+        ${row("Yangi foydalanuvchidan test ishladi", funnel.users_with_attempt, funnel.new_users)}
       </div>
     </div>`;
 }
@@ -9346,9 +9400,8 @@ function adminSignupFunnel(funnel) {
 function adminAiCard(ai) {
   if (!ai) return "";
   const names = { gemini: "Google Gemini", anthropic: "Claude" };
-  const keyLine = (name, on) => `<span>${on ? "✅" : "▫️"} ${name} kaliti</span>`;
-  const line = (label, value) =>
-    `<div class="row-between" style="margin-top:6px"><span>${label}</span><b>${value}</b></div>`;
+  const keyLine = (name, on) => `<span class="admin-key${on ? " is-on" : ""}"><i></i>${name} kaliti</span>`;
+  const line = (label, value) => `<div class="admin-fact"><span>${label}</span><b>${value}</b></div>`;
   const status = ai.enabled
     ? `<p style="margin:4px 0 0">🟢 Ulangan: <b>${names[ai.provider] || ai.provider}</b>
          <span class="subtitle">(${escapeHtml(ai.model || "")})</span></p>`
@@ -9366,14 +9419,14 @@ function adminAiCard(ai) {
       <div class="card-body" style="width:100%">
         <h3>🤖 AI holati</h3>
         ${status}
-        <div class="row-between" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+        <div class="admin-keys">
           ${keyLine("Gemini", ai.keys?.gemini)}${keyLine("Claude", ai.keys?.anthropic)}
         </div>
-        ${line("📝 AI tekshiradigan esseli testlar", formatNumber(ai.essay_tests || 0))}
-        ${line("✅ AI baholagan esselar — bugun", formatNumber(graded.today || 0))}
-        ${line("✅ — oxirgi 7 kun", formatNumber(graded.week || 0))}
-        ${line("✅ — jami", formatNumber(ai.essays_graded_total || 0))}
-        ${line("⏳ Baholanishini kutayotgan esselar", formatNumber(ai.essays_waiting || 0))}
+        ${line("AI tekshiradigan esseli testlar", formatNumber(ai.essay_tests || 0))}
+        ${line("AI baholagan esselar: bugun", formatNumber(graded.today || 0))}
+        ${line("— oxirgi 7 kun", formatNumber(graded.week || 0))}
+        ${line("— jami", formatNumber(ai.essays_graded_total || 0))}
+        ${line("Baholanishini kutayotgan esselar", formatNumber(ai.essays_waiting || 0))}
         ${error}
       </div>
     </div>`;
@@ -9384,72 +9437,75 @@ async function adminHomeView(stats) {
   const cardCount = stats.pending?.card_topups || 0;
   const withdrawCount = stats.pending?.withdrawals || 0;
 
-  const todo =
-    cardCount || withdrawCount
-      ? `<div class="card admin-todo" style="cursor:default">
-           <div class="card-body" style="width:100%">
-             <h3 style="margin:0 0 6px">⏳ Sizni kutmoqda</h3>
-             ${cardCount ? `<p style="margin:2px 0">💳 <b>${cardCount}</b> ta karta to'lovi — pul tushganini tekshirib, token yozing</p>` : ""}
-             ${withdrawCount ? `<p style="margin:2px 0">💸 <b>${withdrawCount}</b> ta pul yechish so'rovi — o'qituvchiga pul o'tkazing</p>` : ""}
-             <button class="btn" data-goto-tab="payments" style="margin-top:10px">Ko'rib chiqish →</button>
-           </div>
-         </div>`
-      : `<div class="card" style="cursor:default"><div class="card-body">✅ Hamma to'lov va so'rovlar ko'rib chiqilgan — kutayotgan ish yo'q.</div></div>`;
+  // Kutayotgan ishlar — to'q kartaning pastki qismida, eng ko'zga tashlanadigan joyda
+  const todoLines = [
+    cardCount ? `<p><b>${cardCount}</b> ta karta to'lovi — pul tushganini tekshirib, token yozing</p>` : "",
+    withdrawCount ? `<p><b>${withdrawCount}</b> ta pul yechish so'rovi — o'qituvchiga pul o'tkazing</p>` : "",
+  ].join("");
+  const todo = todoLines
+    ? `<div class="admin-hero-todo">
+         <div class="admin-hero-todo-head"><span class="admin-pulse" aria-hidden="true"></span>Sizni kutmoqda</div>
+         ${todoLines}
+         <button class="btn admin-todo-btn" data-goto-tab="payments">To'lovlarni ko'rib chiqish</button>
+       </div>`
+    : `<div class="admin-hero-ok"><span class="admin-dot" aria-hidden="true"></span>Kutayotgan to'lov va so'rov yo'q</div>`;
+
+  // Bosh karta: jami daromad va butun davr ko'rsatkichlari bir qarashda
+  const hero = `
+    <section class="admin-hero">
+      <div class="admin-hero-label">Jami daromad</div>
+      <div class="admin-hero-value">${formatNumber(stats.revenue)} <small>so'm</small></div>
+      <div class="admin-hero-stats">
+        <div><b>${formatNumber(stats.users)}</b><span>foydalanuvchi</span></div>
+        <div><b>${formatNumber(stats.teachers)}</b><span>o'qituvchi</span></div>
+        <div><b>${formatNumber(stats.schools ?? 0)}</b><span>muassasa</span></div>
+        <div><b>${formatNumber(stats.tests)}</b><span>test</span></div>
+      </div>
+      ${todo}
+    </section>`;
 
   const topTeachers = teachers
     .filter((teacher) => teacher.paid_total > 0)
     .slice(0, 10)
-    .map(
-      (teacher, index) => `
-        <div class="card row-between" style="cursor:pointer" data-admin-user="${teacher.user_id}">
-          <span>${index + 1}. ${escapeHtml(teacher.name)}</span>
-          <b>${formatNumber(teacher.paid_total)} so'm</b>
-        </div>`
-    )
-    .join("");
+    .map((teacher, index) =>
+      adminRow({
+        title: `${adminRank(index)}${escapeHtml(teacher.name)}`,
+        side: `${formatNumber(teacher.paid_total)} so'm`,
+        userId: teacher.user_id,
+      })
+    );
 
-  const topRows =
-    topStudents
-      .slice(0, 10)
-      .map(
-        (row, index) => `
-          <div class="card row-between" style="cursor:default">
-            <span>${index + 1}. ${escapeHtml(row.name)}</span>
-            <b>${row.avg_percent}% <span style="color:var(--color-text-muted);font-weight:400">(${row.attempts} ta)</span></b>
-          </div>`
-      )
-      .join("") || "<p>Hali ma'lumot yo'q</p>";
+  const topRows = topStudents.slice(0, 10).map((row, index) =>
+    adminRow({
+      title: `${adminRank(index)}${escapeHtml(row.name)}`,
+      meta: `${formatNumber(row.attempts)} ta test`,
+      side: `${row.avg_percent}%`,
+    })
+  );
 
   return {
     html: `
-      ${todo}
+      ${hero}
 
       <h3>📈 O'sish</h3>
       ${adminChips(ADMIN_PERIODS, adminState.period, "admin-period")}
       <div data-admin-period-body>${adminPeriodTiles(stats)}</div>
 
-      <h3>🌐 Butun davr bo'yicha</h3>
-      <div class="stats-grid">
-        <div class="stat-tile">👥<span class="stat-value">${formatNumber(stats.users)}</span>Foydalanuvchi</div>
-        <div class="stat-tile">🧑‍🏫<span class="stat-value">${formatNumber(stats.teachers)}</span>O'qituvchi</div>
-        <div class="stat-tile">🏫<span class="stat-value">${formatNumber(stats.schools ?? 0)}</span>Muassasa</div>
-        <div class="stat-tile">📚<span class="stat-value">${formatNumber(stats.tests)}</span>Test</div>
-      </div>
-
+      <div class="admin-cols">
       <div class="card" style="cursor:default">
         <div class="card-body" style="width:100%">
-          <h3>💰 Platforma daromadi</h3>
-          <div class="row-between" style="margin-top:6px">
-            <span>🎟️ Token sotuvi <span class="subtitle">(${formatNumber(stats.credits_sold)} dona)</span></span>
+          <h3>💰 Daromad qayerdan</h3>
+          <div class="admin-fact">
+            <span>Token va obuna sotuvi <small>(${formatNumber(stats.credits_sold)} token)</small></span>
             <b>${formatNumber(stats.credits_revenue)} so'm</b>
           </div>
-          <div class="row-between" style="margin-top:6px">
-            <span>📝 Pullik testlardan ulush <span class="subtitle">(umumiy ${stats.commission_percent}%)</span></span>
+          <div class="admin-fact">
+            <span>Pullik testlardan ulush <small>(umumiy ${stats.commission_percent}%)</small></span>
             <b>${formatNumber(stats.tests_commission)} so'm</b>
           </div>
-          <div class="row-between" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--color-border)">
-            <b>Jami daromad</b>
-            <b style="color:var(--color-primary)">${formatNumber(stats.revenue)} so'm</b>
+          <div class="admin-fact is-total">
+            <span>Jami</span>
+            <b>${formatNumber(stats.revenue)} so'm</b>
           </div>
           ${
             stats.teachers_owed
@@ -9463,12 +9519,23 @@ async function adminHomeView(stats) {
       </div>
 
       ${adminAiCard(stats.ai)}
+      </div>
 
-      ${topTeachers ? `<h3>🧑‍🏫 Eng ko'p to'lov qilgan o'qituvchilar</h3>${adminHint("Ismni bossangiz — o'qituvchi kartochkasi ochiladi.")}${topTeachers}` : ""}
-
-      <h3>🏆 Eng yaxshi o'quvchilar</h3>
-      ${adminHint("Barcha testlar bo'yicha o'rtacha natija. Qavsda — nechta test yechgani.")}
-      ${topRows}
+      <div class="admin-cols">
+        ${
+          topTeachers.length
+            ? `<section>
+                 <h3>🧑‍🏫 Eng ko'p to'lagan o'qituvchilar</h3>
+                 ${adminList(topTeachers)}
+               </section>`
+            : ""
+        }
+        <section>
+          <h3>🏆 Eng yaxshi o'quvchilar</h3>
+          ${adminHint("Barcha testlar bo'yicha o'rtacha natija.")}
+          ${adminList(topRows, "Hali hech kim test yechmagan.")}
+        </section>
+      </div>
     `,
     wire() {
       document.querySelector("[data-goto-tab]")?.addEventListener(
@@ -9490,28 +9557,15 @@ async function adminHomeView(stats) {
 
 function adminPurchaseRow(purchase) {
   const status = PURCHASE_STATUS[purchase.status] || { label: purchase.status, badge: "badge-gray" };
-  return `
-    <div class="card" style="cursor:pointer" data-admin-user="${purchase.user_id}">
-      <div class="card-body" style="width:100%">
-        <div class="row-between">
-          <span>${escapeHtml(purchase.teacher)}</span>
-          <b>${formatNumber(purchase.amount)} so'm</b>
-        </div>
-        <p class="subtitle" style="margin:4px 0 0">
-          ${purchaseLabel(purchase)} • ${PURCHASE_METHOD[purchase.method] || escapeHtml(purchase.method)} •
-          ${formatDateTime(purchase.created_at)}
-          <span class="badge ${status.badge}">${status.label}</span>
-        </p>
-        ${
-          // To'lov tizimidagi buyurtma raqami (Payme'da order_id) — tekshiruv va murojaatlar uchun
-          purchase.method === "payme" || purchase.method === "click"
-            ? `<p class="subtitle" style="margin:4px 0 0;font-size:13px">Buyurtma: <b>c${purchase.id}</b>${
-                purchase.method === "payme" ? ` · Payme summasi: <b>${purchase.amount * 100}</b> tiyin` : ""
-              }</p>`
-            : ""
-        }
-      </div>
-    </div>`;
+  // To'lov tizimidagi buyurtma raqami (Payme'da order_id) — tekshiruv va murojaatlar uchun
+  const order = purchase.method === "payme" || purchase.method === "click" ? ` • buyurtma c${purchase.id}` : "";
+  return adminRow({
+    title: escapeHtml(purchase.teacher),
+    meta: `${purchaseLabel(purchase)} • ${PURCHASE_METHOD[purchase.method] || escapeHtml(purchase.method)}
+      <br /><span class="nowrap">${formatDateTime(purchase.created_at)}</span>${order}`,
+    side: `${formatNumber(purchase.amount)} so'm<span class="badge ${status.badge}">${status.label}</span>`,
+    userId: purchase.user_id,
+  });
 }
 
 async function adminPaymentsView() {
@@ -9544,7 +9598,7 @@ async function adminPaymentsView() {
             </div>
           </div>`
       )
-      .join("") || `<p class="subtitle">✅ Tekshirilishi kerak bo'lgan to'lov yo'q</p>`;
+      .join("") || adminEmpty("✅ Tekshirilishi kerak bo'lgan to'lov yo'q");
 
   const withdrawalRows =
     withdrawalRequests
@@ -9556,7 +9610,11 @@ async function adminPaymentsView() {
                 <span>${escapeHtml(request.teacher)}</span>
                 <b>${formatNumber(request.amount)} so'm</b>
               </div>
-              <p>Karta: <b>${escapeHtml(request.card_number)}</b></p>
+              <div class="admin-card-number">
+                <span><small>Karta raqami</small><b>${escapeHtml(request.card_number)}</b></span>
+                <button type="button" class="btn btn-ghost" data-action="copy-card"
+                        data-card="${escapeHtml(request.card_number)}">📋 Nusxalash</button>
+              </div>
               <div class="row-between" style="margin-top:8px;gap:8px">
                 <button class="btn" data-action="approve" style="padding:8px">✅ To'landi</button>
                 <button class="btn btn-ghost" data-action="reject" style="padding:8px">❌ Rad etish</button>
@@ -9564,7 +9622,7 @@ async function adminPaymentsView() {
             </div>
           </div>`
       )
-      .join("") || `<p class="subtitle">✅ Kutilayotgan so'rov yo'q</p>`;
+      .join("") || adminEmpty("✅ Kutilayotgan so'rov yo'q");
 
   const statusChips = [
     { id: "all", label: "Hammasi" },
@@ -9583,10 +9641,10 @@ async function adminPaymentsView() {
       ${adminHint("O'qituvchi pullik testlardan yig'ilgan balansini kartasiga so'ramoqda. Avval pulni o'tkazing, keyin «To'landi» ni bosing.")}
       ${withdrawalRows}
 
-      <h3>🧾 Token xaridlari tarixi</h3>
-      ${adminHint("Oxirgi 100 ta xarid. Ismni bossangiz — o'qituvchi kartochkasi ochiladi.")}
+      <h3>🧾 Xaridlar tarixi</h3>
+      ${adminHint("Token, obuna va e'lon xaridlari — oxirgi 100 tasi.")}
       ${adminChips(statusChips, adminState.paymentStatus, "payment-status")}
-      ${history.map(adminPurchaseRow).join("") || "<p class='subtitle'>Bu holatda xarid yo'q</p>"}
+      ${adminList(history.map(adminPurchaseRow), "Bu holatda xarid yo'q")}
     `,
     wire() {
       document.querySelectorAll("[data-payment-status]").forEach((chip) =>
@@ -9601,6 +9659,11 @@ async function adminPaymentsView() {
 
       document.querySelectorAll("[data-withdrawal-id]").forEach((card) => {
         const requestId = card.dataset.withdrawalId;
+        // Karta raqami bo'shliqsiz nusxalanadi — bank ilovasiga to'g'ridan-to'g'ri qo'yiladi
+        const copyButton = card.querySelector('[data-action="copy-card"]');
+        copyButton.addEventListener("click", () =>
+          copyToClipboard(copyButton.dataset.card.replace(/\s+/g, ""), "📋 Karta raqami nusxalandi")
+        );
         card.querySelector('[data-action="approve"]').addEventListener(
           "click",
           guarded(async () => {
@@ -9670,16 +9733,12 @@ function adminUserRow(user) {
     `ID ${user.tg_id}`,
     `${formatDate(user.created_at)} dan beri`,
   ].filter(Boolean);
-  return `
-    <div class="card" style="cursor:pointer" data-admin-user="${user.id}">
-      <div class="card-body" style="width:100%">
-        <div class="row-between">
-          <span><b>${escapeHtml(user.name)}</b>${user.is_teacher ? ` <span class="badge badge-purple">O'qituvchi</span>` : ""}</span>
-          ${user.is_teacher ? `<b>${formatNumber(user.credits)} kr</b>` : ""}
-        </div>
-        <p class="subtitle" style="margin:4px 0 0">${extra.join(" • ")}${user.school ? `<br>🏫 ${escapeHtml(user.school)}` : ""}</p>
-      </div>
-    </div>`;
+  return adminRow({
+    title: `${escapeHtml(user.name)}${user.is_teacher ? ` <span class="badge badge-purple">O'qituvchi</span>` : ""}`,
+    meta: `${extra.join(" • ")}${user.school ? `<br>🏫 ${escapeHtml(user.school)}` : ""}`,
+    side: user.is_teacher ? `${formatNumber(user.credits)} token` : "",
+    userId: user.id,
+  });
 }
 
 async function adminUsersView() {
@@ -9692,16 +9751,15 @@ async function adminUsersView() {
 
   return {
     html: `
-      ${adminHint("Ism, @username yoki Telegram ID bo'yicha qidiring. Odamni bossangiz — uning kartochkasi ochiladi: u yerdan token berish yoki xabar yozish mumkin.")}
       <form id="admin-user-search" class="admin-search">
         <input class="input is-search" id="admin-user-query" type="search" placeholder="Ism, @username yoki ID" value="${escapeHtml(adminState.userQuery)}" />
         <button class="btn" type="submit">Qidirish</button>
       </form>
       ${adminChips(filterChips, adminState.userFilter, "user-filter")}
-      <p class="subtitle" style="margin:0 0 6px">${
+      <p class="subtitle admin-hint">${
         adminState.userQuery ? `Topildi: ${users.length}${users.length === 50 ? "+ (aniqroq yozing)" : ""}` : "Eng yangi 50 ta foydalanuvchi"
-      }</p>
-      ${users.map(adminUserRow).join("") || "<p class='subtitle'>Hech kim topilmadi</p>"}
+      }. Odamni bossangiz — token berish va xabar yozish oynasi ochiladi.</p>
+      ${adminList(users.map(adminUserRow), "Hech kim topilmadi. Ismni boshqacha yozib yoki Telegram ID bilan qidirib ko'ring.")}
     `,
     wire() {
       document.getElementById("admin-user-search").addEventListener(
@@ -9766,7 +9824,7 @@ async function openAdminUserSheet(userId) {
     <h3 style="margin:0">${escapeHtml(user.name)} ${user.is_teacher ? `<span class="badge badge-purple">O'qituvchi</span>` : ""}</h3>
     ${user.username ? `<p class="subtitle" style="margin:2px 0 8px">@${escapeHtml(user.username)}</p>` : ""}
     <div class="admin-facts">
-      ${facts.map(([label, value]) => `<div class="row-between"><span class="subtitle">${label}</span><b>${value}</b></div>`).join("")}
+      ${facts.map(([label, value]) => `<div class="admin-fact"><span>${label}</span><b>${value}</b></div>`).join("")}
     </div>
     ${schools ? `<h4 style="margin:14px 0 4px">Muassasalari</h4>${schools}` : ""}
     ${purchases ? `<h4 style="margin:14px 0 4px">Oxirgi xaridlari</h4>${purchases}` : ""}
@@ -10334,19 +10392,18 @@ function commissionAuthorRow(item, globalPercent) {
 function commissionCardHtml(info) {
   const authors =
     info.authors.map((item) => commissionAuthorRow(item, info.percent)).join("") ||
-    adminHint("Hali pullik testdan pul tushmagan va alohida foiz qo'yilgan muallif yo'q.");
+    adminEmpty("Hali pullik testdan pul tushmagan va alohida foiz qo'yilgan muallif yo'q.");
   const found = adminState.commissionQuery
-    ? info.found.map((item) => commissionAuthorRow(item, info.percent)).join("") || adminHint("Bunday muallif topilmadi.")
+    ? info.found.map((item) => commissionAuthorRow(item, info.percent)).join("") || adminEmpty("Bunday muallif topilmadi.")
     : "";
 
   return `
     <div class="card" style="cursor:default">
       <div class="card-body" style="width:100%">
         <h3>💼 Pullik test: muallif va platforma foizi</h3>
-        <p>
-          O'quvchi pullik testga <b>Click/Payme</b> orqali to'laganda pul platforma hisobiga tushadi. Platforma
-          o'z foizini ushlab qoladi, qolgani muallif (test egasi) balansiga yoziladi — muallif uni <b>/pul</b>
-          orqali kartasiga yechib oladi. Yangi foiz faqat <b>keyingi</b> to'lovlarga ta'sir qiladi.
+        <p class="admin-card-note">
+          Platforma foizini ushlab qoladi, qolgani muallif balansiga tushadi (u <b>/pul</b> orqali yechib oladi).
+          Yangi foiz faqat keyingi to'lovlarga ta'sir qiladi.
         </p>
         <label class="field-label" for="commission-input">Platforma foizi (umumiy), %</label>
         <input class="input" id="commission-input" inputmode="numeric" autocomplete="off" maxlength="3"
@@ -10476,27 +10533,28 @@ async function adminBroadcastPriceView() {
     api("/api/admin/subscription-settings"),
     api(`/api/admin/commission${query}`),
   ]);
-  const recent =
-    info.recent
-      .map(
-        (item) => `
-          <div class="card row-between" style="cursor:${item.user_id ? "pointer" : "default"}"
-               ${item.user_id ? `data-admin-user="${item.user_id}"` : ""}>
-            <span>${escapeHtml(item.teacher)}<br /><span class="subtitle">${escapeHtml(item.label)} · ${formatDateTime(item.paid_at)}</span></span>
-            <b>${formatNumber(item.amount)} so'm</b>
-          </div>`
-      )
-      .join("") || adminHint("Hali pullik e'lon bo'lmagan.");
+  const recent = adminList(
+    info.recent.map((item) =>
+      adminRow({
+        title: escapeHtml(item.teacher),
+        meta: `${escapeHtml(item.label)} • <span class="nowrap">${formatDateTime(item.paid_at)}</span>`,
+        side: `${formatNumber(item.amount)} so'm`,
+        userId: item.user_id || null,
+      })
+    ),
+    "Hali pullik e'lon bo'lmagan."
+  );
 
   return {
     html: `
       ${commissionCardHtml(commission)}
+      <div class="admin-cols">
       <div class="card" style="cursor:default">
         <div class="card-body" style="width:100%">
           <h3>⭐ Oylik obuna narxlari</h3>
-          <p>
-            O'qituvchi token o'rniga obuna sotib olsa, muddat davomida tekshiruvlar cheksiz — token yechilmaydi.
-            Narxi <b>0</b> bo'lgan muddat o'qituvchilarga ko'rsatilmaydi. Yangi narx allaqachon sotilgan obunalarga ta'sir qilmaydi.
+          <p class="admin-card-note">
+            Obuna muddatida tekshiruvlar cheksiz — token yechilmaydi. Narxi <b>0</b> bo'lgan muddat sotilmaydi.
+            Yangi narx sotilgan obunalarga ta'sir qilmaydi.
           </p>
           <p class="subtitle" style="margin:0 0 4px">Hozir obunasi faol: <b>${formatNumber(subscription.active)} ta o'qituvchi</b></p>
           ${subscription.plans
@@ -10514,10 +10572,9 @@ async function adminBroadcastPriceView() {
       <div class="card" style="cursor:default">
         <div class="card-body" style="width:100%">
           <h3>💰 Test e'loni narxi</h3>
-          <p>
-            O'qituvchi «📢 E'lon qilish» tugmasini bossa, testi botning barcha foydalanuvchilariga yuboriladi.
-            Narx qo'yilsa, o'qituvchi avval <b>Payme</b> orqali to'laydi — to'lov o'tishi bilan e'lon o'zi ketadi.
-            <b>0</b> — e'lon bepul.
+          <p class="admin-card-note">
+            «E'lon qilish» testni botning barcha foydalanuvchilariga yuboradi. Narx qo'yilsa, o'qituvchi avval
+            <b>Payme</b> orqali to'laydi va e'lon o'zi ketadi. <b>0</b> — bepul.
           </p>
           <p class="subtitle" style="margin:6px 0 10px">
             Hozirgi narx: <b>${info.price ? `${formatNumber(info.price)} so'm` : "bepul"}</b>
@@ -10540,10 +10597,9 @@ async function adminBroadcastPriceView() {
       <div class="card" style="cursor:default">
         <div class="card-body" style="width:100%">
           <h3>${VERIFIED_BADGE} Tasdiq belgisi narxi</h3>
-          <p>
-            Muassasa rahbariyati nomi yonidagi bo'sh (chiziqli) belgini bosib, ko'k ✓ belgisini <b>Payme</b> orqali
-            sotib oladi — to'lov o'tishi bilan belgi o'zi qo'yiladi. <b>0</b> — sotilmaydi (belgini faqat siz
-            «🏫 Muassasalar» bo'limida qo'yasiz).
+          <p class="admin-card-note">
+            Muassasa rahbariyati ko'k ✓ belgisini <b>Payme</b> orqali sotib oladi — belgi to'lovdan keyin o'zi qo'yiladi.
+            <b>0</b> — sotilmaydi, belgini faqat siz «Muassasalar» bo'limida qo'yasiz.
           </p>
           <p class="subtitle" style="margin:6px 0 10px">
             Hozirgi narx: <b>${verify.price ? `${formatNumber(verify.price)} so'm` : "sotilmaydi"}</b>
@@ -10555,6 +10611,7 @@ async function adminBroadcastPriceView() {
                  value="${verify.price || ""}" />
           <button class="btn" id="verifyprice-save" style="margin-top:12px">💾 Saqlash</button>
         </div>
+      </div>
       </div>
 
       <div class="stats-grid">
