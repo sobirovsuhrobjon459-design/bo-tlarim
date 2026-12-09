@@ -1,5 +1,5 @@
 """
-Tituldagi qo'lda yozilgan javoblarni AI bilan o'qish (Google Gemini yoki Claude).
+Tituldagi qo'lda yozilgan javoblarni AI bilan o'qish (Google Gemini); Ona tili essesi — Claude.
 
 Skaner yozma katakni (36a, 36b …) rasm qilib qirqadi. Bu modul bitta o'quvchining hamma kataklarini
 bitta so'rovda AI'ga yuboradi va har birida nima yozilganini (matn) va AI qanchalik ishonchli
@@ -7,15 +7,16 @@ o'qiganini qaytaradi. AI kalitni ko'rmaydi — yozilmagan to'g'ri javobni "ko'ri
 Solishtirish va baho qo'yish serverning o'zida (main.py): AI aniq o'qigan va kalitga mos javob — ✓,
 qolganini o'qituvchi tekshiradi.
 
-Sozlash (Render → Environment) — qaysi kalit bo'lsa, o'sha ishlatiladi (ikkalasi bo'lsa — Gemini):
+Sozlash (Render → Environment):
   GEMINI_API_KEY    — Google AI Studio kaliti (aistudio.google.com). Bepul tarifda kunlik/daqiqalik
                       cheklov bor; bepul tarifda Google yuborilgan rasmlardan o'z mahsulotlari uchun
                       foydalanadi (shartlari: aistudio.google.com/docs/terms).
   GEMINI_MODEL      — ixtiyoriy, standart: gemini-3.6-flash
   ANTHROPIC_API_KEY — Claude API kaliti (console.anthropic.com), pullik.
   AI_MODEL          — ixtiyoriy, standart: claude-opus-5-5
-  AI_PROVIDER       — ixtiyoriy: "gemini" yoki "anthropic" (ikkala kalit bo'lsa, qaysi biri)
-Kalit bo'lmasa — AI o'chiq: o'qituvchi hamma yozma javobni o'zi baholaydi.
+Titul kataklarini FAQAT Gemini o'qiydi (arzon); Ona tili essesini (rasmni matnga aylantirish va baholash)
+FAQAT Claude tekshiradi — Gemini'ga zaxira sifatida ham o'tmaydi.
+GEMINI_API_KEY bo'lmasa — titul kataklarini o'qituvchi o'zi baholaydi; ANTHROPIC_API_KEY bo'lmasa — esseni.
 Yuboriladigan narsa — faqat katak rasmlari va savol raqamlari (o'quvchi ismi, sinfi, ID'si ketmaydi).
 """
 
@@ -83,18 +84,28 @@ class AIReadError(Exception):
     """AI javob bermadi yoki javobini ishlatib bo'lmaydi — kataklar o'qituvchiga qoladi."""
 
 
-def ai_provider() -> str | None:
-    """Ishlatiladigan AI: "gemini", "anthropic" yoki None (kalit yo'q — AI o'chiq)."""
+def _ai_keys() -> dict[str, bool]:
+    return {"gemini": bool(os.getenv("GEMINI_API_KEY")), "anthropic": bool(os.getenv("ANTHROPIC_API_KEY"))}
 
-    keys = {"gemini": bool(os.getenv("GEMINI_API_KEY")), "anthropic": bool(os.getenv("ANTHROPIC_API_KEY"))}
-    chosen = os.getenv("AI_PROVIDER", "").strip().lower()
-    if keys.get(chosen):
-        return chosen
-    return "gemini" if keys["gemini"] else "anthropic" if keys["anthropic"] else None
+
+def ai_provider() -> str | None:
+    """Titul kataklarini o'qiydigan AI: faqat "gemini" yoki None (AI o'chiq). Claude bu ishga olinmaydi."""
+
+    return "gemini" if _ai_keys()["gemini"] else None
 
 
 def ai_enabled() -> bool:
     return ai_provider() is not None
+
+
+def essay_provider() -> str | None:
+    """Ona tili essesini (rasm → matn va baho) tekshiradigan AI: faqat Claude ("anthropic") yoki None."""
+
+    return "anthropic" if _ai_keys()["anthropic"] else None
+
+
+def essay_ai_enabled() -> bool:
+    return essay_provider() is not None
 
 
 def read_boxes(subject: str, boxes: list[tuple[str, str]]) -> dict[str, tuple[str, bool]]:
@@ -110,8 +121,6 @@ def read_boxes(subject: str, boxes: list[tuple[str, str]]) -> dict[str, tuple[st
     try:
         if provider == "gemini":
             answers = _read_with_gemini(subject, boxes)
-        elif provider == "anthropic":
-            answers = _read_with_claude(subject, boxes)
         else:
             raise AIReadError("AI kaliti sozlanmagan")
     except AIReadError as error:
@@ -289,46 +298,6 @@ def _get_client():
     return _client
 
 
-def _read_with_claude(subject: str, boxes: list[tuple[str, str]]) -> list:
-    import anthropic
-
-    content: list[dict] = [{"type": "text", "text": f"Subject: {subject}. Answer boxes:"}]
-    for label, image in boxes:
-        media_type, data = _split_data_url(image)
-        content.append({"type": "text", "text": f"{label}:"})
-        content.append({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}})
-    content.append({"type": "text", "text": "Transcribe every box."})
-
-    try:
-        response = _get_client().beta.messages.create(
-            model=AI_MODEL,
-            max_tokens=4096,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": content}],
-            # Oddiy o'qish ishi — chuqur fikrlash shart emas (tezroq va arzonroq)
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
-            # Xavfsizlik filtri so'rovni rad etsa — Anthropic tavsiya qilgan boshqa model bilan qayta urinadi
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        )
-    except anthropic.APIConnectionError as error:
-        raise AIReadError("AI bilan aloqa yo'q") from error
-    except anthropic.RateLimitError as error:
-        raise AIReadError("AI band (so'rovlar chegarasi)") from error
-    except anthropic.APIStatusError as error:
-        log.warning("AI xatosi %s: %s", error.status_code, error.message)
-        raise AIReadError(f"AI xatosi ({error.status_code})") from error
-
-    if response.stop_reason == "refusal":
-        raise AIReadError("AI so'rovni rad etdi")
-    if response.stop_reason == "max_tokens":
-        raise AIReadError("AI javobi chala qoldi")
-    usage = response.usage
-    log.info("Claude o'qidi: %d katak, model %s, tokenlar %s/%s", len(boxes), response.model,
-             usage.input_tokens, usage.output_tokens)
-    return _parse_answers(next((block.text for block in response.content if block.type == "text"), ""))
-
-
 # ---------- Qog'ozga yozilgan esseni matnga aylantirish ----------
 #
 # O'quvchi esseni varaqqa qo'lda yozib, rasmini yuklaydi. AI uni SO'ZMA-SO'Z ko'chiradi — imlo va
@@ -359,11 +328,8 @@ def transcribe_essay(subject: str, image: str) -> str:
 
     global last_error
     media_type, data = _split_data_url(image)
-    provider = ai_provider()
     try:
-        if provider == "gemini":
-            raw = _essay_ocr_with_gemini(subject, media_type, data)
-        elif provider == "anthropic":
+        if essay_provider() == "anthropic":
             raw = _essay_ocr_with_claude(subject, media_type, data)
         else:
             raise AIReadError("AI kaliti sozlanmagan")
@@ -379,51 +345,6 @@ def transcribe_essay(subject: str, image: str) -> str:
         raise
     last_error = None
     return result.strip()[:10000]
-
-
-def _essay_ocr_with_gemini(subject: str, media_type: str, data: str) -> str:
-    body = {
-        "systemInstruction": {"parts": [{"text": ESSAY_OCR_PROMPT}]},
-        "contents": [{"role": "user", "parts": [
-            {"text": f"Subject: {subject}. Handwritten essay page:"},
-            {"inlineData": {"mimeType": media_type, "data": data}},
-            {"text": "Transcribe this page exactly as written."},
-        ]}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "responseJsonSchema": _gemini_schema(ESSAY_OCR_SCHEMA),
-            "maxOutputTokens": 8192,
-        },
-    }
-    headers = {"x-goog-api-key": os.getenv("GEMINI_API_KEY", ""), "Content-Type": "application/json"}
-    models = [GEMINI_MODEL] + ([GEMINI_FALLBACK_MODEL] if GEMINI_FALLBACK_MODEL not in ("", GEMINI_MODEL) else [])
-    quota_over = False
-    for model in models:
-        response, quota_over = _gemini_call(GEMINI_URL.format(model=model), body, headers)
-        if response.status_code in (404, 429, 500, 502, 503, 504) and model != models[-1]:
-            log.warning("Gemini %s ishlamadi (%s) — zaxira model %s", model, response.status_code, models[-1])
-            continue
-        break
-    if response.status_code != 200:
-        if quota_over:
-            raise AIReadError("AI cheklovi tugadi — matnni o'zingiz yozing yoki keyinroq urinib ko'ring")
-        message = _gemini_error(response)
-        log.warning("Gemini xatosi %s: %s", response.status_code, message)
-        raise AIReadError(f"Gemini xatosi ({response.status_code}): {message}")
-
-    payload = response.json()
-    if payload.get("promptFeedback", {}).get("blockReason"):
-        raise AIReadError(f"Gemini so'rovni rad etdi ({payload['promptFeedback']['blockReason']})")
-    candidates = payload.get("candidates") or []
-    if not candidates:
-        raise AIReadError("Gemini javob bermadi")
-    finish = candidates[0].get("finishReason", "STOP")
-    if finish not in ("STOP", "FINISH_REASON_UNSPECIFIED"):
-        raise AIReadError(f"Gemini javobi to'liq emas ({finish})")
-    usage = payload.get("usageMetadata", {})
-    log.info("Gemini esse rasmini o'qidi: tokenlar %s/%s", usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
-    return "".join(part.get("text", "") for part in candidates[0].get("content", {}).get("parts", [])
-                   if not part.get("thought"))
 
 
 def _essay_ocr_with_claude(subject: str, media_type: str, data: str) -> str:
@@ -508,11 +429,8 @@ def grade_essay(subject: str, text: str, max_score: int, topic: str) -> tuple[in
     system = ESSAY_PROMPT.format(max_score=max_score, scheme=scheme)
     user_text = (f"Subject: {subject}. Maximum score: {max_score}.\n\n<topic>\n{topic}\n</topic>\n\n"
                  f"Student's essay:\n<essay>\n{text}\n</essay>")
-    provider = ai_provider()
     try:
-        if provider == "gemini":
-            raw = _essay_with_gemini(system, user_text)
-        elif provider == "anthropic":
+        if essay_provider() == "anthropic":
             raw = _essay_with_claude(system, user_text)
         else:
             raise AIReadError("AI kaliti sozlanmagan")
@@ -535,47 +453,6 @@ def _parse_essay(text: str, max_score: int) -> tuple[int, str]:
     except (ValueError, KeyError, TypeError) as error:
         raise AIReadError("AI javobi tushunarsiz") from error
     return max(0, min(max_score, score)), comment[:2000]
-
-
-def _essay_with_gemini(system: str, user_text: str) -> str:
-    body = {
-        "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "responseJsonSchema": _gemini_schema(ESSAY_SCHEMA),
-            "maxOutputTokens": 8192,
-        },
-    }
-    headers = {"x-goog-api-key": os.getenv("GEMINI_API_KEY", ""), "Content-Type": "application/json"}
-    models = [GEMINI_MODEL] + ([GEMINI_FALLBACK_MODEL] if GEMINI_FALLBACK_MODEL not in ("", GEMINI_MODEL) else [])
-    quota_over = False
-    for model in models:
-        response, quota_over = _gemini_call(GEMINI_URL.format(model=model), body, headers)
-        if response.status_code in (404, 429, 500, 502, 503, 504) and model != models[-1]:
-            log.warning("Gemini %s ishlamadi (%s) — zaxira model %s", model, response.status_code, models[-1])
-            continue
-        break
-    if response.status_code != 200:
-        if quota_over:
-            raise AIReadError("Gemini bepul cheklovi tugadi — keyinroq qayta urinib ko'ring")
-        message = _gemini_error(response)
-        log.warning("Gemini xatosi %s: %s", response.status_code, message)
-        raise AIReadError(f"Gemini xatosi ({response.status_code}): {message}")
-
-    data = response.json()
-    if data.get("promptFeedback", {}).get("blockReason"):
-        raise AIReadError(f"Gemini so'rovni rad etdi ({data['promptFeedback']['blockReason']})")
-    candidates = data.get("candidates") or []
-    if not candidates:
-        raise AIReadError("Gemini javob bermadi")
-    finish = candidates[0].get("finishReason", "STOP")
-    if finish not in ("STOP", "FINISH_REASON_UNSPECIFIED"):
-        raise AIReadError(f"Gemini javobi to'liq emas ({finish})")
-    usage = data.get("usageMetadata", {})
-    log.info("Gemini esseni baholadi: tokenlar %s/%s", usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
-    return "".join(part.get("text", "") for part in candidates[0].get("content", {}).get("parts", [])
-                   if not part.get("thought"))
 
 
 def _essay_with_claude(system: str, user_text: str) -> str:

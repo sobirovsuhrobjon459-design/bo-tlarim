@@ -302,6 +302,9 @@ class Test(Base):
     # Esseni kim baholaydi: False — o'qituvchi, True — AI (o'quvchi topshirgach ballni o'zi qo'yadi,
     # o'qituvchi istalgan vaqtda o'zgartira oladi)
     essay_ai: Mapped[bool] = mapped_column(default=False)
+    # Bepul testda AI esse tekshiruvi pulini kim to'laydi: "teacher" — test tuzuvchi balansidan (har esse uchun),
+    # "student" — o'quvchi testni boshlashdan oldin Payme/Click orqali to'laydi (pul platformaga, ulush yo'q)
+    essay_fee_payer: Mapped[str] = mapped_column(String(10), default="teacher")
     # Esse mavzusi: AI baholasa — majburiy (AI mavzuga moslikni tekshiradi), o'quvchiga test ichida ko'rinadi
     essay_topic: Mapped[str | None] = mapped_column(Text, default=None)
 
@@ -1632,6 +1635,8 @@ class TestIn(BaseModel):
     essay: bool = False
     # Esseni AI baholasinmi (faqat essay=True bo'lsa); AI uchun esse mavzusi majburiy
     essay_ai: bool = False
+    # Bepul testda AI esse tekshiruvi pulini kim to'laydi: o'qituvchi (balansidan) yoki o'quvchi (testdan oldin)
+    essay_fee_payer: Literal["teacher", "student"] = "teacher"
     # Mavzu — vaziyat matni bilan birga (Milliy sertifikatda bir necha jumla): 300 belgi kamlik qilardi
     essay_topic: str | None = Field(None, max_length=2000)
     # dtm — Oliygohga kirish (DTM) testi: 90 savol, natija DTM bali bilan (fan — "DTM testi")

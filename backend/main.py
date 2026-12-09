@@ -281,6 +281,7 @@ def _add_missing_columns() -> None:
             "sheet_serial": "INTEGER DEFAULT 0",
             "essay_max": "INTEGER",
             "essay_ai": "BOOLEAN DEFAULT FALSE",
+            "essay_fee_payer": "VARCHAR(10) DEFAULT 'teacher'",
             "essay_topic": "TEXT",
             "test_type": "VARCHAR(15) DEFAULT 'rash'",
             "closed_at": "TIMESTAMP",
@@ -6301,8 +6302,20 @@ def _get_test_by_code(db: Session, code: str, user: User) -> Test:
     return test
 
 
+def _essay_fee_by_student(test: Test) -> bool:
+    """Bepul test, esseni AI tekshiradi va uning pulini o'quvchi to'laydi (testni boshlashdan oldin)."""
+    return test.price <= 0 and bool(test.essay_ai) and test.essay_fee_payer == "student"
+
+
+def _student_price(test: Test) -> int:
+    """O'quvchi testni boshlashdan oldin to'laydigan summa: test narxi yoki (bepul testda) AI esse tekshiruvi puli."""
+    if test.price > 0:
+        return test.price
+    return AI_ESSAY_PRICE if _essay_fee_by_student(test) else 0
+
+
 def _is_paid(db: Session, user: User, test: Test) -> bool:
-    if test.price == 0:
+    if _student_price(test) == 0:
         return True
     payment = db.scalar(
         select(Payment.id).where(Payment.user_id == user.id, Payment.test_id == test.id, Payment.status == "paid")
@@ -8820,6 +8833,13 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
     essay_topic = (body.essay_topic or "").strip()
     if essay_on and not essay_topic:
         raise HTTPException(status_code=422, detail="Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi")
+    # Esse pulini o'quvchi to'lashi — faqat bepul testda AI tekshirganda (pullik testda AI tekshiruvi bepul)
+    essay_fee_payer = "student" if essay_by_ai and body.price == 0 and body.essay_fee_payer == "student" else "teacher"
+    if essay_fee_payer == "student" and not _can_sell_tests(teacher):
+        raise HTTPException(
+            status_code=422,
+            detail="Esse pulini o'quvchi to'lashi uchun Payme/Click kerak — hozircha ulanmagan. Pulni o'zingiz to'lashni tanlang",
+        )
 
     code = _new_test_code(db)
 
@@ -8839,6 +8859,7 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
         end_time=end_time,
         essay_max=essay_max(body.subject) if body.essay else None,
         essay_ai=essay_by_ai,
+        essay_fee_payer=essay_fee_payer,
         essay_topic=essay_topic if essay_on else None,
         test_type=body.test_type,
         questions=[Question(**question.model_dump()) for question in body.questions] if body.mode == "full" else [],
@@ -9588,7 +9609,7 @@ def _essay_review(test: Test, attempt: Attempt) -> dict | None:
     """Esse: raqami, maksimal bali, qo'yilgan ball (None — baholanmagan) va o'quvchi yozgan matn."""
     if not test.essay_max:
         return None
-    from .ai_reader import ai_enabled
+    from .ai_reader import essay_ai_enabled
 
     text_value = attempt.essay_text or ""
     return {
@@ -9600,12 +9621,13 @@ def _essay_review(test: Test, attempt: Attempt) -> dict | None:
         "photos": len(_essay_photo_pages(object_session(attempt), attempt.id)),  # qog'ozdagi esse rasmlari
         # AI taklifi: o'qituvchi "AI bilan baholash" ni bosganda to'ladi
         "topic": test.essay_topic,
-        "ai_enabled": ai_enabled(),
+        "ai_enabled": essay_ai_enabled(),
         "ai_auto": bool(test.essay_ai),  # AI baholaydigan test: topshirilgach ballni AI o'zi qo'yadi
         "ai_score": attempt.essay_ai_score,
         "ai_comment": attempt.essay_ai_comment,
         # Bepul testda AI tekshiruvi pullik: har esse — AI_ESSAY_PRICE so'm (test tuzuvchi balansidan, bir marta)
-        "ai_fee": AI_ESSAY_PRICE if test.price == 0 else 0,
+        # O'quvchi to'laydigan testda — o'qituvchidan olinmaydi
+        "ai_fee": AI_ESSAY_PRICE if test.price == 0 and not _essay_fee_by_student(test) else 0,
         "ai_paid": bool(attempt.essay_ai_paid),
     }
 
@@ -9649,7 +9671,8 @@ def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> bool:
     baholaydi). Natija: shu chaqiruvda pul yechildimi.
     """
 
-    if test.price > 0 or attempt.essay_ai_paid or not test.teacher:
+    # Pullik testda — bepul; o'quvchi to'laydigan testda pulni o'quvchi testdan oldin to'lagan
+    if test.price > 0 or _essay_fee_by_student(test) or attempt.essay_ai_paid or not test.teacher:
         return False
     if not withdraw_balance(test.teacher, AI_ESSAY_PRICE):
         raise EssayFeeError(
@@ -9665,10 +9688,10 @@ def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> bool:
 def _submit_essay_ai(session: Session) -> None:
     """Topshirilgan esselar bazaga yozilgach — fonda AI navbatiga (testda "AI orqali tekshirish" yoqilgan bo'lsa)."""
 
-    from .ai_reader import ai_enabled
+    from .ai_reader import essay_ai_enabled
 
     attempt_ids = session.info.pop("essay_ai", None)
-    if attempt_ids and ai_enabled():
+    if attempt_ids and essay_ai_enabled():
         for attempt_id in sorted(attempt_ids):
             _ai_pool.submit(_ai_grade_essay, attempt_id)
 
@@ -9711,7 +9734,7 @@ def essay_ai_grade(
     AI bahosi ballga yoziladi — o'qituvchi uni keyin o'zgartira oladi (PUT .../essay).
     """
 
-    from .ai_reader import AIReadError, ai_enabled
+    from .ai_reader import AIReadError, essay_ai_enabled
 
     test = _get_own_test(db, teacher, test_id)
     if not test.essay_max:
@@ -9724,7 +9747,7 @@ def essay_ai_grade(
     text_value = (attempt.essay_text or "").strip()
     if not text_value:
         raise HTTPException(status_code=400, detail="Esse ilovada yozilmagan — AI faqat ilovada yozilgan esseni baholaydi")
-    if not ai_enabled():
+    if not essay_ai_enabled():
         raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
 
     try:
@@ -10593,8 +10616,8 @@ def save_scanned_sheet(
 # ---------- Yozma javoblar (titulda qo'lda yozilgan) ----------
 # Skaner yozma katakni o'qimaydi — rasm qilib saqlaydi. O'qituvchi savolma-savol (36a: hamma
 # o'quvchilar) rasmga qarab ✓ yoki ✗ qo'yadi; baho natija va Rasch'ga o'tadi. Bo'sh katak o'zi ✗.
-# AI ulangan bo'lsa (ANTHROPIC_API_KEY), kataklarni Claude o'qiydi: aniq o'qilgan va kalitga mos
-# javob — o'zi ✓; qolganlari (shubhali, mos emas) o'qituvchiga AI o'qigan matn bilan ko'rsatiladi.
+# GEMINI_API_KEY bo'lsa, kataklarni FAQAT Gemini o'qiydi (Claude — faqat esse uchun): aniq o'qilgan javob
+# kalit bilan solishtiriladi (mos — ✓, mos emas — ✗); shubhalilari o'qituvchiga AI o'qigan matn bilan ko'rsatiladi.
 
 WRITTEN_IMAGE_LIMIT = 300_000  # bitta katak rasmi (base64 matni) — ko'pi bilan
 _ai_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai-read")
@@ -12187,7 +12210,9 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "subject": test.subject,
         "count": _question_count(test),
         "duration": test.duration,
-        "price": test.price,
+        # Bepul testda esse pulini o'quvchi to'lasa — narx o'rnida AI tekshiruvi puli (essay_fee: True)
+        "price": _student_price(test),
+        "essay_fee": _essay_fee_by_student(test),
         "paid": _is_paid(db, user, test),
         # Karta orqali to'lov: o'qituvchi kartasi va o'quvchining tekshirilayotgan cheki
         # Click/Payme ulangan bo'lsa pul platformaga tushadi — karta ko'rsatilmaydi
@@ -12217,7 +12242,8 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
     if _is_paid(db, user, test):
         return {"paid": True}
 
-    if test.price <= 0:
+    price = _student_price(test)  # bepul testda — AI esse tekshiruvi puli (o'quvchi to'lasa)
+    if price <= 0:
         return {"paid": True}  # bepul test — to'lovning hojati yo'q
 
     _require_provider(provider)
@@ -12234,8 +12260,8 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
     # o'z tizimida qoladi, yangi tizimga alohida buyurtma ochiladi (bitta buyurtmani ikki tizim to'lamasin)
     started_elsewhere = payment is not None and payment.provider != provider and bool(
         payment.payme_transaction_id or payment.click_trans_id)
-    if not payment or payment.amount != test.price or started_elsewhere:
-        payment = Payment(user_id=user.id, test_id=test.id, amount=test.price, status="pending", provider=provider)
+    if not payment or payment.amount != price or started_elsewhere:
+        payment = Payment(user_id=user.id, test_id=test.id, amount=price, status="pending", provider=provider)
         db.add(payment)
         db.commit()
     elif payment.provider != provider:
@@ -12798,9 +12824,10 @@ class EssayPhotoIn(BaseModel):
 
 
 def _ai_on() -> bool:
-    from .ai_reader import ai_enabled
+    """Esse uchun AI ulanganmi (Ona tili essesini Claude tekshiradi — qarang: ai_reader.essay_provider)."""
+    from .ai_reader import essay_ai_enabled
 
-    return ai_enabled()
+    return essay_ai_enabled()
 
 
 def _essay_photo_pages(db: Session, attempt_id: int) -> list[int]:
@@ -12838,9 +12865,9 @@ def upload_essay_photo(
     db.add(EssayImage(attempt_id=attempt.id, page=body.page, image=body.image))
     db.commit()  # AI kutilayotganda urinish qulflanib turmasin — rasm avval saqlanadi
 
-    from .ai_reader import AIReadError, ai_enabled, transcribe_essay
+    from .ai_reader import AIReadError, essay_ai_enabled, transcribe_essay
 
-    use_ai = bool(test.essay_ai) and ai_enabled()
+    use_ai = bool(test.essay_ai) and essay_ai_enabled()
     text, error = "", None
     if use_ai:
         try:
@@ -19228,6 +19255,11 @@ def _payme_apply_paid(order) -> None:
         _grant_purchase(order)
         return
 
+    if order.test.price <= 0:
+        # Bepul testda o'quvchi to'lagan AI esse tekshiruvi puli — to'liq platformaniki, o'qituvchiga ulush yo'q
+        order.teacher_share = 0
+        return
+
     db = object_session(order)
     percent = _commission_percent(db, order.test.teacher)
     share = _teacher_share(order.amount, percent)
@@ -19613,7 +19645,7 @@ def _admin_ai_status(db: Session, since: dict) -> dict:
 
     from . import ai_reader
 
-    provider = ai_reader.ai_provider()
+    provider = ai_reader.essay_provider()  # bu blok esselar haqida (faqat Claude); titulni faqat Gemini o'qiydi
     essay_done = (Attempt.status == "done", Attempt.essay_ai_score.is_not(None))
     graded = {
         key: db.scalar(
@@ -19634,7 +19666,7 @@ def _admin_ai_status(db: Session, since: dict) -> dict:
     return {
         "enabled": provider is not None,
         "provider": provider,
-        "model": (ai_reader.GEMINI_MODEL if provider == "gemini" else ai_reader.AI_MODEL) if provider else None,
+        "model": ai_reader.AI_MODEL if provider else None,
         "keys": {"gemini": bool(os.getenv("GEMINI_API_KEY")), "anthropic": bool(os.getenv("ANTHROPIC_API_KEY"))},
         "essay_tests": db.scalar(select(func.count()).select_from(Test).where(Test.essay_ai.is_(True))) or 0,
         "essays_graded": graded,

@@ -4504,7 +4504,7 @@ def test_esse_qogozdagi_rasmi_yuklanadi_va_matnga_aylanadi():
 
     original = ai_reader.transcribe_essay, os.environ.pop("GEMINI_API_KEY", None), os.environ.pop("ANTHROPIC_API_KEY", None)
     original_grade = ai_reader.grade_essay
-    os.environ["GEMINI_API_KEY"] = "test"
+    os.environ["ANTHROPIC_API_KEY"] = "test"  # esseni faqat Claude tekshiradi
     calls = []
 
     def fake_transcribe(subject, image):
@@ -4548,7 +4548,7 @@ def test_esse_qogozdagi_rasmi_yuklanadi_va_matnga_aylanadi():
     finally:
         restore()
         ai_reader.transcribe_essay, ai_reader.grade_essay = original[0], original_grade
-        os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
         for name, value in (("GEMINI_API_KEY", original[1]), ("ANTHROPIC_API_KEY", original[2])):
             if value is not None:
                 os.environ[name] = value
@@ -4577,7 +4577,7 @@ def test_oqituvchi_tekshiradigan_essening_rasmi_aiga_yuborilmaydi():
                           essay_topic="Ona yurt")
 
     original = ai_reader.transcribe_essay, os.environ.pop("GEMINI_API_KEY", None), os.environ.pop("ANTHROPIC_API_KEY", None)
-    os.environ["GEMINI_API_KEY"] = "test"  # AI ulangan — baribir ishlatilmasligi kerak
+    os.environ["ANTHROPIC_API_KEY"] = "test"  # AI (Claude) ulangan — baribir ishlatilmasligi kerak
     calls = []
     ai_reader.transcribe_essay = lambda subject, image: calls.append(subject) or "AI o'qigan matn"
     image = "data:image/jpeg;base64," + "B" * 200
@@ -4597,7 +4597,7 @@ def test_oqituvchi_tekshiradigan_essening_rasmi_aiga_yuborilmaydi():
     finally:
         restore()
         ai_reader.transcribe_essay = original[0]
-        os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
         for name, value in (("GEMINI_API_KEY", original[1]), ("ANTHROPIC_API_KEY", original[2])):
             if value is not None:
                 os.environ[name] = value
@@ -4712,7 +4712,7 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
 
     original = ai_reader.grade_essay, os.environ.pop("GEMINI_API_KEY", None), os.environ.pop("ANTHROPIC_API_KEY", None)
     calls = []
-    os.environ["GEMINI_API_KEY"] = "test"
+    os.environ["ANTHROPIC_API_KEY"] = "test"  # esseni faqat Claude tekshiradi
     def fake_grade(subject, text, max_score, topic):
         calls.append((subject, text, max_score, topic))
         return (18, "Puxta") if len(text.split()) > 100 else (3, "Mavzu ochilmagan")
@@ -4811,13 +4811,13 @@ def test_esse_ai_orqali_tekshirilsa_ballni_ozi_qoyadi():
         # Boshqa o'qituvchi so'ray olmaydi; AI ulanmagan bo'lsa — aniq xabar
         register_teacher(556)
         assert client.post(url("ai", "essay/ai"), headers=as_user(556)).status_code in (403, 404)
-        os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
         assert client.post(url("ai", "essay/ai"), headers=teacher).status_code == 400
         assert client.get(url("ai"), headers=teacher).json()["essay"]["ai_enabled"] is False
     finally:
         restore()
         ai_reader.grade_essay = original[0]
-        os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
         for name, value in (("GEMINI_API_KEY", original[1]), ("ANTHROPIC_API_KEY", original[2])):
             if value is not None:
                 os.environ[name] = value
@@ -6127,6 +6127,38 @@ def test_javoblar_kaliti_kartochkalar_pdf_va_rasm():
         main._send_photo_album = saved_album
     assert response.status_code == 200 and response.json()["pages"] == 1, response.text
     assert sent and "javoblar kaliti" in sent[0][2] and "tarqatmang" in sent[0][2], sent
+
+
+def test_claude_faqat_ona_tili_essesini_tekshiradi():
+    """Esseni (rasm → matn, baho) faqat Claude, titul kataklarini faqat Gemini tekshiradi — bir-biriga o'tmaydi."""
+
+    from backend import ai_reader
+
+    names = ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "AI_PROVIDER", "ESSAY_AI_PROVIDER")
+    saved = {name: os.environ.pop(name, None) for name in names}
+
+    def state(**env):
+        for name in names:
+            os.environ.pop(name, None)
+        os.environ.update(env)
+        return ai_reader.essay_provider(), ai_reader.ai_provider()
+
+    try:
+        assert state() == (None, None)
+        assert state(ANTHROPIC_API_KEY="k") == ("anthropic", None)  # titul Claude'ga ketmaydi
+        assert state(ANTHROPIC_API_KEY="k", GEMINI_API_KEY="g") == ("anthropic", "gemini")
+        assert state(GEMINI_API_KEY="g") == (None, "gemini")  # esse Gemini'ga ketmaydi
+        assert state(ANTHROPIC_API_KEY="k", GEMINI_API_KEY="g", ESSAY_AI_PROVIDER="gemini") == ("anthropic", "gemini")
+        assert state(ANTHROPIC_API_KEY="k", AI_PROVIDER="anthropic") == ("anthropic", None)  # eski sozlama ta'sir qilmaydi
+        assert state(ANTHROPIC_API_KEY="k", GEMINI_API_KEY="g", AI_PROVIDER="anthropic") == ("anthropic", "gemini")
+        state(ANTHROPIC_API_KEY="k")
+        assert ai_reader.essay_ai_enabled() and not ai_reader.ai_enabled()
+        state(GEMINI_API_KEY="g")
+        assert ai_reader.ai_enabled() and not ai_reader.essay_ai_enabled()
+    finally:
+        for name in names:
+            os.environ.pop(name, None)
+        os.environ.update({name: value for name, value in saved.items() if value is not None})
 
 
 def test_dtm_kaliti_fanlar_boyicha_ustunlarda():

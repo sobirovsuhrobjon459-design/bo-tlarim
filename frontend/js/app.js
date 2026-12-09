@@ -9442,17 +9442,20 @@ function adminSignupFunnel(funnel) {
     </div>`;
 }
 
-// 🤖 AI holati: esse va yozma javoblarni kim tekshiryapti (Gemini / Claude), xato bormi
+// 🤖 AI holati: esseni Claude tekshiradi, titul yozma javoblarini Gemini o'qiydi; xato bormi
 function adminAiCard(ai) {
   if (!ai) return "";
   const names = { gemini: "Google Gemini", anthropic: "Claude" };
   const keyLine = (name, on) => `<span class="admin-key${on ? " is-on" : ""}"><i></i>${name} kaliti</span>`;
   const line = (label, value) => `<div class="admin-fact"><span>${label}</span><b>${value}</b></div>`;
   const status = ai.enabled
-    ? `<p style="margin:4px 0 0">🟢 Ulangan: <b>${names[ai.provider] || ai.provider}</b>
+    ? `<p style="margin:4px 0 0">🟢 Esse: <b>${names[ai.provider] || ai.provider}</b>
          <span class="subtitle">(${escapeHtml(ai.model || "")})</span></p>`
-    : `<p style="margin:4px 0 0">⚪ AI o'chiq — esse va yozma javoblarni o'qituvchi o'zi tekshiradi.</p>
-       ${adminHint("Yoqish: Render → Environment bo'limiga GEMINI_API_KEY (bepul, aistudio.google.com) yoki ANTHROPIC_API_KEY (Claude, pullik) qo'shing.")}`;
+    : `<p style="margin:4px 0 0">⚪ Esse uchun AI o'chiq — esseni o'qituvchi o'zi baholaydi.</p>
+       ${adminHint("Esseni faqat Claude tekshiradi: Render → Environment bo'limiga ANTHROPIC_API_KEY qo'shing.")}`;
+  const titulHint = adminHint(
+    "Titul yozma javoblarini (36–44) faqat Gemini o'qiydi — GEMINI_API_KEY " + (ai.keys?.gemini ? "ulangan." : "yo'q, o'qituvchi o'zi tekshiradi.")
+  );
   const error = ai.last_error
     ? `<p class="subtitle" style="margin:10px 0 0;color:var(--color-danger, #d33)">
          ⚠️ Oxirgi xato: ${escapeHtml(ai.last_error.message || "")}
@@ -9468,6 +9471,7 @@ function adminAiCard(ai) {
         <div class="admin-keys">
           ${keyLine("Gemini", ai.keys?.gemini)}${keyLine("Claude", ai.keys?.anthropic)}
         </div>
+        ${titulHint}
         ${line("AI tekshiradigan esseli testlar", formatNumber(ai.essay_tests || 0))}
         ${line("AI baholagan esselar: bugun", formatNumber(graded.today || 0))}
         ${line("— oxirgi 7 kun", formatNumber(graded.week || 0))}
@@ -11071,7 +11075,11 @@ function renderTestFound(test) {
     document.getElementById("test-code-input").value = test.code;
   }
 
-  const priceLabel = test.price ? `${formatNumber(test.price)} so'm` : "Bepul";
+  const priceLabel = test.essay_fee
+    ? `Esse AI tekshiruvi — ${formatNumber(test.price)} so'm`
+    : test.price
+      ? `${formatNumber(test.price)} so'm`
+      : "Bepul";
 
   const now = new Date();
   let blockedMessage = "";
@@ -11203,7 +11211,12 @@ function studentPaymentHtml(test) {
   if (!cardBlock && !providerButtons) {
     return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme/Click ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
   }
-  return `${cardBlock}${providerButtons}${providerButtons ? recheck : ""}`;
+  // Bepul test, lekin esseni AI tekshiradi va uning pulini o'quvchi to'laydi
+  const essayNote = test.essay_fee
+    ? `<p class="subtitle" style="margin:0 0 8px">🤖 Test bepul. ${formatNumber(test.price)} so'm — essengizni AI tekshirishi uchun
+         (ball va izoh). Bir marta to'lanadi.</p>`
+    : "";
+  return `${essayNote}${cardBlock}${providerButtons}${providerButtons ? recheck : ""}`;
 }
 
 function wireStudentCardPayment(test) {
@@ -13401,10 +13414,26 @@ function renderNewTestForm(testType, draft = {}) {
         ${
           offline
             ? ""
-            : `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;color:#d97706;${essayMode === "ai" ? "" : "display:none"}">⚠️ <b>Pullik xizmat.</b>
-          Bepul testda AI tekshirgan har bir esse — 1 000 so'm, pul hisobingizdan (bosh sahifadagi «Pul hisobi») yechiladi.
-          Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.
-          AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>`
+            : draft.paid
+              ? `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;${essayMode === "ai" ? "" : "display:none"}">
+          Pullik testda AI tekshiruvi bepul. AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>`
+              : `<div id="essay-ai-warning" style="margin:8px 0 0;${essayMode === "ai" ? "" : "display:none"}">
+          <p class="subtitle" style="margin:0;color:#d97706">⚠️ <b>Pullik xizmat:</b> AI tekshirgan har bir esse — 1 000 so'm.
+            Kim to'laydi?</p>
+          <label class="setting-row" style="margin-top:6px">
+            <input type="radio" name="essay-fee" value="teacher" ${draft.essayFee === "student" ? "" : "checked"} />
+            <span><b>Men to'layman</b>
+              <p class="subtitle" style="margin:2px 0 0">Pul hisobingizdan (bosh sahifadagi «Pul hisobi») yechiladi.
+                Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.</p></span>
+          </label>
+          <label class="setting-row" style="margin-top:6px">
+            <input type="radio" name="essay-fee" value="student" ${draft.essayFee === "student" ? "checked" : ""} />
+            <span><b>O'quvchi to'laydi</b>
+              <p class="subtitle" style="margin:2px 0 0">Har bir o'quvchi testni boshlashdan oldin 1 000 so'mni
+                Payme yoki Click orqali to'laydi.</p></span>
+          </label>
+          <p class="subtitle" style="margin:6px 0 0">AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>
+        </div>`
         }
       </div>
       <p class="subtitle" style="margin:10px 0 0;font-size:12px">Esseli testda umumiy ball =
@@ -13835,6 +13864,7 @@ function collectTestFormDraft() {
     msFormat: Boolean(document.getElementById("field-ms-format")?.checked),
     essayMode: document.querySelector('input[name="essay-mode"]:checked')?.value || "",
     essayTopic: document.getElementById("field-essay-topic")?.value || "",
+    essayFee: document.querySelector('input[name="essay-fee"]:checked')?.value || "teacher",
     answers,
   };
 }
@@ -14065,6 +14095,12 @@ async function saveNewTest() {
     document.getElementById("field-essay-topic")?.focus();
     throw new Error("Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi");
   }
+  // Bepul testda AI esse puli: o'qituvchi (balansidan) yoki o'quvchi (testdan oldin Payme/Click orqali)
+  const essayFeePayer =
+    essayShown && essayByAi && !isPaid ? document.querySelector('input[name="essay-fee"]:checked')?.value || "teacher" : "teacher";
+  if (essayFeePayer === "student" && !newTestCanSell) {
+    throw new Error("Esse pulini o'quvchi to'lashi uchun Payme/Click kerak — hozircha ulanmagan. «Men to'layman» ni tanlang");
+  }
 
   const body = {
     title: titleValue,
@@ -14086,6 +14122,7 @@ async function saveNewTest() {
     test_type: { boshlangich: "boshlangich", dtm: "dtm" }[document.getElementById("field-type").value] || "rash",
     essay: essayShown && (essayByTeacher || essayByAi),
     essay_ai: essayShown && essayByAi,
+    essay_fee_payer: essayFeePayer,
     essay_topic: essayShown && (essayByTeacher || essayByAi) ? essayTopic : null,
   };
 
