@@ -825,6 +825,9 @@ class SchoolClass(Base):
     shift_id: Mapped[int | None] = mapped_column(default=None)
     # Guruhning o'z oylik narxi (kurs va to'garaklarda har guruh har xil); bo'sh — muassasaning umumiy summasi
     monthly_fee: Mapped[int | None] = mapped_column(default=None)
+    # Sinf o'qiydigan fanlar (o'quvchi kabinetidagi «Mening fanlarim») — admin yoki kurator belgilaydi.
+    # JSON ro'yxat: ["Matematika", ...]
+    subjects: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
 
@@ -1150,6 +1153,50 @@ class ClassSubjectPlan(Base):
     teacher_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Assignment(Base):
+    """
+    Online topshiriq: fan o'qituvchisi sinf yoki fan guruhiga beradi, o'quvchi kabinetida bajaradi.
+    Turlari: task — oddiy vazifa (o'quvchi javob yozadi, o'qituvchi baholaydi), vocab — so'zlar
+    (kartochka + avtomatik savollar), reading — matn va savollar, video — video havolasi va savollar.
+    content — JSON: {"words": [{"word", "translation"}], "questions": [{"text", "options", "answer", "accept"}]}.
+    """
+
+    __tablename__ = "assignments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    teacher_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(100), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="task")
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")  # ko'rsatma yoki reading matni
+    content: Mapped[str] = mapped_column(Text, default="{}")
+    video_url: Mapped[str | None] = mapped_column(String(500), default=None)
+    due_on: Mapped[date | None] = mapped_column(default=None)
+    max_score: Mapped[int] = mapped_column(default=5)  # task — o'qituvchi belgilaydi; qolganlari — savollar soni
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class AssignmentSubmission(Base):
+    """O'quvchining topshiriq javobi. Qayta topshirsa — oxirgi javob saqlanadi, ball — eng yaxshisi."""
+
+    __tablename__ = "assignment_submissions"
+    __table_args__ = (UniqueConstraint("assignment_id", "student_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("assignments.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    answer_text: Mapped[str] = mapped_column(Text, default="")
+    answers: Mapped[str] = mapped_column(Text, default="[]")  # JSON: har savolga javob
+    score: Mapped[float | None] = mapped_column(default=None)  # task — o'qituvchi baholamaguncha bo'sh
+    tries: Mapped[int] = mapped_column(default=1)
+    teacher_comment: Mapped[str] = mapped_column(Text, default="")
+    submitted_at: Mapped[datetime] = mapped_column(default=utcnow)
+    graded_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class DormBuilding(Base):
@@ -1992,6 +2039,111 @@ class SchoolCodeIn(BaseModel):
         # profil saqlanganda yuborilmagan sana o'chib ketardi
         if self.birth_date is not None:
             self.birth_date = _check_birth_date(self.birth_date)
+        return self
+
+
+ASSIGNMENT_KINDS = ("task", "vocab", "reading", "video")
+
+
+class AssignmentWord(BaseModel):
+    word: str = Field(min_length=1, max_length=200)
+    translation: str = Field(min_length=1, max_length=200)
+
+
+class AssignmentQuestion(BaseModel):
+    """Savol: variantli (options + to'g'ri javob raqami) yoki qisqa javobli (accept — qabul qilinadigan javoblar)."""
+
+    text: str = Field(min_length=1, max_length=1000)
+    options: list[str] = Field(default_factory=list, max_length=6)
+    answer: int | None = None
+    accept: list[str] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def check(self) -> "AssignmentQuestion":
+        self.text = self.text.strip()
+        self.options = [" ".join(option.split())[:300] for option in self.options if option.strip()]
+        self.accept = [" ".join(item.split())[:200] for item in self.accept if item.strip()]
+        if not self.text:
+            raise ValueError("Savol matnini yozing")
+        if self.options:
+            if len(self.options) < 2:
+                raise ValueError(f"«{self.text[:40]}» savolida kamida 2 ta variant bo'lsin")
+            if self.answer is None or not 0 <= self.answer < len(self.options):
+                raise ValueError(f"«{self.text[:40]}» savolining to'g'ri javobini belgilang")
+            self.accept = []
+        else:
+            self.answer = None
+            if not self.accept:
+                raise ValueError(f"«{self.text[:40]}» savoliga to'g'ri javobni yozing")
+        return self
+
+
+class AssignmentIn(BaseModel):
+    """Topshiriq yaratish: turi, fani, sarlavha, matn, muddat va turiga qarab so'zlar yoki savollar."""
+
+    kind: Literal["task", "vocab", "reading", "video"] = "task"
+    subject: str = Field(default="", max_length=100)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=20000)
+    video_url: str | None = Field(default=None, max_length=500)
+    due_on: date | None = None
+    max_score: int = Field(default=5, ge=1, le=100)
+    words: list[AssignmentWord] = Field(default_factory=list, max_length=300)
+    questions: list[AssignmentQuestion] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def check(self) -> "AssignmentIn":
+        self.subject = " ".join(self.subject.split())
+        self.title = " ".join(self.title.split())
+        self.body = self.body.strip()
+        self.video_url = (self.video_url or "").strip() or None
+        for item in self.words:
+            item.word, item.translation = " ".join(item.word.split()), " ".join(item.translation.split())
+        if not self.title:
+            raise ValueError("Topshiriq nomini yozing")
+        if self.kind == "task":
+            if not self.body:
+                raise ValueError("Topshiriq matnini yozing")
+            self.words, self.questions = [], []
+        elif self.kind == "vocab":
+            if len(self.words) < 2:
+                raise ValueError("Kamida 2 ta so'z va tarjimasini kiriting")
+            self.questions = []
+        elif self.kind == "reading":
+            if not self.body:
+                raise ValueError("O'qish uchun matnni kiriting")
+            if not self.questions:
+                raise ValueError("Matnga kamida bitta savol qo'shing")
+            self.words = []
+        else:
+            if not self.video_url or not re.match(r"^https?://\S+$", self.video_url):
+                raise ValueError("Video havolasini kiriting (https://...)")
+            self.words = []
+        if self.kind != "video":
+            self.video_url = None
+        return self
+
+
+class AssignmentAnswerIn(BaseModel):
+    """O'quvchi javobi: task — matn; qolganlari — har savol (so'z) bo'yicha javob."""
+
+    text: str = Field(default="", max_length=5000)
+    answers: list[int | str | None] = Field(default_factory=list, max_length=300)
+
+
+class AssignmentGradeIn(BaseModel):
+    score: float = Field(ge=0, le=100)
+    comment: str = Field(default="", max_length=1000)
+
+
+class ClassSubjectsIn(BaseModel):
+    """Sinf o'qiydigan fanlar (yuborilgan ro'yxat eskisining o'rniga yoziladi)."""
+
+    subjects: list[str] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def normalize(self) -> "ClassSubjectsIn":
+        self.subjects = _clean_subjects(self.subjects)
         return self
 
 

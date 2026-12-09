@@ -176,6 +176,12 @@ from .database import (
     ShiftIn,
     ClassShiftIn,
     ClassPlanIn,
+    ClassSubjectsIn,
+    Assignment,
+    AssignmentSubmission,
+    AssignmentIn,
+    AssignmentAnswerIn,
+    AssignmentGradeIn,
     WorkloadIn,
     AutoTimetableIn,
     SchoolAnnouncement,
@@ -303,6 +309,7 @@ def _add_missing_columns() -> None:
         "school_classes": {
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
+            "subjects": "TEXT DEFAULT '[]'",
         },
         "pupil_accounts": {"own_password": "VARCHAR(100)"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "kind": "VARCHAR(10) DEFAULT 'school'",
@@ -14404,6 +14411,8 @@ def _class_view(db: Session, school_class: SchoolClass, with_details: bool = Fal
         # Fan guruhi (masalan "Ingliz tili") — o'quvchilar maktab ro'yxatidan qo'shiladi, to'lov yo'q
         "subject": school_class.subject,
         "is_group": bool(school_class.subject),
+        # Sinf o'qiydigan fanlar — o'quvchi kabinetidagi «Mening fanlarim» (admin yoki kurator belgilaydi)
+        "subjects": _read_subjects(school_class),
         "students_count": len(students),
         "created_at": school_class.created_at,
         "curator": {"user_id": curator.id, "name": curator.full_name} if curator else None,
@@ -14541,6 +14550,20 @@ def assign_curator(class_id: int, body: CuratorIn, user: User = Depends(get_curr
     school_class.curator_user_id = body.user_id
     if body.user_id is not None and school_class.assistant_user_id == body.user_id:
         school_class.assistant_user_id = None
+    db.commit()
+    return _class_view(db, school_class, with_details=True, member=member)
+
+
+@app.put("/api/classes/{class_id}/subjects")
+def set_class_subjects(class_id: int, body: ClassSubjectsIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Sinf o'qiydigan fanlar — o'quvchilar kabinetida «Mening fanlarim». Admin, direktor yoki sinf kuratori."""
+
+    school_class, member = _school_class(db, user, class_id)
+    if school_class.subject:
+        raise HTTPException(status_code=400, detail="Fan guruhining fani o'zi bor — fanlar oddiy sinfga belgilanadi")
+    if not _can_manage_class(school_class, member):
+        raise HTTPException(status_code=403, detail="Fanlarni admin, direktor yoki sinf kuratori belgilaydi")
+    school_class.subjects = json.dumps(body.subjects, ensure_ascii=False)
     db.commit()
     return _class_view(db, school_class, with_details=True, member=member)
 
@@ -15196,6 +15219,22 @@ def _student_results(db: Session, student: ClassStudent) -> list[dict]:
             "score": attempt.correct, "max_score": attempt.correct + attempt.wrong,
             "percent": attempt.percent, "source": "center",
         })
+
+    # Online topshiriqlar: avtomatik tekshirilgan yoki o'qituvchi baholagan ball
+    for submission, assignment in db.execute(
+        select(AssignmentSubmission, Assignment)
+        .join(Assignment, Assignment.id == AssignmentSubmission.assignment_id)
+        .where(AssignmentSubmission.student_id == student.id, AssignmentSubmission.score.is_not(None),
+               Assignment.deleted_at.is_(None))
+    ).all():
+        points = _assignment_points(assignment)
+        if points:
+            results.append({
+                "title": assignment.title, "subject": assignment.subject,
+                "date": (submission.submitted_at + TASHKENT_OFFSET).date(),
+                "score": submission.score, "max_score": points,
+                "percent": round(submission.score / points * 100, 1), "source": "assignment",
+            })
     results.sort(key=lambda item: item["date"], reverse=True)
     return results[:30]
 
@@ -17867,6 +17906,82 @@ def pupil_logout(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)
     return {"ok": True}
 
 
+def _pupil_subjects(
+    db: Session, school_class: SchoolClass, ids: list[int], slots: list[dict], results: list[dict], groups
+) -> list[dict]:
+    """
+    «Mening fanlarim»: sinfga admin yoki kurator belgilagan fanlar va o'quvchi qatnashadigan fan guruhlari.
+    Har fanga jadval, o'quv reja, davomat va natijalardan qo'shiladi: o'qituvchilar, haftalik darslar,
+    davomat foizi, o'rtacha natija. Belgilanmagan fan (jadvalda bo'lsa ham) ro'yxatga kirmaydi.
+    """
+
+    subjects: dict[str, dict] = {}
+
+    def add(name: str | None) -> None:
+        name = " ".join((name or "").split())
+        if name:
+            subjects.setdefault(name.casefold(), {
+                "name": name, "teachers": [], "groups": [], "weekly": 0,
+                "attendance": {status: 0 for status in ATTENDANCE_LABELS}, "scores": [],
+            })
+
+    def entry(name: str | None) -> dict | None:
+        return subjects.get(" ".join((name or "").split()).casefold())
+
+    def add_teacher(item: dict, name: str | None) -> None:
+        if name and name not in item["teachers"]:
+            item["teachers"].append(name)
+
+    for name in _read_subjects(school_class):
+        add(name)
+    live_groups = [group for group in groups if group is not None and group.deleted_at is None and group.subject]
+    for group in live_groups:
+        add(group.subject)
+    if not subjects:
+        return []
+
+    for group in live_groups:
+        item = entry(group.subject)
+        item["groups"].append(group.name)
+        teacher = db.get(User, group.curator_user_id) if group.curator_user_id else None
+        add_teacher(item, teacher.full_name if teacher else None)
+    for plan in _active_plans(db, class_id=school_class.id):
+        item = entry(plan.subject)
+        if item and plan.teacher_user_id:
+            teacher = db.get(User, plan.teacher_user_id)
+            add_teacher(item, teacher.full_name if teacher else None)
+    for slot in slots:
+        item = entry(slot["subject"])
+        if item:
+            item["weekly"] += 1
+            add_teacher(item, slot["teacher_name"])
+    if ids:
+        rows = db.execute(
+            select(Attendance.subject, AttendanceMark.status, func.count())
+            .join(AttendanceMark, AttendanceMark.attendance_id == Attendance.id)
+            .where(AttendanceMark.student_id.in_(ids), Attendance.deleted_at.is_(None))
+            .group_by(Attendance.subject, AttendanceMark.status)
+        ).all()
+        for subject, status, count in rows:
+            item = entry(subject)
+            if item and status in item["attendance"]:
+                item["attendance"][status] += count
+    for result in results:
+        item = entry(result["subject"])
+        if item and result["percent"] is not None:
+            item["scores"].append(result["percent"])
+
+    view = []
+    for item in subjects.values():
+        stats = item.pop("attendance")
+        stats["total"] = sum(stats.values())
+        stats["rate"] = round((stats["present"] + stats["late"]) / stats["total"] * 100) if stats["total"] else None
+        scores = item.pop("scores")
+        view.append({**item, "attendance": stats, "tests": len(scores),
+                     "avg": round(sum(scores) / len(scores), 1) if scores else None})
+    return view
+
+
 @app.get("/api/pupil/me")
 def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
     """O'quvchining o'z kabineti: davomat, natijalar, sinfdagi o'rni, dars jadvali."""
@@ -17913,6 +18028,8 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
 
     return {
         "name": student.full_name,
+        "subjects": _pupil_subjects(db, school_class, ids, slots, results, group_classes.values()),
+        "assignments": _pupil_assignment_list(db, pupil),
         "code": student.student_code,
         "login": pupil.account.login,
         "must_change": pupil.account.must_change,
@@ -17947,6 +18064,341 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
         },
         "schedule": slots,
     }
+
+
+# ---------- Online topshiriqlar: o'qituvchi beradi, o'quvchi kabinetida bajaradi ----------
+# Turlari: task — oddiy vazifa (o'qituvchi baholaydi), vocab — so'zlar (kartochka + avtomatik savollar),
+# reading — matn va savollar, video — video havolasi va (ixtiyoriy) savollar. Ruxsat davomatdagidek:
+# rahbariyat va sinf kuratori — har qanday fan, fan o'qituvchisi — faqat o'z fani (profilidagi fanlar).
+# Avtomatik va qo'yilgan ballar o'quvchi natijalariga («Natijalar», fan o'rtachasi) qo'shiladi.
+
+ASSIGNMENT_KIND_LABELS = {"task": "Topshiriq", "vocab": "Vocabulary", "reading": "Reading", "video": "Video"}
+
+
+def _assignment_content(assignment: Assignment) -> dict:
+    try:
+        data = json.loads(assignment.content or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _assignment_points(assignment: Assignment, content: dict | None = None) -> int:
+    """Topshiriqning eng yuqori bali: task — o'qituvchi belgilagan; vocab — so'zlar; reading/video — savollar soni."""
+    content = _assignment_content(assignment) if content is None else content
+    if assignment.kind == "task":
+        return assignment.max_score
+    if assignment.kind == "vocab":
+        return len(content.get("words") or [])
+    return len(content.get("questions") or [])
+
+
+def _norm_answer(value) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def _grade_assignment(assignment: Assignment, content: dict, answers: list) -> tuple[int, list[bool]]:
+    """Avtomatik tekshiruv: to'g'ri javoblar soni va har savol (so'z) to'g'rimi."""
+    given = lambda index: answers[index] if index < len(answers) else None  # noqa: E731
+    marks = []
+    if assignment.kind == "vocab":
+        for index, word in enumerate(content.get("words") or []):
+            marks.append(given(index) is not None and _norm_answer(given(index)) == _norm_answer(word.get("translation")))
+    else:
+        for index, question in enumerate(content.get("questions") or []):
+            answer = given(index)
+            if question.get("options"):
+                try:
+                    marks.append(answer is not None and int(answer) == question.get("answer"))
+                except (TypeError, ValueError):
+                    marks.append(False)
+            else:
+                marks.append(answer is not None and _norm_answer(answer) in {_norm_answer(item) for item in question.get("accept") or []})
+    return sum(marks), marks
+
+
+def _assignment_view(db: Session, assignment: Assignment, for_teacher: bool = False) -> dict:
+    content = _assignment_content(assignment)
+    teacher = db.get(User, assignment.teacher_user_id)
+    questions = content.get("questions") or []
+    if not for_teacher:  # o'quvchiga to'g'ri javoblar berilmaydi
+        questions = [{"text": item.get("text", ""), "options": item.get("options") or []} for item in questions]
+    return {
+        "id": assignment.id,
+        "class_id": assignment.class_id,
+        "kind": assignment.kind,
+        "kind_label": ASSIGNMENT_KIND_LABELS.get(assignment.kind, "Topshiriq"),
+        "subject": assignment.subject,
+        "title": assignment.title,
+        "body": assignment.body,
+        "video_url": assignment.video_url,
+        "due_on": assignment.due_on,
+        "points": _assignment_points(assignment, content),
+        "max_score": assignment.max_score,
+        "teacher_name": teacher.full_name if teacher else "",
+        "teacher_user_id": assignment.teacher_user_id,
+        "created_at": assignment.created_at,
+        "words": content.get("words") or [],
+        "questions": questions,
+    }
+
+
+def _is_late(assignment: Assignment, submitted_at: datetime | None) -> bool:
+    return bool(assignment.due_on and submitted_at and (submitted_at + TASHKENT_OFFSET).date() > assignment.due_on)
+
+
+def _assignment_subject_options(db: Session, school_class: SchoolClass, member: SchoolMember) -> list[str]:
+    """Shu sinfda qaysi fanlardan topshiriq bera oladi (bo'sh ro'yxat — hech qaysi)."""
+    if school_class.subject:
+        mine = {item.casefold() for item in _read_subjects(member)}
+        allowed = _sees_all_attendance(school_class, member) or school_class.subject.casefold() in mine
+        return [school_class.subject] if allowed else []
+    if not _sees_all_attendance(school_class, member):
+        return _read_subjects(member)
+    options: list[str] = []
+    for name in [*_read_subjects(school_class), *(plan.subject for plan in _active_plans(db, class_id=school_class.id)),
+                 *_read_subjects(member)]:
+        if name and name.casefold() not in {item.casefold() for item in options}:
+            options.append(name)
+    return options
+
+
+def _sees_assignment(assignment: Assignment, school_class: SchoolClass, member: SchoolMember) -> bool:
+    if _sees_all_attendance(school_class, member) or assignment.teacher_user_id == member.user_id:
+        return True
+    return assignment.subject.casefold() in {item.casefold() for item in _read_subjects(member)}
+
+
+def _teacher_assignment(db: Session, user: User, assignment_id: int, edit: bool = False) -> tuple[Assignment, SchoolClass, SchoolMember]:
+    assignment = db.get(Assignment, assignment_id)
+    if not assignment or assignment.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Topshiriq topilmadi")
+    school_class, member = _school_class(db, user, assignment.class_id)
+    if not _sees_assignment(assignment, school_class, member):
+        raise HTTPException(status_code=403, detail="Bu topshiriq boshqa fan bo'yicha")
+    if edit and assignment.teacher_user_id != member.user_id and not _is_director(member):
+        raise HTTPException(status_code=403, detail="Topshiriqni bergan o'qituvchi yoki rahbariyat o'zgartiradi")
+    return assignment, school_class, member
+
+
+@app.get("/api/classes/{class_id}/assignments")
+def class_assignments(class_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Sinf (fan guruhi) topshiriqlari: har birida nechta o'quvchi topshirgani."""
+
+    school_class, member = _school_class(db, user, class_id)
+    items = [
+        item for item in db.scalars(
+            select(Assignment).where(Assignment.class_id == school_class.id, Assignment.deleted_at.is_(None))
+            .order_by(Assignment.created_at.desc())
+        ).all()
+        if _sees_assignment(item, school_class, member)
+    ]
+    student_ids = {student.id for student in _active_students(school_class)}
+    counts: dict[int, int] = {}
+    if items:
+        for assignment_id, student_id in db.execute(
+            select(AssignmentSubmission.assignment_id, AssignmentSubmission.student_id)
+            .where(AssignmentSubmission.assignment_id.in_([item.id for item in items]))
+        ).all():
+            if student_id in student_ids:
+                counts[assignment_id] = counts.get(assignment_id, 0) + 1
+    subjects = _assignment_subject_options(db, school_class, member)
+    return {
+        "assignments": [
+            {**_assignment_view(db, item, for_teacher=True), "submitted": counts.get(item.id, 0), "students": len(student_ids)}
+            for item in items
+        ],
+        "subjects": subjects,
+        "can_create": bool(subjects) or _sees_all_attendance(school_class, member),
+    }
+
+
+@app.post("/api/classes/{class_id}/assignments")
+def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    school_class, member = _school_class(db, user, class_id)
+    options = _assignment_subject_options(db, school_class, member)
+    subject = school_class.subject or body.subject
+    if not subject and len(options) == 1:
+        subject = options[0]
+    if not subject:
+        raise HTTPException(status_code=422, detail="Fanni tanlang")
+    match = next((item for item in options if item.casefold() == subject.casefold()), None)
+    if match:
+        subject = match
+    elif school_class.subject or not _sees_all_attendance(school_class, member):
+        raise HTTPException(status_code=403, detail="Faqat o'z faningiz bo'yicha topshiriq bera olasiz")
+    content = {
+        "words": [item.model_dump() for item in body.words],
+        "questions": [item.model_dump() for item in body.questions],
+    }
+    assignment = Assignment(
+        school_id=school_class.school_id, class_id=school_class.id, teacher_user_id=user.id, subject=subject,
+        kind=body.kind, title=body.title, body=body.body, content=json.dumps(content, ensure_ascii=False),
+        video_url=body.video_url, due_on=body.due_on, max_score=body.max_score,
+    )
+    db.add(assignment)
+    db.commit()
+    return _assignment_view(db, assignment, for_teacher=True)
+
+
+@app.get("/api/assignments/{assignment_id}")
+def assignment_detail(assignment_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Topshiriq va sinf o'quvchilari: kim topshirgan, bali, javobi."""
+
+    assignment, school_class, member = _teacher_assignment(db, user, assignment_id)
+    submissions = {
+        item.student_id: item
+        for item in db.scalars(select(AssignmentSubmission).where(AssignmentSubmission.assignment_id == assignment.id)).all()
+    }
+    content = _assignment_content(assignment)
+    students = []
+    for student in _active_students(school_class):
+        item = submissions.get(student.id)
+        answers = json.loads(item.answers or "[]") if item else []
+        students.append({
+            "student_id": student.id,
+            "name": student.full_name,
+            "code": student.student_code,
+            "submitted": item is not None,
+            "score": item.score if item else None,
+            "tries": item.tries if item else 0,
+            "submitted_at": item.submitted_at if item else None,
+            "late": _is_late(assignment, item.submitted_at) if item else False,
+            "answer_text": item.answer_text if item else "",
+            "comment": item.teacher_comment if item else "",
+            "marks": _grade_assignment(assignment, content, answers)[1] if item and assignment.kind != "task" else [],
+        })
+    return {
+        **_assignment_view(db, assignment, for_teacher=True),
+        "class_name": school_class.name,
+        "students": students,
+        "can_edit": assignment.teacher_user_id == member.user_id or _is_director(member),
+    }
+
+
+@app.delete("/api/assignments/{assignment_id}")
+def delete_assignment(assignment_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    assignment, _school_class_, _member = _teacher_assignment(db, user, assignment_id, edit=True)
+    assignment.deleted_at = utcnow()
+    db.commit()
+    return {"ok": True}
+
+
+@app.put("/api/assignments/{assignment_id}/submissions/{student_id}")
+def grade_assignment(assignment_id: int, student_id: int, body: AssignmentGradeIn,
+                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """O'qituvchi oddiy topshiriqni baholaydi (ball va izoh)."""
+
+    assignment, _school_class_, _member = _teacher_assignment(db, user, assignment_id, edit=True)
+    if assignment.kind != "task":
+        raise HTTPException(status_code=400, detail="Bu topshiriq avtomatik tekshiriladi")
+    if body.score > assignment.max_score:
+        raise HTTPException(status_code=422, detail=f"Ball {assignment.max_score} dan oshmasin")
+    item = db.scalar(select(AssignmentSubmission).where(
+        AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == student_id))
+    if not item:
+        raise HTTPException(status_code=404, detail="O'quvchi hali topshirmagan")
+    item.score, item.teacher_comment, item.graded_at = body.score, body.comment.strip(), utcnow()
+    db.commit()
+    return assignment_detail(assignment_id, user, db)
+
+
+def _pupil_records(db: Session, pupil) -> dict[int, ClassStudent]:
+    """O'quvchining yozuvlari sinflar bo'yicha: o'z sinfi va fan guruhlari (guruhdagi nusxa)."""
+    records = {pupil.school_class.id: pupil.student}
+    for copy in _group_copies(db, [pupil.student.id]):
+        group = db.get(SchoolClass, copy.class_id)
+        if group and group.deleted_at is None:
+            records[copy.class_id] = copy
+    return records
+
+
+def _pupil_assignment_list(db: Session, pupil) -> list[dict]:
+    records = _pupil_records(db, pupil)
+    items = db.scalars(
+        select(Assignment).where(Assignment.class_id.in_(list(records)), Assignment.deleted_at.is_(None))
+        .order_by(Assignment.created_at.desc()).limit(100)
+    ).all()
+    mine = {
+        item.assignment_id: item
+        for item in db.scalars(select(AssignmentSubmission).where(
+            AssignmentSubmission.student_id.in_([record.id for record in records.values()]),
+            AssignmentSubmission.assignment_id.in_([item.id for item in items] or [-1]),
+        )).all()
+    }
+    view = []
+    for item in items:
+        submission = mine.get(item.id)
+        if submission and submission.student_id != records[item.class_id].id:
+            submission = None
+        view.append({
+            "id": item.id, "kind": item.kind, "kind_label": ASSIGNMENT_KIND_LABELS.get(item.kind, "Topshiriq"),
+            "subject": item.subject, "title": item.title, "due_on": item.due_on, "created_at": item.created_at,
+            "points": _assignment_points(item), "done": submission is not None,
+            "score": submission.score if submission else None,
+        })
+    view.sort(key=lambda item: (item["done"], not item["done"] and item["due_on"] is None, str(item["due_on"] or "")))
+    return view
+
+
+def _pupil_assignment(db: Session, pupil, assignment_id: int) -> tuple[Assignment, ClassStudent]:
+    assignment = db.get(Assignment, assignment_id)
+    records = _pupil_records(db, pupil)
+    if not assignment or assignment.deleted_at is not None or assignment.class_id not in records:
+        raise HTTPException(status_code=404, detail="Topshiriq topilmadi")
+    return assignment, records[assignment.class_id]
+
+
+def _pupil_assignment_view(db: Session, assignment: Assignment, record: ClassStudent) -> dict:
+    submission = db.scalar(select(AssignmentSubmission).where(
+        AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == record.id))
+    mine = None
+    if submission:
+        answers = json.loads(submission.answers or "[]")
+        mine = {
+            "score": submission.score, "tries": submission.tries, "text": submission.answer_text,
+            "answers": answers, "comment": submission.teacher_comment, "submitted_at": submission.submitted_at,
+            "late": _is_late(assignment, submission.submitted_at),
+            "marks": _grade_assignment(assignment, _assignment_content(assignment), answers)[1] if assignment.kind != "task" else [],
+        }
+    return {**_assignment_view(db, assignment), "mine": mine}
+
+
+@app.get("/api/pupil/assignments/{assignment_id}")
+def pupil_assignment(assignment_id: int, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    assignment, record = _pupil_assignment(db, pupil, assignment_id)
+    return _pupil_assignment_view(db, assignment, record)
+
+
+@app.post("/api/pupil/assignments/{assignment_id}/submit")
+def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=Depends(get_current_pupil),
+                            db: Session = Depends(get_db)):
+    """O'quvchi topshiradi. Avtomatik turlarda ball darhol chiqadi; qayta topshirsa — eng yaxshi ball qoladi."""
+
+    assignment, record = _pupil_assignment(db, pupil, assignment_id)
+    text = body.text.strip()
+    answers = [item[:300] if isinstance(item, str) else item for item in body.answers]
+    score = None
+    if assignment.kind == "task":
+        if not text:
+            raise HTTPException(status_code=422, detail="Javobni yozing")
+    else:
+        score = float(_grade_assignment(assignment, _assignment_content(assignment), answers)[0])
+    submission = db.scalar(select(AssignmentSubmission).where(
+        AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == record.id))
+    if submission is None:
+        submission = AssignmentSubmission(assignment_id=assignment.id, student_id=record.id, tries=0)
+        db.add(submission)
+    elif assignment.kind == "task" and submission.graded_at is not None:
+        raise HTTPException(status_code=409, detail="Topshiriq baholangan — endi o'zgartirib bo'lmaydi")
+    submission.tries = (submission.tries or 0) + 1
+    submission.answer_text = text
+    submission.answers = json.dumps(answers, ensure_ascii=False)
+    submission.submitted_at = utcnow()
+    if score is not None:
+        submission.score = max(score, submission.score or 0)
+    db.commit()
+    return _pupil_assignment_view(db, assignment, record)
 
 
 # ---------- Yotoqxona: xonalar, joylashtirish, kechki yo'qlama ----------

@@ -2105,6 +2105,7 @@ function renderCreateClass() {
 const CLASS_TABS = [
   { id: "students", icon: svgIcon("users"), label: "O'quvchilar" },
   { id: "attendance", icon: svgIcon("clipboard"), label: "Davomat" },
+  { id: "tasks", icon: svgIcon("file"), label: "Vazifalar" },
   { id: "results", icon: svgIcon("chart"), label: "Sinov" },
 ];
 
@@ -2168,6 +2169,7 @@ function openClassTab(schoolClass, tab) {
   classDetailCache.set(schoolClass.id, schoolClass);
   if (tab === "students") renderClassStudentsTab(schoolClass);
   else if (tab === "results") renderClassResultsTab(schoolClass);
+  else if (tab === "tasks") renderClassTasksTab(schoolClass);
   else renderClassAttendanceTab(schoolClass);
 }
 
@@ -2611,6 +2613,80 @@ function initials(name) {
 }
 
 // Admin: sinf o'quvchilari uchun ID oralig'ini belgilash (masalan 1001–1038)
+/*
+  📚 Sinf fanlari: o'quvchilar kabinetida «Mening fanlarim» bo'lib chiqadi. Ro'yxatdagi fanlar bosib
+  tanlanadi, yo'g'i yozib qo'shiladi. Admin, direktor yoki sinf kuratori belgilaydi.
+*/
+function openClassSubjectsSheet(schoolClass) {
+  const chosen = [...(schoolClass.subjects || [])];
+  const options = [...chosen];
+  for (const subject of schoolSubjectOptions()) {
+    if (!options.some((item) => item.toLowerCase() === subject.toLowerCase())) options.push(subject);
+  }
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">📚 ${escapeHtml(schoolClass.name)} — fanlar</h3>
+    <p class="subtitle" style="margin:0 0 10px">Sinf o'qiydigan fanlarni tanlang — o'quvchilar kabinetida «Mening fanlarim» bo'lib chiqadi
+      (o'qituvchi, davomat va natijalari bilan).</p>
+    <div id="class-subject-chips" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+    <div class="row-between" style="gap:8px;margin-top:12px">
+      <input class="input" id="class-subject-new" maxlength="60" placeholder="Boshqa fan nomi" style="flex:1" />
+      <button type="button" class="btn btn-ghost" id="class-subject-add" style="margin:0;width:auto;padding:0 16px">＋</button>
+    </div>
+    <button class="btn" id="class-subjects-save" style="margin-top:12px">💾 Saqlash</button>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+  `);
+  const chips = sheet.querySelector("#class-subject-chips");
+  const isChosen = (subject) => chosen.some((item) => item.toLowerCase() === subject.toLowerCase());
+  const draw = () => {
+    chips.innerHTML = options
+      .map(
+        (subject, index) =>
+          `<button type="button" class="filter-chip ${isChosen(subject) ? "active" : ""}" data-subject-index="${index}">${
+            isChosen(subject) ? "✓ " : ""
+          }${escapeHtml(subject)}</button>`
+      )
+      .join("");
+  };
+  chips.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-subject-index]");
+    if (!button) return;
+    const subject = options[Number(button.dataset.subjectIndex)];
+    const at = chosen.findIndex((item) => item.toLowerCase() === subject.toLowerCase());
+    if (at >= 0) chosen.splice(at, 1);
+    else chosen.push(subject);
+    telegram?.HapticFeedback?.selectionChanged?.();
+    draw();
+  });
+  const input = sheet.querySelector("#class-subject-new");
+  const addCustom = () => {
+    const subject = input.value.split(/\s+/).filter(Boolean).join(" ");
+    if (!subject) return;
+    if (!options.some((item) => item.toLowerCase() === subject.toLowerCase())) options.unshift(subject);
+    if (!isChosen(subject)) chosen.push(subject);
+    input.value = "";
+    draw();
+  };
+  sheet.querySelector("#class-subject-add").addEventListener("click", addCustom);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addCustom();
+    }
+  });
+  sheet.querySelector("#class-subjects-save").addEventListener(
+    "click",
+    guarded(async () => {
+      if (input.value.trim()) addCustom();
+      const updated = await api(`/api/classes/${schoolClass.id}/subjects`, { method: "PUT", body: { subjects: chosen } });
+      myClassesCache = null;
+      showToast("✅ Fanlar saqlandi");
+      close();
+      openClassTab(updated, "students");
+    })
+  );
+  draw();
+}
+
 function openCodeRangeSheet(schoolClass) {
   const count = schoolClass.students.length;
   const start = schoolClass.code_start || "";
@@ -2773,6 +2849,21 @@ function renderClassStudentsTab(schoolClass) {
           : "";
       })()}
       ${
+        // 📚 Sinf fanlari — o'quvchi kabinetidagi «Mening fanlarim» (admin, direktor yoki kurator belgilaydi)
+        !schoolClass.is_group && (schoolClass.can_manage || (schoolClass.subjects || []).length)
+          ? `<div class="row-between" style="gap:8px;margin:0 0 12px">
+               <p class="subtitle" style="margin:0;flex:1">📚 Fanlar: ${
+                 (schoolClass.subjects || []).length ? `<b>${schoolClass.subjects.map(escapeHtml).join(", ")}</b>` : "belgilanmagan"
+               }</p>
+               ${
+                 schoolClass.can_manage
+                   ? `<button type="button" class="link-button" id="class-subjects-button">${(schoolClass.subjects || []).length ? "O'zgartirish" : "Belgilash"}</button>`
+                   : ""
+               }
+             </div>`
+          : ""
+      }
+      ${
         // O'quvchilarning umumiy ma'lumotlari (tug'ilgan kun, manzil, sinf, telefon) — Excel ro'yxat
         schoolClass.can_manage && schoolClass.students.length
           ? `<button type="button" class="btn btn-ghost" id="students-excel-button" style="margin:0 0 12px;padding:12px 8px;font-size:14px">📥 O'quvchilar ma'lumotlari (Excel)</button>`
@@ -2808,6 +2899,7 @@ function renderClassStudentsTab(schoolClass) {
   );
   document.getElementById("code-range-button")?.addEventListener("click", () => openCodeRangeSheet(schoolClass));
   document.getElementById("pupil-logins-button")?.addEventListener("click", guarded(() => renderPupilLogins(schoolClass)));
+  document.getElementById("class-subjects-button")?.addEventListener("click", () => openClassSubjectsSheet(schoolClass));
   document.getElementById("students-excel-button")?.addEventListener(
     "click",
     guarded(() =>
@@ -3520,6 +3612,396 @@ async function renderUnassigned(school) {
         await done(`🗑 ${item.full_name} o'chirildi`);
       })
     )
+  );
+}
+
+/* --- 📝 Vazifalar tabi: online topshiriqlar ---
+   Fan o'qituvchisi sinfga (fan guruhiga) topshiriq beradi: oddiy vazifa, Vocabulary (so'zlar), Reading
+   (matn + savollar), Video (havola + savollar). O'quvchi uni kabinetida («Fanlarim») bajaradi: avtomatik
+   turlarda ball darhol chiqadi, oddiy vazifani o'qituvchi baholaydi. Ballar o'quvchi natijalariga tushadi. */
+
+const ASSIGNMENT_KINDS = [
+  { id: "task", icon: "📝", label: "Topshiriq", hint: "Matnli vazifa — o'quvchi javob yozadi, siz baholaysiz." },
+  { id: "vocab", icon: "🔤", label: "Vocabulary", hint: "So'zlar va tarjimasi — o'quvchi kartochkada yodlaydi, keyin avtomatik savollarga javob beradi." },
+  { id: "reading", icon: "📖", label: "Reading", hint: "Matn va unga savollar — avtomatik tekshiriladi." },
+  { id: "video", icon: "🎬", label: "Video", hint: "YouTube yoki boshqa video havolasi va (ixtiyoriy) savollar." },
+];
+const ASSIGNMENT_KIND_BY_ID = Object.fromEntries(ASSIGNMENT_KINDS.map((kind) => [kind.id, kind]));
+
+// Bugungi sana (qurilma vaqti bo'yicha) — "YYYY-MM-DD"
+function todayIsoDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function assignmentDueText(item) {
+  if (!item.due_on) return "";
+  return item.due_on < todayIsoDate() ? `muddati o'tgan (${plainDate(item.due_on)})` : `muddat: ${plainDate(item.due_on)}`;
+}
+
+async function renderClassTasksTab(schoolClass) {
+  currentClass = schoolClass;
+  showPage(`
+    <div data-class-tab="tasks">
+      ${classHeader(schoolClass)}
+      <p class="section-label">ONLINE TOPSHIRIQLAR</p>
+      <div id="class-assignments"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
+    </div>
+  `);
+  wireClassTab(schoolClass, "tasks");
+  let data;
+  try {
+    data = await api(`/api/classes/${schoolClass.id}/assignments`);
+  } catch (error) {
+    const box = document.getElementById("class-assignments");
+    if (box) box.innerHTML = `<p class="subtitle">${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  const box = document.getElementById("class-assignments");
+  if (!box || currentClass?.id !== schoolClass.id) return;
+  box.innerHTML = `
+    ${
+      data.assignments.length
+        ? `<div class="panel" style="padding:4px 0">${data.assignments
+            .map((item) => {
+              const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+              const meta = [item.subject, kind.label, assignmentDueText(item)].filter(Boolean).map(escapeHtml).join(" · ");
+              return `
+                <button type="button" class="att-row" data-assignment="${item.id}" style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
+                  <span class="att-name">${kind.icon} ${escapeHtml(item.title)}
+                    <small class="subtitle" style="display:block;margin:0">${meta}</small>
+                  </span>
+                  <span class="result-score"><b>${item.submitted}/${item.students}</b><small>topshirdi</small></span>
+                </button>`;
+            })
+            .join("")}</div>`
+        : `<div class="empty-state" style="padding:18px 8px">
+             <p>Hali topshiriq berilmagan.</p>
+             <p class="subtitle">O'quvchilar topshiriqni o'z kabinetida (login-parol bilan) bajaradi: so'zlar yodlaydi, matn o'qib
+               savollarga javob beradi yoki video ko'radi. Ball avtomatik chiqadi.</p>
+           </div>`
+    }
+    ${
+      data.can_create
+        ? `<button class="btn" id="new-assignment-button" style="margin-top:12px">＋ Yangi topshiriq</button>`
+        : `<p class="subtitle" style="margin-top:10px">Topshiriqni shu fan o'qituvchisi, sinf kuratori yoki rahbariyat beradi.</p>`
+    }`;
+  box.querySelectorAll("[data-assignment]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderAssignmentDetail(schoolClass, Number(button.dataset.assignment))))
+  );
+  document.getElementById("new-assignment-button")?.addEventListener("click", () => renderAssignmentForm(schoolClass, data.subjects));
+}
+
+// Vocabulary: har qatorda "so'z — tarjima" (Excel'dan nusxalanganda tab bilan ham bo'ladi)
+function parseVocabularyLines(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const match = line.match(/^(.+?)(?:\t+|\s+[-—–=:]\s+|\s*[—–=]\s*)(.+)$/);
+      return match ? { word: match[1].trim(), translation: match[2].trim() } : { word: line, translation: "" };
+    });
+}
+
+function assignmentQuestionHtml(index) {
+  return `
+    <div class="panel assignment-question" data-question style="padding:12px;margin-top:10px">
+      <div class="row-between" style="gap:8px">
+        <b>${index + 1}-savol</b>
+        <button type="button" class="link-button danger-text" data-question-remove>O'chirish</button>
+      </div>
+      <textarea class="input" data-question-text rows="2" maxlength="1000" placeholder="Savol matni" style="margin-top:6px"></textarea>
+      <div class="choice-toggle" style="margin:8px 0 0">
+        <button type="button" class="active" data-question-type="options">Variantli</button>
+        <button type="button" data-question-type="short">Qisqa javob</button>
+      </div>
+      <div data-question-options style="display:grid;gap:6px;margin-top:8px">
+        ${["A", "B", "C", "D"]
+          .map(
+            (letter, option) => `
+              <div class="row-between" style="gap:8px;margin:0">
+                <input type="radio" name="question-${index}-answer" value="${option}" ${option === 0 ? "checked" : ""} aria-label="${letter} — to'g'ri javob" />
+                <input class="input" data-option maxlength="300" placeholder="${letter} variant" style="flex:1;margin:0" />
+              </div>`
+          )
+          .join("")}
+        <p class="subtitle" style="margin:0;font-size:13px">To'g'ri variantni chapdagi doiracha bilan belgilang. Bo'sh variantlar chiqmaydi.</p>
+      </div>
+      <div data-question-short hidden style="margin-top:8px">
+        <input class="input" data-accept maxlength="400" placeholder="To'g'ri javob (bir nechta bo'lsa — ; bilan)" />
+      </div>
+    </div>`;
+}
+
+function renderAssignmentForm(schoolClass, subjects = []) {
+  let kind = "task";
+  const subjectField = schoolClass.is_group
+    ? `<p class="subtitle" style="margin:0">📚 Fan: <b>${escapeHtml(schoolClass.subject)}</b></p>`
+    : subjects.length === 1
+    ? `<p class="subtitle" style="margin:0">📚 Fan: <b>${escapeHtml(subjects[0])}</b></p>`
+    : `<label class="field-label" for="assignment-subject">Fan</label>
+       ${
+         subjects.length
+           ? `<select class="input" id="assignment-subject">${subjects.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join("")}</select>`
+           : `<input class="input" id="assignment-subject" maxlength="100" placeholder="Masalan: Ingliz tili" />`
+       }`;
+  showPage(`
+    ${schoolPageHeader(`Yangi topshiriq — ${schoolClass.name}`, "back-tasks")}
+    <div class="choice-toggle" id="assignment-kinds" style="margin:0 0 6px;flex-wrap:wrap">
+      ${ASSIGNMENT_KINDS.map((item) => `<button type="button" class="${item.id === kind ? "active" : ""}" data-kind="${item.id}">${item.icon} ${item.label}</button>`).join("")}
+    </div>
+    <p class="subtitle" id="assignment-kind-hint" style="margin:0 0 12px"></p>
+    <div style="display:grid;gap:10px">
+      ${subjectField}
+      <div>
+        <label class="field-label" for="assignment-title">Nomi</label>
+        <input class="input" id="assignment-title" maxlength="200" placeholder="Masalan: Unit 3 — Family" />
+      </div>
+      <div data-for="video" hidden>
+        <label class="field-label" for="assignment-video">Video havolasi</label>
+        <input class="input" id="assignment-video" type="url" maxlength="500" placeholder="https://youtu.be/..." />
+      </div>
+      <div data-for="task reading video">
+        <label class="field-label" for="assignment-body" id="assignment-body-label">Topshiriq matni</label>
+        <textarea class="input" id="assignment-body" rows="6" maxlength="20000"></textarea>
+      </div>
+      <div data-for="vocab" hidden>
+        <label class="field-label" for="assignment-words">So'zlar — har qatorda «so'z — tarjima»</label>
+        <textarea class="input" id="assignment-words" rows="8" placeholder="apple — olma&#10;book — kitob&#10;family — oila"></textarea>
+        <p class="subtitle" id="assignment-words-count" style="margin:4px 0 0">Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.</p>
+      </div>
+      <div data-for="reading video" hidden>
+        <p class="section-label" style="margin:6px 0 0">SAVOLLAR</p>
+        <div id="assignment-questions"></div>
+        <button type="button" class="btn btn-ghost" id="add-question-button" style="margin-top:10px">＋ Savol qo'shish</button>
+      </div>
+      <div class="row-between" style="gap:10px">
+        <div style="flex:1">
+          <label class="field-label" for="assignment-due">Muddat (ixtiyoriy)</label>
+          <input class="input" id="assignment-due" type="date" min="${todayIsoDate()}" />
+        </div>
+        <div style="flex:1" data-for="task">
+          <label class="field-label" for="assignment-max">Eng yuqori ball</label>
+          <input class="input" id="assignment-max" type="number" inputmode="numeric" min="1" max="100" value="5" />
+        </div>
+      </div>
+    </div>
+    <button class="btn" id="assignment-save" style="margin-top:16px">📤 Topshiriqni berish</button>
+  `);
+  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+
+  const questions = document.getElementById("assignment-questions");
+  const renumber = () =>
+    questions.querySelectorAll("[data-question]").forEach((block, index) => {
+      block.querySelector("b").textContent = `${index + 1}-savol`;
+      block.querySelectorAll('input[type="radio"]').forEach((radio) => (radio.name = `question-${index}-answer`));
+    });
+  const addQuestion = () => {
+    questions.insertAdjacentHTML("beforeend", assignmentQuestionHtml(questions.children.length));
+    renumber();
+  };
+  questions.addEventListener("click", (event) => {
+    const block = event.target.closest("[data-question]");
+    if (!block) return;
+    if (event.target.closest("[data-question-remove]")) {
+      block.remove();
+      renumber();
+      return;
+    }
+    const type = event.target.closest("[data-question-type]");
+    if (type) {
+      block.querySelectorAll("[data-question-type]").forEach((button) => button.classList.toggle("active", button === type));
+      block.querySelector("[data-question-options]").hidden = type.dataset.questionType !== "options";
+      block.querySelector("[data-question-short]").hidden = type.dataset.questionType !== "short";
+    }
+  });
+  document.getElementById("add-question-button").addEventListener("click", addQuestion);
+
+  const words = document.getElementById("assignment-words");
+  words.addEventListener("input", () => {
+    const parsed = parseVocabularyLines(words.value);
+    const broken = parsed.filter((item) => !item.translation).length;
+    document.getElementById("assignment-words-count").textContent = parsed.length
+      ? `${parsed.length} ta so'z${broken ? ` · ${broken} tasida tarjima yo'q` : ""}`
+      : "Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.";
+  });
+
+  const applyKind = () => {
+    document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) => button.classList.toggle("active", button.dataset.kind === kind));
+    document.getElementById("assignment-kind-hint").textContent = ASSIGNMENT_KIND_BY_ID[kind].hint;
+    document.querySelectorAll("[data-for]").forEach((block) => (block.hidden = !block.dataset.for.split(" ").includes(kind)));
+    document.getElementById("assignment-body-label").textContent =
+      kind === "reading" ? "O'qish uchun matn" : kind === "video" ? "Ko'rsatma (ixtiyoriy)" : "Topshiriq matni";
+    if (kind === "reading" && !questions.children.length) addQuestion();
+  };
+  document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) =>
+    button.addEventListener("click", () => {
+      kind = button.dataset.kind;
+      applyKind();
+    })
+  );
+  applyKind();
+
+  document.getElementById("assignment-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const body = {
+        kind,
+        subject: document.getElementById("assignment-subject")?.value || (subjects.length === 1 ? subjects[0] : ""),
+        title: document.getElementById("assignment-title").value,
+        body: kind === "vocab" ? "" : document.getElementById("assignment-body").value,
+        video_url: kind === "video" ? document.getElementById("assignment-video").value : null,
+        due_on: document.getElementById("assignment-due").value || null,
+        max_score: Number(document.getElementById("assignment-max").value) || 5,
+        words: [],
+        questions: [],
+      };
+      if (!body.title.trim()) throw new Error("Topshiriq nomini yozing");
+      if (kind === "vocab") {
+        const parsed = parseVocabularyLines(words.value);
+        const broken = parsed.find((item) => !item.translation);
+        if (broken) throw new Error(`«${broken.word}» so'zining tarjimasi yo'q — «so'z — tarjima» ko'rinishida yozing`);
+        body.words = parsed;
+      }
+      if (kind === "reading" || kind === "video") {
+        body.questions = [...questions.querySelectorAll("[data-question]")].map((block, index) => {
+          const text = block.querySelector("[data-question-text]").value.trim();
+          if (!text) throw new Error(`${index + 1}-savol matnini yozing`);
+          if (!block.querySelector("[data-question-options]").hidden) {
+            const inputs = [...block.querySelectorAll("[data-option]")];
+            const checked = Number(block.querySelector('input[type="radio"]:checked')?.value ?? 0);
+            const filled = inputs.map((input, option) => ({ value: input.value.trim(), option })).filter((item) => item.value);
+            const answer = filled.findIndex((item) => item.option === checked);
+            if (filled.length < 2) throw new Error(`${index + 1}-savolga kamida 2 ta variant yozing`);
+            if (answer < 0) throw new Error(`${index + 1}-savolda belgilangan to'g'ri variant bo'sh`);
+            return { text, options: filled.map((item) => item.value), answer };
+          }
+          const accept = block.querySelector("[data-accept]").value.split(";").map((item) => item.trim()).filter(Boolean);
+          if (!accept.length) throw new Error(`${index + 1}-savolning to'g'ri javobini yozing`);
+          return { text, accept };
+        });
+      }
+      await api(`/api/classes/${schoolClass.id}/assignments`, { method: "POST", body });
+      showToast("✅ Topshiriq berildi — o'quvchilar kabinetida ko'rinadi");
+      openClassTab(schoolClass, "tasks");
+    })
+  );
+}
+
+async function renderAssignmentDetail(schoolClass, assignmentId) {
+  const data = await api(`/api/assignments/${assignmentId}`);
+  const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
+  const submitted = data.students.filter((item) => item.submitted).length;
+  const rows = data.students
+    .map((item) => {
+      let state;
+      if (!item.submitted) state = `<span class="subtitle" style="margin:0">—</span>`;
+      else if (item.score === null) state = `<span class="result-score"><b>⏳</b><small>baholang</small></span>`;
+      else state = `<span class="result-score"><b>${formatNumber(item.score)}/${data.points}</b>${item.late ? "<small>kechikkan</small>" : ""}</span>`;
+      return `
+        <button type="button" class="att-row" data-submission="${item.student_id}" ${item.submitted ? "" : "disabled"}
+                style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
+          <span class="att-name">${escapeHtml(item.name)}
+            <small class="subtitle" style="display:block;margin:0">${
+              item.submitted ? `${dayLabel(item.submitted_at)} · ${timeLabel(item.submitted_at)}${item.tries > 1 ? ` · ${item.tries} marta` : ""}` : "topshirmagan"
+            }</small>
+          </span>
+          ${state}
+        </button>`;
+    })
+    .join("");
+  const preview =
+    data.kind === "vocab"
+      ? `${data.words.length} ta so'z: ${data.words.slice(0, 6).map((item) => escapeHtml(item.word)).join(", ")}${data.words.length > 6 ? " ..." : ""}`
+      : data.kind === "task"
+      ? escapeHtml(data.body)
+      : `${data.video_url ? `🎬 <a href="#" id="assignment-video-link">${escapeHtml(data.video_url)}</a><br>` : ""}${
+          data.questions.length ? `${data.questions.length} ta savol` : "Savolsiz"
+        }`;
+
+  showPage(`
+    ${schoolPageHeader(data.title, "back-tasks")}
+    <p class="subtitle" style="margin:0 0 10px">${kind.icon} ${escapeHtml(kind.label)} · ${escapeHtml(data.subject)} · ${escapeHtml(data.class_name)}${
+      data.due_on ? ` · ${escapeHtml(assignmentDueText(data))}` : ""
+    }<br>Bergan: ${escapeHtml(data.teacher_name)}</p>
+    <div class="card" style="cursor:default;display:block;white-space:pre-wrap">${preview}</div>
+    <p class="section-label" style="margin-top:14px">O'QUVCHILAR (${submitted}/${data.students.length} topshirdi)</p>
+    <div class="panel" style="padding:4px 0">${rows || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
+    ${data.can_edit ? `<button class="btn btn-ghost danger-text" id="assignment-delete" style="margin-top:16px">🗑 Topshiriqni o'chirish</button>` : ""}
+  `);
+  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  document.getElementById("assignment-video-link")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    openExternalLink(data.video_url);
+  });
+  document.getElementById("assignment-delete")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!(await askConfirm(`«${data.title}» o'chirilsinmi? O'quvchilar javoblari va ballari ham ko'rinmay qoladi.`))) return;
+      await api(`/api/assignments/${data.id}`, { method: "DELETE" });
+      showToast("🗑 Topshiriq o'chirildi");
+      openClassTab(schoolClass, "tasks");
+    })
+  );
+  document.querySelectorAll("[data-submission]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const item = data.students.find((student) => student.student_id === Number(button.dataset.submission));
+      if (item?.submitted) openSubmissionSheet(schoolClass, data, item);
+    })
+  );
+}
+
+// O'quvchi javobi: oddiy vazifada — matn va baholash; avtomatik turlarda — qaysi savol to'g'ri/xato
+function openSubmissionSheet(schoolClass, data, item) {
+  const items = data.kind === "vocab" ? data.words.map((word) => `${word.word} — ${word.translation}`) : data.questions.map((question) => question.text);
+  const marksHtml = item.marks.length
+    ? `<div class="panel" style="padding:4px 0;max-height:50vh;overflow:auto">${items
+        .map(
+          (text, index) => `
+            <div class="att-row" style="cursor:default">
+              <span class="att-name">${index + 1}. ${escapeHtml(text)}</span>
+              <span>${item.marks[index] ? "✅" : "❌"}</span>
+            </div>`
+        )
+        .join("")}</div>`
+    : "";
+  const canGrade = data.kind === "task" && data.can_edit;
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">${escapeHtml(item.name)}</h3>
+    ${
+      data.kind === "task"
+        ? `<div class="card" style="cursor:default;display:block;white-space:pre-wrap;margin:0 0 10px">${escapeHtml(item.answer_text)}</div>`
+        : `<p class="subtitle" style="margin:0 0 8px">Eng yaxshi natija: <b>${formatNumber(item.score ?? 0)}/${data.points}</b>${
+            item.tries > 1 ? ` · ${item.tries} marta urindi (ro'yxatda oxirgisi)` : ""
+          }</p>${marksHtml}`
+    }
+    ${
+      canGrade
+        ? `<label class="field-label" for="grade-score">Ball (0–${data.max_score})</label>
+           <input class="input" id="grade-score" type="number" inputmode="decimal" min="0" max="${data.max_score}" step="0.5" value="${item.score ?? ""}" />
+           <label class="field-label" for="grade-comment" style="margin-top:8px">Izoh (ixtiyoriy)</label>
+           <textarea class="input" id="grade-comment" rows="2" maxlength="1000">${escapeHtml(item.comment || "")}</textarea>
+           <button class="btn" id="grade-save" style="margin-top:12px">💾 Bahoni saqlash</button>`
+        : item.comment
+        ? `<p class="subtitle" style="margin:8px 0 0">💬 ${escapeHtml(item.comment)}</p>`
+        : ""
+    }
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Yopish</button>
+  `);
+  sheet.querySelector("#grade-save")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const value = sheet.querySelector("#grade-score").value;
+      if (value === "") throw new Error("Ballni yozing");
+      await api(`/api/assignments/${data.id}/submissions/${item.student_id}`, {
+        method: "PUT",
+        body: { score: Number(value), comment: sheet.querySelector("#grade-comment").value },
+      });
+      showToast("✅ Baho saqlandi");
+      close();
+      await renderAssignmentDetail(schoolClass, data.id);
+    })
   );
 }
 
@@ -5705,6 +6187,59 @@ async function renderPupilHome() {
     <p class="section-label" style="margin-top:18px">DARS JADVALI</p>
     ${scheduleHtml}`;
 
+  // 📝 Online topshiriqlar — bajarilmaganlari tepada (muddati yaqini oldin)
+  const assignments = me.assignments || [];
+  const pendingBySubject = {};
+  assignments.filter((item) => !item.done).forEach((item) => {
+    const key = (item.subject || "").toLowerCase();
+    pendingBySubject[key] = (pendingBySubject[key] || 0) + 1;
+  });
+  const assignmentsHtml = assignments.length
+    ? `<p class="section-label" style="margin-top:0">TOPSHIRIQLAR (${assignments.filter((item) => !item.done).length} ta bajarilmagan)</p>
+       <div class="panel" style="padding:4px 0;margin-bottom:16px">${assignments
+         .slice(0, 30)
+         .map((item) => {
+           const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+           const state = item.done
+             ? item.score === null
+               ? `<span class="result-score"><b>⏳</b><small>tekshirilmoqda</small></span>`
+               : `<span class="result-score"><b>${item.points ? `${formatNumber(item.score)}/${item.points}` : "✓"}</b><small>bajarildi</small></span>`
+             : `<span class="result-score"><b style="color:var(--color-primary, #00a844)">Bajarish ›</b></span>`;
+           return `
+             <button type="button" class="att-row" data-pupil-assignment="${item.id}" style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
+               <span class="att-name">${kind.icon} ${escapeHtml(item.title)}
+                 <small class="subtitle" style="display:block;margin:0">${[item.subject, kind.label, assignmentDueText(item)].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+               </span>
+               ${state}
+             </button>`;
+         })
+         .join("")}</div>`
+    : "";
+
+  // 📚 Mening fanlarim — sinfga admin yoki kurator belgilagan fanlar va fan guruhlari
+  const subjectsPanelHtml = me.subjects.length
+    ? `<div class="student-hub" style="margin-top:0">${me.subjects
+        .map((item) => {
+          const about = [
+            item.teachers.length ? `👤 ${item.teachers.map(escapeHtml).join(", ")}` : "O'qituvchi tayinlanmagan",
+            item.weekly ? `haftasiga ${item.weekly} soat` : "",
+            item.groups.length ? `guruh: ${item.groups.map(escapeHtml).join(", ")}` : "",
+          ].filter(Boolean);
+          const marks = [
+            item.attendance.rate !== null ? `Davomat: <b>${item.attendance.rate}%</b>` : "",
+            item.avg !== null ? `O'rtacha natija: <b>${item.avg}%</b> (${item.tests} ta)` : "",
+          ].filter(Boolean);
+          const pending = pendingBySubject[item.name.toLowerCase()];
+          if (pending) marks.push(`📝 <b>${pending} ta</b> yangi topshiriq`);
+          return card(
+            "📘",
+            "FAN",
+            `<b>${escapeHtml(item.name)}</b><small>${about.join(" · ")}</small>${marks.length ? `<small>${marks.join(" · ")}</small>` : ""}`
+          );
+        })
+        .join("")}</div>`
+    : `<p class="subtitle" style="margin-top:0">Fanlaringiz hali belgilanmagan — sinf kuratoringizga ayting.</p>`;
+
   const resultsPanelHtml = `
     <div class="stats-grid">
       <div class="stat-tile"><span class="stat-value">${rating.rank ? `${rating.rank}-o'rin` : "—"}</span>Sinfda${rating.rank ? ` (${rating.class_size} ta)` : ""}</div>
@@ -5747,10 +6282,16 @@ async function renderPupilHome() {
 
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${tab === "info" ? "active" : ""}" data-pupil-tab="info">Ma'lumotlar</button>
+      <button class="tab ${tab === "subjects" ? "active" : ""}" data-pupil-tab="subjects">Fanlarim</button>
       <button class="tab ${tab === "results" ? "active" : ""}" data-pupil-tab="results">Natijalar</button>
       <button class="tab ${tab === "attendance" ? "active" : ""}" data-pupil-tab="attendance">Davomat</button>
     </div>
     <div data-pupil-panel="info" ${tab === "info" ? "" : "hidden"}>${infoHtml}</div>
+    <div data-pupil-panel="subjects" ${tab === "subjects" ? "" : "hidden"}>
+      ${assignmentsHtml}
+      <p class="section-label" style="margin-top:0">MENING FANLARIM (${me.subjects.length})</p>
+      ${subjectsPanelHtml}
+    </div>
     <div data-pupil-panel="results" ${tab === "results" ? "" : "hidden"}>${resultsPanelHtml}</div>
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
 
@@ -5769,6 +6310,9 @@ async function renderPupilHome() {
       document.querySelectorAll("[data-pupil-panel]").forEach((panel) => (panel.hidden = panel.dataset.pupilPanel !== pupilProfileTab));
     })
   );
+  document.querySelectorAll("[data-pupil-assignment]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderPupilAssignment(Number(button.dataset.pupilAssignment))))
+  );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
   document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login));
@@ -5781,6 +6325,262 @@ async function renderPupilHome() {
       await pupilBack();
     })
   );
+}
+
+/* --- 📝 O'quvchi topshiriqni bajaradi ---
+   task — javob yozadi (o'qituvchi baholaydi); vocab — kartochkalar va 4 variantli sinov; reading — matn va
+   savollar; video — video (YouTube ichida ochiladi) va savollar. Qayta topshirsa bo'ladi — eng yaxshi ball qoladi. */
+
+// YouTube havolasidan video ID (youtu.be/ID, watch?v=ID, shorts/ID, embed/ID)
+function youtubeId(url) {
+  const match = String(url || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/);
+  return match ? match[1] : "";
+}
+
+function shuffled(list) {
+  const copy = [...list];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[other]] = [copy[other], copy[index]];
+  }
+  return copy;
+}
+
+async function renderPupilAssignment(assignmentId, mode = "") {
+  let data;
+  try {
+    data = await pupilApi(`/api/pupil/assignments/${assignmentId}`);
+  } catch (error) {
+    if (error.handled) return;
+    throw error;
+  }
+  pupilProfileTab = "subjects";
+  const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
+  const mine = data.mine;
+  const marks = mine?.marks || [];
+  const graded = data.kind === "task" && mine && mine.score !== null;
+
+  let resultHtml = "";
+  if (mine) {
+    const score =
+      data.kind === "task"
+        ? mine.score === null
+          ? "⏳ Javobingiz yuborildi — o'qituvchi tekshiradi"
+          : `Baho: <b>${formatNumber(mine.score)}/${data.points}</b>`
+        : data.points
+        ? `Natija: <b>${formatNumber(mine.score ?? 0)}/${data.points}</b>${mine.tries > 1 ? ` (eng yaxshisi, ${mine.tries} marta urindingiz)` : ""}`
+        : "✅ Bajarildi";
+    resultHtml = `
+      <div class="card" style="cursor:default;display:block;margin:0 0 12px">
+        <p style="margin:0">${score}${mine.late ? " · <span class=\"danger-text\">kechikib topshirilgan</span>" : ""}</p>
+        ${mine.comment ? `<p class="subtitle" style="margin:6px 0 0">💬 O'qituvchi: ${escapeHtml(mine.comment)}</p>` : ""}
+      </div>`;
+  }
+
+  const questionsHtml = data.questions
+    .map((question, index) => {
+      const given = mine?.answers?.[index];
+      const mark = marks.length ? (marks[index] ? " ✅" : " ❌") : "";
+      const input = question.options.length
+        ? `<div style="display:grid;gap:6px;margin-top:8px">${question.options
+            .map(
+              (option, optionIndex) => `
+                <label class="att-row" style="cursor:pointer;margin:0;border:1px solid var(--color-border);border-radius:12px">
+                  <span class="att-name"><input type="radio" name="answer-${index}" value="${optionIndex}" ${
+                    String(given) === String(optionIndex) ? "checked" : ""
+                  } style="margin-right:8px" />${escapeHtml(option)}</span>
+                </label>`
+            )
+            .join("")}</div>`
+        : `<input class="input" data-short-answer="${index}" maxlength="300" placeholder="Javobingiz" value="${escapeHtml(given ?? "")}" style="margin-top:8px" />`;
+      return `
+        <div class="panel" style="padding:12px;margin-top:10px">
+          <b>${index + 1}. ${escapeHtml(question.text)}${mark}</b>
+          ${input}
+        </div>`;
+    })
+    .join("");
+
+  let mainHtml = "";
+  if (data.kind === "task") {
+    mainHtml = `
+      <div class="card" style="cursor:default;display:block;white-space:pre-wrap">${escapeHtml(data.body)}</div>
+      <label class="field-label" for="task-answer" style="margin-top:12px">Javobingiz</label>
+      <textarea class="input" id="task-answer" rows="6" maxlength="5000" ${graded ? "disabled" : ""}>${escapeHtml(mine?.text || "")}</textarea>
+      ${graded ? "" : `<button class="btn" id="assignment-submit" style="margin-top:12px">📤 ${mine ? "Javobni yangilash" : "Topshirish"}</button>`}`;
+  } else if (data.kind === "vocab") {
+    mainHtml = `
+      <div class="choice-toggle" style="margin:0 0 12px">
+        <button type="button" class="${mode !== "quiz" ? "active" : ""}" data-vocab-mode="cards">🃏 Kartochkalar</button>
+        <button type="button" class="${mode === "quiz" ? "active" : ""}" data-vocab-mode="quiz">✍️ Sinov</button>
+      </div>
+      <div id="vocab-area"></div>`;
+  } else {
+    const videoId = data.kind === "video" ? youtubeId(data.video_url) : "";
+    mainHtml = `
+      ${
+        data.kind === "video"
+          ? videoId
+            ? `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000">
+                 <iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="${escapeHtml(data.title)}" allowfullscreen
+                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                   style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
+               </div>`
+            : `<button class="btn btn-ghost" id="assignment-video-open" style="margin:0">🎬 Videoni ochish</button>`
+          : ""
+      }
+      ${data.body ? `<div class="card" style="cursor:default;display:block;white-space:pre-wrap;margin-top:12px;line-height:1.55">${escapeHtml(data.body)}</div>` : ""}
+      ${data.questions.length ? `<p class="section-label" style="margin-top:14px">SAVOLLAR</p>${questionsHtml}` : ""}
+      <button class="btn" id="assignment-submit" style="margin-top:14px">${
+        data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : "✅ Ko'rdim"
+      }</button>`;
+  }
+
+  showPage(`
+    <div class="page-header">
+      <button class="back-button" type="button" data-action="assignment-back" style="margin:0">←</button>
+      <h2 style="margin:0;flex:1">${escapeHtml(data.title)}</h2>
+    </div>
+    <p class="subtitle" style="margin:0 0 12px">${kind.icon} ${[data.subject, kind.label, data.teacher_name, assignmentDueText(data)]
+      .filter(Boolean)
+      .map(escapeHtml)
+      .join(" · ")}</p>
+    ${resultHtml}
+    ${mainHtml}
+  `);
+  document.querySelector('[data-action="assignment-back"]').addEventListener("click", guarded(renderPupilHome));
+  document.getElementById("assignment-video-open")?.addEventListener("click", () => openExternalLink(data.video_url));
+
+  const submit = async (body) => {
+    await pupilApi(`/api/pupil/assignments/${data.id}/submit`, { method: "POST", body });
+    showToast(data.kind === "task" ? "✅ Javob yuborildi" : "✅ Topshirildi");
+    await renderPupilAssignment(data.id, data.kind === "vocab" ? "quiz" : "");
+    window.scrollTo(0, 0);
+  };
+  document.getElementById("assignment-submit")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (data.kind === "task") {
+        const text = document.getElementById("task-answer").value.trim();
+        if (!text) throw new Error("Javobni yozing");
+        return submit({ text, answers: [] });
+      }
+      const answers = data.questions.map((question, index) =>
+        question.options.length
+          ? (() => {
+              const picked = document.querySelector(`input[name="answer-${index}"]:checked`);
+              return picked ? Number(picked.value) : null;
+            })()
+          : document.querySelector(`[data-short-answer="${index}"]`).value.trim() || null
+      );
+      const empty = answers.filter((item) => item === null).length;
+      if (empty && !(await askConfirm(`${empty} ta savolga javob bermadingiz. Shunday topshirasizmi?`))) return;
+      return submit({ text: "", answers });
+    })
+  );
+
+  if (data.kind !== "vocab") return;
+  // 🔤 Vocabulary: kartochkalar (bosilsa tarjimasi) va sinov (har so'zga 4 ta variant)
+  const area = document.getElementById("vocab-area");
+  const words = data.words;
+  const showCards = () => {
+    let index = 0;
+    let flipped = false;
+    const draw = () => {
+      const word = words[index];
+      area.innerHTML = `
+        <button type="button" class="card" id="vocab-card"
+                style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:180px;text-align:center;font:inherit;color:inherit">
+          <span style="font-size:26px;font-weight:800">${escapeHtml(flipped ? word.translation : word.word)}</span>
+          <small class="subtitle" style="margin-top:8px">${flipped ? "tarjimasi" : "bosing — tarjimasini ko'rish"}</small>
+        </button>
+        <div class="row-between" style="gap:8px;margin-top:12px">
+          <button class="btn btn-ghost" id="vocab-prev" style="margin:0" ${index === 0 ? "disabled" : ""}>‹ Oldingi</button>
+          <span class="subtitle" style="margin:0;white-space:nowrap">${index + 1} / ${words.length}</span>
+          <button class="btn btn-ghost" id="vocab-next" style="margin:0" ${index === words.length - 1 ? "disabled" : ""}>Keyingi ›</button>
+        </div>
+        <button class="btn" id="vocab-to-quiz" style="margin-top:12px">✍️ Yodladim — sinovni boshlash</button>`;
+      area.querySelector("#vocab-card").addEventListener("click", () => {
+        flipped = !flipped;
+        draw();
+      });
+      area.querySelector("#vocab-prev").addEventListener("click", () => {
+        index -= 1;
+        flipped = false;
+        draw();
+      });
+      area.querySelector("#vocab-next").addEventListener("click", () => {
+        index += 1;
+        flipped = false;
+        draw();
+      });
+      area.querySelector("#vocab-to-quiz").addEventListener("click", () => setMode("quiz"));
+    };
+    draw();
+  };
+  const showQuiz = () => {
+    const translations = [...new Set(words.map((item) => item.translation))];
+    const order = shuffled(words.map((_, index) => index));
+    const answers = words.map(() => null);
+    area.innerHTML = `
+      <p class="subtitle" style="margin:0 0 4px">Har bir so'zning tarjimasini tanlang.</p>
+      ${order
+        .map((wordIndex, position) => {
+          const word = words[wordIndex];
+          const options = shuffled([word.translation, ...shuffled(translations.filter((item) => item !== word.translation)).slice(0, 3)]);
+          return `
+            <div class="panel" style="padding:12px;margin-top:10px">
+              <b>${position + 1}. ${escapeHtml(word.word)}</b>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+                ${options
+                  .map((option) => `<button type="button" class="filter-chip" data-word="${wordIndex}" data-value="${escapeHtml(option)}">${escapeHtml(option)}</button>`)
+                  .join("")}
+              </div>
+            </div>`;
+        })
+        .join("")}
+      <button class="btn" id="vocab-submit" style="margin-top:14px">📤 Topshirish</button>`;
+    area.querySelectorAll("[data-word]").forEach((button) =>
+      button.addEventListener("click", () => {
+        const wordIndex = Number(button.dataset.word);
+        answers[wordIndex] = button.dataset.value;
+        area.querySelectorAll(`[data-word="${wordIndex}"]`).forEach((item) => item.classList.toggle("active", item === button));
+      })
+    );
+    area.querySelector("#vocab-submit").addEventListener(
+      "click",
+      guarded(async () => {
+        const empty = answers.filter((item) => item === null).length;
+        if (empty && !(await askConfirm(`${empty} ta so'zga javob bermadingiz. Shunday topshirasizmi?`))) return;
+        await submit({ text: "", answers });
+      })
+    );
+    // Oldingi urinish: qaysi so'z to'g'ri/xato
+    if (marks.length) {
+      area.insertAdjacentHTML(
+        "afterbegin",
+        `<div class="panel" style="padding:4px 0;margin-bottom:12px">${words
+          .map(
+            (word, index) => `
+              <div class="att-row" style="cursor:default">
+                <span class="att-name">${escapeHtml(word.word)}<small class="subtitle" style="display:block;margin:0">${
+                  marks[index] ? escapeHtml(word.translation) : `javobingiz: ${escapeHtml(mine.answers?.[index] ?? "—")}`
+                }</small></span>
+                <span>${marks[index] ? "✅" : "❌"}</span>
+              </div>`
+          )
+          .join("")}</div><p class="section-label" style="margin:0">YANA BIR BOR URINISH</p>`
+      );
+    }
+  };
+  const setMode = (next) => {
+    mode = next;
+    document.querySelectorAll("[data-vocab-mode]").forEach((button) => button.classList.toggle("active", button.dataset.vocabMode === next));
+    if (next === "quiz") showQuiz();
+    else showCards();
+  };
+  document.querySelectorAll("[data-vocab-mode]").forEach((button) => button.addEventListener("click", () => setMode(button.dataset.vocabMode)));
+  setMode(mode === "quiz" ? "quiz" : "cards");
 }
 
 // 🏫 Sinf → "🔑 Ilovaga kirish": o'quvchilarning login va parollari (kurator va rahbariyat)
