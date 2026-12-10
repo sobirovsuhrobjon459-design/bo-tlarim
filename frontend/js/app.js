@@ -3808,6 +3808,15 @@ async function renderClassTasksTab(schoolClass) {
   if (!box || currentClass?.id !== schoolClass.id) return;
   box.innerHTML = `
     ${
+      data.to_review
+        ? `<button type="button" class="rq-banner" id="review-queue-button">
+             <span class="rq-banner-count">${data.to_review}</span>
+             <span class="rq-banner-text"><b>Tekshirilmagan javoblar</b><small>Birin-ketin baholab chiqing</small></span>
+             <span class="rq-banner-go">Tekshirish ›</span>
+           </button>`
+        : ""
+    }
+    ${
       data.assignments.length
         ? `<div class="panel" style="padding:4px 0">${data.assignments
             .map((item) => {
@@ -3837,6 +3846,10 @@ async function renderClassTasksTab(schoolClass) {
     button.addEventListener("click", guarded(() => renderAssignmentDetail(schoolClass, Number(button.dataset.assignment))))
   );
   document.getElementById("new-assignment-button")?.addEventListener("click", () => renderAssignmentForm(schoolClass, data.subjects));
+  document.getElementById("review-queue-button")?.addEventListener(
+    "click",
+    guarded(() => renderReviewQueue({ classId: schoolClass.id, back: () => openClassTab(schoolClass, "tasks") }))
+  );
 }
 
 // Vocabulary: har qatorda "so'z — tarjima" (Excel'dan nusxalanganda tab bilan ham bo'ladi)
@@ -4181,6 +4194,147 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
       if (item?.submitted) openSubmissionSheet(schoolClass, data, item);
     })
   );
+}
+
+/*
+  ✅ Tekshirish navbati: yozma topshiriqlarga kelgan, hali baholanmagan javoblar — eng eskisidan boshlab, bittalab.
+  G'oyalar: Google Classroom (javoblar orasida o'tish), Canvas SpeedGrader (ball + izoh + «keyingisi»).
+    - Tepada: nechanchi javob va qancha qolgani (progress).
+    - Karta: fan · sinf, topshiriq nomi va sharti (yig'ilgan), o'quvchi, qachon topshirgani (kechikkan bo'lsa — belgi).
+    - Ball: maksimum 10 gacha bo'lsa — tugmalar (kompyuterda raqam tugmalari ham), ko'p bo'lsa — maydon.
+    - Tayyor izohlar bir bosishda qo'shiladi. «Saqlash va keyingisi» (Ctrl+Enter) yoki «O'tkazib yuborish».
+  Baho saqlanganda o'quvchi va ota-onaga Telegram eslatmasi ketadi (yoqilgan bo'lsa).
+*/
+const REVIEW_COMMENTS = ["Barakalla!", "Yaxshi, lekin xatolar bor", "Qayta ko'rib chiqing", "Batafsilroq yozing"];
+let reviewKeyHandler = null;
+
+async function renderReviewQueue({ classId = null, back } = {}) {
+  const data = await api(`/api/assignments/review-queue${classId ? `?class_id=${classId}` : ""}`);
+  const queue = data.items;
+  const total = data.count;
+  let graded = 0;
+  let index = 0;
+
+  const leave = () => {
+    if (reviewKeyHandler) document.removeEventListener("keydown", reviewKeyHandler);
+    reviewKeyHandler = null;
+    back?.();
+  };
+
+  const draw = () => {
+    if (reviewKeyHandler) document.removeEventListener("keydown", reviewKeyHandler);
+    reviewKeyHandler = null;
+    if (!queue.length) {
+      showPage(`
+        ${schoolPageHeader("Tekshirish navbati", "back-review")}
+        <div class="rq-done">
+          <span>🎉</span>
+          <h3>${graded ? "Hammasi tekshirildi!" : "Tekshiriladigan javob yo'q"}</h3>
+          <p class="subtitle">${graded ? `Bu safar ${graded} ta javob baholandi. O'quvchilar bahoni kabinetida ko'radi.` : "Yangi javoblar kelsa, shu yerda navbatga turadi."}</p>
+          <button class="btn" id="review-finish" style="margin-top:6px">Orqaga</button>
+        </div>`);
+      document.querySelector('[data-action="back-review"]').addEventListener("click", leave);
+      document.getElementById("review-finish").addEventListener("click", leave);
+      return;
+    }
+    index = index % queue.length;
+    const item = queue[index];
+    const done = total - queue.length;
+    const chips = item.max_score <= 10;
+    const submittedLabel = `${dayLabel(item.submitted_at)}, ${timeLabel(item.submitted_at)}`;
+    showPage(`
+      ${schoolPageHeader("Tekshirish navbati", "back-review")}
+      <div class="rq-progress">
+        <span><b>${queue.length} ta javob qoldi</b>${queue.length > 1 ? ` · ${index + 1}-si ochiq` : ""}${done ? ` · ${done} tasi baholandi` : ""}</span>
+        <span class="rq-progress-track"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></span>
+      </div>
+
+      <div class="rq-card">
+        <div class="rq-meta">
+          <span class="subj-chip">${escapeHtml(item.subject || "Fan")}</span>
+          <span class="subj-chip">${escapeHtml(item.class_name)}</span>
+          ${item.late ? `<span class="subj-chip is-late">kechikkan</span>` : ""}
+        </div>
+        <h3 class="rq-title">${escapeHtml(item.title)}</h3>
+        ${item.body ? `<details class="rq-task"><summary>Topshiriq sharti</summary><p>${escapeHtml(item.body)}</p></details>` : ""}
+
+        <div class="rq-student">
+          <span class="rq-avatar">${initials(item.name)}</span>
+          <span class="subj-task-text">
+            <b>${escapeHtml(item.name)}</b>
+            <small>${escapeHtml(submittedLabel)}${item.tries > 1 ? ` · ${item.tries}-urinish` : ""}</small>
+          </span>
+        </div>
+        <div class="rq-answer">${escapeHtml(item.answer_text)}</div>
+        <small class="rq-answer-count">${item.answer_text.length} belgi</small>
+      </div>
+
+      <div class="rq-grade">
+        <p class="section-label" style="margin:0 0 8px">BALL (0–${item.max_score})</p>
+        ${
+          chips
+            ? `<div class="rq-scores">${Array.from({ length: item.max_score + 1 }, (_, value) => `<button type="button" data-score="${value}">${value}</button>`).join("")}</div>`
+            : `<input class="input" id="review-score" type="number" inputmode="decimal" min="0" max="${item.max_score}" step="0.5" placeholder="Ball" />`
+        }
+        <p class="section-label" style="margin:14px 0 8px">IZOH (IXTIYORIY)</p>
+        <div class="rq-comments">${REVIEW_COMMENTS.map((text) => `<button type="button" data-comment="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>
+        <textarea class="input" id="review-comment" rows="2" maxlength="1000" placeholder="O'quvchiga izoh"></textarea>
+        <div class="rq-actions">
+          <button class="btn btn-ghost" id="review-skip" type="button" ${queue.length < 2 ? "disabled" : ""}>O'tkazib yuborish</button>
+          <button class="btn" id="review-save" type="button">Saqlash va keyingisi ›</button>
+        </div>
+        <p class="subtitle rq-hint">Kompyuterda: raqam tugmasi — ball, Ctrl+Enter — saqlash.</p>
+      </div>`);
+
+    let score = null;
+    const pick = (value) => {
+      score = value;
+      document.querySelectorAll("[data-score]").forEach((button) => button.classList.toggle("active", Number(button.dataset.score) === value));
+    };
+    document.querySelector('[data-action="back-review"]').addEventListener("click", leave);
+    document.querySelectorAll("[data-score]").forEach((button) => button.addEventListener("click", () => pick(Number(button.dataset.score))));
+    document.querySelectorAll("[data-comment]").forEach((button) =>
+      button.addEventListener("click", () => {
+        const field = document.getElementById("review-comment");
+        field.value = field.value.trim() ? `${field.value.trim()} ${button.dataset.comment}` : button.dataset.comment;
+        field.focus();
+      })
+    );
+    const save = guarded(async () => {
+      const input = document.getElementById("review-score");
+      const value = input ? (input.value === "" ? null : Number(input.value)) : score;
+      if (value === null || Number.isNaN(value)) throw new Error("Avval ballni tanlang");
+      if (value < 0 || value > item.max_score) throw new Error(`Ball 0 dan ${item.max_score} gacha bo'lsin`);
+      await api(`/api/assignments/${item.assignment_id}/submissions/${item.student_id}`, {
+        method: "PUT",
+        body: { score: value, comment: document.getElementById("review-comment").value },
+      });
+      graded += 1;
+      queue.splice(index, 1);
+      showToast(`✅ ${item.name.split(/\s+/)[1] || item.name}: ${formatNumber(value)}/${item.max_score}`);
+      draw();
+      window.scrollTo(0, 0);
+    });
+    document.getElementById("review-save").addEventListener("click", save);
+    document.getElementById("review-skip").addEventListener("click", () => {
+      index += 1;
+      draw();
+      window.scrollTo(0, 0);
+    });
+    reviewKeyHandler = (event) => {
+      if (!document.querySelector(".rq-grade")) return;
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        document.getElementById("review-save")?.click();
+        return;
+      }
+      const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
+      if (chips && !typing && /^[0-9]$/.test(event.key) && Number(event.key) <= item.max_score) pick(Number(event.key));
+    };
+    document.addEventListener("keydown", reviewKeyHandler);
+  };
+
+  draw();
 }
 
 // O'quvchi javobi: oddiy vazifada — matn va baholash; avtomatik turlarda — qaysi savol to'g'ri/xato
@@ -6071,6 +6225,7 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "announcements") await renderAnnouncements();
   else if (target === "dorm") await renderDorm();
   else if (target === "new-announcement") await openAnnouncementSheet(null, loadSchoolOverview);
+  else if (target === "review-queue") await renderReviewQueue({ back: () => renderMySchool(currentSchool) });
   else openSchoolTab(target);
 }
 
@@ -8686,6 +8841,15 @@ function schoolAttentionHtml(school, overview) {
   } else if (missing.length > 1) {
     const names = missing.slice(0, 4).map((item) => escapeHtml(item.name)).join(", ") + (missing.length > 4 ? "…" : "");
     items.push({ target: "take-attendance", icon: svgIcon("clipboard"), tone: "warn", title: `Bugun ${missing.length} ta sinfda davomat olinmagan`, note: names });
+  }
+  if (overview.to_review) {
+    items.push({
+      target: "review-queue",
+      icon: svgIcon("file"),
+      tone: "info",
+      title: `${overview.to_review} ta javob tekshirilmagan`,
+      note: "Bosing — birin-ketin baholab chiqasiz",
+    });
   }
   const stats = overview.stats || {};
   if (stats.debtors) {

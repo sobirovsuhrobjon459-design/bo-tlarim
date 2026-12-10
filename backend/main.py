@@ -16667,6 +16667,7 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
             "debt_sum": debt_sum,
         },
         "missing_attendance": missing_attendance,
+        "to_review": len(_review_queue_rows(db, user, member)),
         "classes_without_curator": sum(1 for item in real_classes if item.curator_user_id is None) if head else 0,
         "needs_fee": head and bool(real_classes) and all(_class_fee(school, item) <= 0 for item in real_classes),
         "chart": chart,
@@ -18805,6 +18806,48 @@ def _teacher_assignment(db: Session, user: User, assignment_id: int, edit: bool 
     return assignment, school_class, member
 
 
+# ---------- Tekshirish navbati ----------
+# Oddiy (yozma) topshiriqlarga kelgan, hali baholanmagan javoblar — bitta ro'yxatda, eng eskisi birinchi.
+# O'qituvchi o'zi bergan topshiriqlarni, rahbariyat — maktabdagi hammasini baholaydi (grade_assignment bilan bir xil).
+def _review_queue_rows(db: Session, user: User, member: SchoolMember, class_id: int | None = None):
+    query = (
+        select(AssignmentSubmission, Assignment, ClassStudent, SchoolClass)
+        .join(Assignment, Assignment.id == AssignmentSubmission.assignment_id)
+        .join(ClassStudent, ClassStudent.id == AssignmentSubmission.student_id)
+        .join(SchoolClass, SchoolClass.id == Assignment.class_id)
+        .where(Assignment.school_id == member.school_id, Assignment.kind == "task", Assignment.deleted_at.is_(None),
+               AssignmentSubmission.score.is_(None), ClassStudent.removed_at.is_(None),
+               ClassStudent.class_id == Assignment.class_id, SchoolClass.deleted_at.is_(None))
+        .order_by(AssignmentSubmission.submitted_at)
+    )
+    if not _is_director(member):
+        query = query.where(Assignment.teacher_user_id == user.id)
+    if class_id:
+        query = query.where(Assignment.class_id == class_id)
+    return db.execute(query).all()
+
+
+@app.get("/api/assignments/review-queue")
+def assignment_review_queue(class_id: int | None = None, user: User = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    member = _require_school_member(db, user)
+    rows = _review_queue_rows(db, user, member, class_id)
+    return {
+        "count": len(rows),
+        "items": [
+            {
+                "assignment_id": assignment.id, "title": assignment.title, "subject": assignment.subject,
+                "body": assignment.body, "max_score": assignment.max_score, "due_on": assignment.due_on,
+                "class_id": school_class.id, "class_name": school_class.name,
+                "student_id": student.id, "name": student.full_name, "answer_text": submission.answer_text,
+                "submitted_at": submission.submitted_at, "tries": submission.tries,
+                "late": _is_late(assignment, submission.submitted_at),
+            }
+            for submission, assignment, student, school_class in rows[:200]
+        ],
+    }
+
+
 @app.get("/api/classes/{class_id}/assignments")
 def class_assignments(class_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Sinf (fan guruhi) topshiriqlari: har birida nechta o'quvchi topshirgani."""
@@ -18832,6 +18875,7 @@ def class_assignments(class_id: int, user: User = Depends(get_current_user), db:
             {**_assignment_view(db, item, for_teacher=True), "submitted": counts.get(item.id, 0), "students": len(student_ids)}
             for item in items
         ],
+        "to_review": len(_review_queue_rows(db, user, member, school_class.id)),
         "subjects": subjects,
         "can_create": bool(subjects) or _sees_all_attendance(school_class, member),
     }
