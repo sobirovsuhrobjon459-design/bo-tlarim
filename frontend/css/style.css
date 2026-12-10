@@ -5240,6 +5240,60 @@ html.guide-open body {
 .info-row a { color: var(--color-primary-dark); text-decoration: none; }
 .info-missing { color: var(--color-text-muted); font-weight: 600; }
 
+/* ========== O'quvchi kabineti: bosh karta (salom, holat, bugungi dars, ko'rsatkichlar) ========== */
+.pupil-hero {
+  padding: 16px;
+  border-radius: 22px;
+  background: radial-gradient(circle at 100% 0%, rgba(168, 240, 99, 0.28), transparent 45%), linear-gradient(135deg, #0b3d2c, #0a7d3a);
+  color: #fff;
+}
+.pupil-hero-top { display: flex; align-items: center; gap: 14px; }
+.pupil-hero-avatar {
+  width: 58px;
+  height: 58px;
+  flex: none;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 20px;
+  font-weight: 800;
+}
+.pupil-hero-greet { display: block; font-size: 13px; opacity: 0.85; }
+.pupil-hero h3 { margin: 2px 0; color: #fff; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
+.pupil-hero p { margin: 0; font-size: 13px; opacity: 0.85; }
+.pupil-hero-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.pupil-hero .status-chip { background: rgba(255, 255, 255, 0.92); } /* qorong'i fonda ham o'qilsin */
+.pupil-hero-now { padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-size: 12.5px; }
+.pupil-hero-now.is-live { background: #a8f063; color: #0b3d2c; }
+.pupil-hero-note { margin: 6px 0 0 !important; }
+.pupil-hero-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.pupil-hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.pupil-hero-stat:hover { background: rgba(255, 255, 255, 0.2); }
+.pupil-hero-stat b { font-size: 20px; line-height: 1.1; }
+.pupil-hero-stat b i { font-style: normal; font-size: 13px; font-weight: 600; opacity: 0.75; }
+.pupil-hero-stat small { font-size: 11.5px; opacity: 0.85; line-height: 1.25; }
+.pupil-hero-stat.is-bad { background: rgba(229, 72, 77, 0.32); }
+@media (max-width: 420px) {
+  .pupil-hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* ========== O'quvchi topshirig'i: sarlavha, natija, savol kartalari, pastdagi panel ========== */
 .asg-hero { margin-top: 4px; }
 .asg-kind { font-size: 20px; }

@@ -7210,26 +7210,63 @@ async function renderPupilHome() {
     ${attFiltersHtml}
     <div id="att-history">${attHistoryHtml()}</div>`;
 
+  // 🪪 Bosh karta: salomlashuv, sinf / ID / holat, bugungi dars va 4 ta bosiladigan ko'rsatkich (bosilsa — o'sha tab).
+  // G'oyalar: Duolingo / Khan Academy bosh ekrani (salom + bugungi holat), maktab ilovalari (hozirgi dars).
+  const hour = new Date().getHours();
+  const greeting = hour < 5 ? "Xayrli tun" : hour < 11 ? "Xayrli tong" : hour < 17 ? "Xayrli kun" : "Xayrli kech";
+  const firstName = String(me.name || "").trim().split(/\s+/)[1] || String(me.name || "").trim().split(/\s+/)[0] || "";
+  const todaySlots = me.schedule.filter((slot) => slot.weekday === todayIndex);
+  const liveSlot = todaySlots.find((slot) => String(slot.start_time) <= nowTime && nowTime < String(slot.end_time));
+  const nextSlot = todaySlots.find((slot) => String(slot.start_time) > nowTime);
+  const nowLine = liveSlot
+    ? `<span class="pupil-hero-now is-live">● Hozir: <b>${escapeHtml(liveSlot.subject || "Dars")}</b> · ${escapeHtml(liveSlot.start_time)}–${escapeHtml(liveSlot.end_time)}</span>`
+    : nextSlot
+      ? `<span class="pupil-hero-now">🕘 Keyingi dars: <b>${escapeHtml(nextSlot.subject || "Dars")}</b> · ${escapeHtml(nextSlot.start_time)}</span>`
+      : todaySlots.length
+        ? `<span class="pupil-hero-now">✅ Bugungi darslar tugadi</span>`
+        : "";
+  const heroStat = (target, value, label, tone = "") => `
+    <button type="button" class="pupil-hero-stat ${tone}" data-pupil-goto-tab="${target}">
+      <b>${value}</b><small>${label}</small>
+    </button>`;
+  const heroHtml = `
+    <div class="pupil-hero">
+      <div class="pupil-hero-top">
+        <span class="pupil-hero-avatar">${initials(me.name)}</span>
+        <div style="min-width:0;flex:1">
+          <small class="pupil-hero-greet">${greeting}${firstName ? `, ${escapeHtml(firstName)}` : ""} 👋</small>
+          <h3>${escapeHtml(me.name)}</h3>
+          <p>${[`📚 ${escapeHtml(me.class_name)}`, me.code ? `🆔 ${me.code}` : "", me.school_name ? escapeHtml(me.school_name) : ""].filter(Boolean).join(" · ")}</p>
+        </div>
+      </div>
+      ${
+        me.status || nowLine
+          ? `<div class="pupil-hero-line">
+               ${me.status ? studentStatusChip(me.status) : ""}
+               ${nowLine}
+             </div>
+             ${me.status?.note ? `<p class="pupil-hero-note">💬 ${escapeHtml(me.status.note)}</p>` : ""}`
+          : ""
+      }
+      <div class="pupil-hero-stats">
+        ${heroStat("attendance", stats.rate === null ? "—" : `${stats.rate}%`, "davomat", stats.rate !== null && stats.rate < 70 ? "is-bad" : "")}
+        ${heroStat("results", rating.rank ? `${rating.rank}<i>/${rating.class_size}</i>` : "—", "sinfdagi o'rin")}
+        ${heroStat("subjects", pendingAll.length, overdueAll ? `topshiriq · ${overdueAll} kechikkan` : "topshiriq kutmoqda", overdueAll ? "is-bad" : "")}
+        ${heroStat("info", todaySlots.length, todaySlots.length ? "bugun dars" : "bugun dars yo'q")}
+      </div>
+    </div>`;
+
   const tab = pupilProfileTab;
   showPage(`
     ${
       pupilIsRoot()
-        ? `<div class="page-header"><h2 style="margin:0;flex:1">${escapeHtml(me.name)}</h2></div>`
+        ? `<div class="page-header"><h2 style="margin:0;flex:1">Kabinetim</h2></div>`
         : `<div class="page-header">
              <button class="back-button" type="button" data-action="pupil-back" style="margin:0">←</button>
-             <h2 style="margin:0;flex:1">${escapeHtml(me.name)}</h2>
+             <h2 style="margin:0;flex:1">Kabinetim</h2>
            </div>`
     }
-    <div class="card student-hero" style="cursor:default">
-      <span class="student-avatar" style="width:56px;height:56px;font-size:20px">${initials(me.name)}</span>
-      <div class="card-body" style="width:100%">
-        <h3 style="margin:0">${escapeHtml(me.name)}</h3>
-        <p style="margin:4px 0 0">📚 ${escapeHtml(me.class_name)}${me.code ? ` · 🆔 ID: <b>${me.code}</b>` : ""}</p>
-        ${me.status ? `<div style="margin-top:6px">${studentStatusChip(me.status)}</div>` : ""}
-        ${me.status?.note ? `<p class="subtitle" style="margin:4px 0 0">💬 ${escapeHtml(me.status.note)}</p>` : ""}
-      </div>
-      ${rateBadge(stats)}
-    </div>
+    ${heroHtml}
 
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${tab === "info" ? "active" : ""}" data-pupil-tab="info">Ma'lumotlar</button>
@@ -7255,6 +7292,13 @@ async function renderPupilHome() {
       pupilProfileTab = button.dataset.pupilTab;
       document.querySelectorAll("[data-pupil-tab]").forEach((item) => item.classList.toggle("active", item === button));
       document.querySelectorAll("[data-pupil-panel]").forEach((panel) => (panel.hidden = panel.dataset.pupilPanel !== pupilProfileTab));
+    })
+  );
+  // Bosh kartadagi ko'rsatkich bosilsa — o'sha tab ochiladi va tablarga suriladi
+  document.querySelectorAll("[data-pupil-goto-tab]").forEach((button) =>
+    button.addEventListener("click", () => {
+      document.querySelector(`[data-pupil-tab="${button.dataset.pupilGotoTab}"]`)?.click();
+      document.querySelector(".student-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" });
     })
   );
   const bindPupilAssignments = (root) =>
