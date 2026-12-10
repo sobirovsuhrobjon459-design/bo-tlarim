@@ -18015,7 +18015,7 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
         .join(AttendanceMark, AttendanceMark.attendance_id == Attendance.id)
         .where(AttendanceMark.student_id.in_(ids), Attendance.deleted_at.is_(None))
         .order_by(Attendance.taken_at.desc())
-        .limit(60)
+        .limit(400)  # oylik taqvim uchun ~2 oylik darslar
     ).all()
 
     results = []

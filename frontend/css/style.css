@@ -5024,3 +5024,94 @@ html.guide-open body {
 }
 .res-row-score { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .res-row-score small { color: var(--color-text-muted); font-size: 12px; }
+
+/* ========== O'quvchi kabineti: «Davomat» — umumiy karta, oylik taqvim, tarix ========== */
+/* Holat ranglari — ilovadagi davomat tugmalari bilan bir xil (bor / kechikdi / sababli / yo'q) */
+.att-ring.is-mid .subj-ring-fg { stroke: #f08a24; }
+.att-ring.is-mid .subj-ring-bg { stroke: rgba(240, 138, 36, 0.16); }
+.att-ring.is-mid .subj-ring b { color: #b8620e; }
+.att-ring.is-low .subj-ring-fg { stroke: #d93636; }
+.att-ring.is-low .subj-ring-bg { stroke: rgba(217, 54, 54, 0.14); }
+.att-ring.is-low .subj-ring b { color: #c62a2f; }
+.subj-chip.is-streak { background: rgba(240, 138, 36, 0.14); color: #b8620e; }
+.att-stack { display: flex; gap: 2px; height: 10px; margin-top: 14px; border-radius: 5px; overflow: hidden; }
+.att-stack i { display: block; min-width: 4px; }
+.att-stack .is-present, .att-legend .is-present { background: #1e9e4a; }
+.att-stack .is-late, .att-legend .is-late { background: #2e75b6; }
+.att-stack .is-excused, .att-legend .is-excused { background: #e0a800; }
+.att-stack .is-absent, .att-legend .is-absent { background: #d93636; }
+.att-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12.5px; color: var(--color-text-muted); }
+.att-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.att-legend b { color: var(--color-text); }
+.att-legend i { width: 10px; height: 10px; border-radius: 3px; }
+
+.att-cal {
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface, #fff);
+}
+.att-cal-head { display: flex; align-items: center; gap: 10px; text-align: center; }
+.att-cal-head > div { flex: 1; min-width: 0; }
+.att-cal-head b { display: block; font-size: 16px; }
+.att-cal-head small { color: var(--color-text-muted); font-size: 12px; }
+.att-cal-nav {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.att-cal-nav:disabled { opacity: 0.35; cursor: default; }
+.att-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 10px; }
+.att-cal-wd { padding: 2px 0 4px; text-align: center; font-size: 11px; font-weight: 700; color: var(--color-text-muted); }
+.att-day {
+  position: relative;
+  aspect-ratio: 1;
+  max-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: rgba(107, 114, 128, 0.06);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.att-day.is-blank { background: transparent; }
+.att-day:disabled { cursor: default; }
+.att-day b { font-weight: 600; line-height: 1.1; }
+.att-day small { font-size: 9px; font-weight: 800; line-height: 1; }
+.att-day.is-present { background: rgba(30, 158, 74, 0.16); color: #146c34; }
+.att-day.is-late { background: rgba(46, 117, 182, 0.18); color: #1f5689; }
+.att-day.is-excused { background: rgba(224, 168, 0, 0.24); color: #7a5c00; }
+.att-day.is-absent { background: rgba(217, 54, 54, 0.18); color: #a82424; }
+[data-theme="dark"] .att-day.is-present { color: #7ee2a4; }
+[data-theme="dark"] .att-day.is-late { color: #9cc3fa; }
+[data-theme="dark"] .att-day.is-excused { color: #f5d46b; }
+[data-theme="dark"] .att-day.is-absent { color: #f5a3a3; }
+.att-day.is-today { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
+.att-day.is-future { opacity: 0.45; }
+.att-day.active { border-color: var(--color-text); }
+.att-cal-legend { justify-content: center; margin-top: 10px; }
+
+.att-time { flex: none; width: 44px; font-size: 13px; font-weight: 700; color: var(--color-text-muted); }
+.att-pill { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.att-pill.is-present { background: rgba(30, 158, 74, 0.12); color: #146c34; }
+.att-pill.is-late { background: rgba(46, 117, 182, 0.14); color: #1f5689; }
+.att-pill.is-excused { background: rgba(224, 168, 0, 0.2); color: #7a5c00; }
+.att-pill.is-absent { background: rgba(217, 54, 54, 0.14); color: #a82424; }
+[data-theme="dark"] .att-pill.is-present { color: #7ee2a4; }
+[data-theme="dark"] .att-pill.is-late { color: #9cc3fa; }
+[data-theme="dark"] .att-pill.is-excused { color: #f5d46b; }
+[data-theme="dark"] .att-pill.is-absent { color: #f5a3a3; }
+.att-more { width: 100%; margin-top: 10px; }

@@ -6315,6 +6315,10 @@ let pupilProfileTab = "info"; // o'quvchi kabinetida ochiq tab (qaytib kelganda 
 let pupilSubjectKey = ""; // «Fanlarim» tabida tanlangan fan (qaytib kelganda o'sha fan ochiq turadi)
 let pupilSubjectFilter = "todo"; // tanlangan fan topshiriqlari filtri: todo / done / all
 let pupilResultsSubject = ""; // «Natijalar» tabida tanlangan fan filtri ("" — hammasi)
+let pupilAttMonth = ""; // «Davomat» taqvimida ko'rilayotgan oy ("YYYY-MM")
+let pupilAttDay = ""; // taqvimda tanlangan kun ("YYYY-MM-DD")
+let pupilAttFilter = ""; // darslar tarixi filtri: "" / absent / late / excused
+let pupilAttLimit = 40; // darslar tarixida ko'rsatiladigan darslar soni («Yana ko'rsatish» oshiradi)
 
 async function renderPupilHome() {
   let me;
@@ -6326,20 +6330,6 @@ async function renderPupilHome() {
   }
   const stats = me.attendance.stats;
   const rating = me.rating;
-  const historyHtml = me.attendance.history.length
-    ? me.attendance.history
-        .slice(0, 20)
-        .map(
-          (item) => `
-            <div class="att-row" style="cursor:default">
-              <span class="att-name">${dayLabel(item.taken_at)} · ${timeLabel(item.taken_at)}
-                <small class="subtitle" style="display:block;margin:0">${escapeHtml(lessonName(item.subject))}</small>
-              </span>
-              <span class="att-status ${item.status}">${ATTENDANCE_STATE_BY_ID[item.status].icon} ${ATTENDANCE_STATE_BY_ID[item.status].label}</span>
-            </div>`
-        )
-        .join("")
-    : `<p class="subtitle" style="padding:10px 14px;margin:0">Hali davomat olinmagan.</p>`;
   const days = [...new Set(me.schedule.map((slot) => slot.weekday))];
   const scheduleHtml = days.length
     ? days
@@ -6909,10 +6899,210 @@ async function renderPupilHome() {
     }
     <div id="res-list">${resultListHtml()}</div>`;
 
+  // 🗓 Davomat — G'oyalar: Kundalik/ClassDojo (oylik taqvim, holat ranglari), Duolingo (ketma-ket seriya 🔥),
+  // Google Classroom (filtr). Ranglar ilovadagi davomat tugmalari bilan bir xil: bor — yashil, kechikdi — ko'k,
+  // sababli — sariq, yo'q — qizil; rangdan tashqari har doim yozuv yoki harf bor (K, S, ✕).
+  //   1) Umumiy karta — foiz halqasi, baho so'zi, ketma-ket qatnashish, holatlar chizig'i va soni.
+  //   2) Oylik taqvim — kun rangi o'sha kungi eng og'ir holat; kun bosilsa, pastda o'sha kun darslari.
+  //   3) Fanlar bo'yicha davomat — eng pastidan (e'tibor kerak fan yuqorida).
+  //   4) Darslar tarixi — holat filtri, kunlar bo'yicha guruhlar, «Yana ko'rsatish».
+  const attHistory = me.attendance.history.map((item) => {
+    const date = parseUtc(item.taken_at);
+    return { ...item, date, day: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` };
+  });
+  const ATT_WORST = ["absent", "late", "excused", "present"]; // kunning rangi — shu tartibdagi birinchi uchragan holat
+  const ATT_MARK = { absent: "✕", late: "K", excused: "S", present: "" };
+  const attPill = (status) => `<span class="att-pill is-${status}">${ATTENDANCE_STATE_BY_ID[status].icon} ${ATTENDANCE_STATE_BY_ID[status].label}</span>`;
+  const attByDay = new Map();
+  attHistory.forEach((item) => {
+    if (!attByDay.has(item.day)) attByDay.set(item.day, []);
+    attByDay.get(item.day).push(item);
+  });
+  const worstOf = (items) => ATT_WORST.find((status) => items.some((item) => item.status === status));
+  const longDay = (key) => {
+    const [year, month, day] = key.split("-").map(Number);
+    const weekday = (new Date(year, month - 1, day).getDay() + 6) % 7;
+    return `${day}-${FEE_MONTH_NAMES[month - 1].toLowerCase()}, ${WEEKDAY_NAMES[weekday].toLowerCase()}`;
+  };
+  const todayKey = todayIsoDate();
+
+  // 1) Umumiy karta
+  const attended = stats.present + stats.late;
+  let streak = 0;
+  for (const item of attHistory) {
+    if (item.status !== "present" && item.status !== "late") break;
+    streak += 1;
+  }
+  const rateLevel = stats.rate === null ? "" : stats.rate >= 85 ? "is-good" : stats.rate >= 70 ? "is-mid" : "is-low";
+  const rateWord =
+    stats.rate === null ? "Hali davomat olinmagan" : stats.rate >= 95 ? "A'lo davomat 🌟" : stats.rate >= 85 ? "Yaxshi davomat" : stats.rate >= 70 ? "O'rtacha — e'tibor bering" : "Past davomat";
+  const attSummaryHtml = `
+    <div class="subj-focus att-summary">
+      <div class="subj-focus-top">
+        <span class="att-ring ${rateLevel}">${ringHtml(stats.rate ?? 0)}</span>
+        <div class="subj-focus-text">
+          <b>${rateWord}</b>
+          <small>${stats.total ? `${stats.total} ta darsdan ${attended} tasida qatnashdi` : "Darslarda davomat olingach, shu yerda chiqadi"}</small>
+          ${streak >= 3 ? `<div class="subj-chips"><span class="subj-chip is-streak">🔥 ketma-ket ${streak} ta darsda qatnashdi</span></div>` : ""}
+        </div>
+      </div>
+      ${
+        stats.total
+          ? `<div class="att-stack" role="img" aria-label="${ATTENDANCE_STATES.map((state) => `${state.label}: ${stats[state.id] || 0}`).join(", ")}">
+               ${["present", "late", "excused", "absent"].filter((id) => stats[id]).map((id) => `<i class="is-${id}" style="flex:${stats[id]}"></i>`).join("")}
+             </div>
+             <div class="att-legend">
+               ${["present", "late", "excused", "absent"]
+                 .map((id) => `<span><i class="is-${id}"></i>${ATTENDANCE_STATE_BY_ID[id].label} <b>${stats[id] || 0}</b></span>`)
+                 .join("")}
+             </div>`
+          : ""
+      }
+    </div>`;
+
+  // 2) Oylik taqvim — tarixdagi eng eski oydan joriy oygacha
+  const monthKeyOf = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const thisMonth = monthKeyOf(new Date());
+  const firstMonth = attHistory.length ? monthKeyOf(attHistory[attHistory.length - 1].date) : thisMonth;
+  if (!pupilAttMonth || pupilAttMonth > thisMonth || pupilAttMonth < firstMonth) pupilAttMonth = attHistory.length ? monthKeyOf(attHistory[0].date) : thisMonth;
+  const shiftMonth = (key, step) => {
+    const [year, month] = key.split("-").map(Number);
+    return monthKeyOf(new Date(year, month - 1 + step, 1));
+  };
+  const calendarHtml = () => {
+    const [year, month] = pupilAttMonth.split("-").map(Number);
+    const lead = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+    const daysIn = new Date(year, month, 0).getDate();
+    const monthItems = attHistory.filter((item) => item.day.startsWith(pupilAttMonth));
+    if (!pupilAttDay || !pupilAttDay.startsWith(pupilAttMonth) || !attByDay.has(pupilAttDay)) pupilAttDay = monthItems[0]?.day || "";
+    const count = (status) => monthItems.filter((item) => item.status === status).length;
+    const cells = [];
+    for (let index = 0; index < lead; index += 1) cells.push(`<span class="att-day is-blank"></span>`);
+    for (let day = 1; day <= daysIn; day += 1) {
+      const key = `${pupilAttMonth}-${String(day).padStart(2, "0")}`;
+      const items = attByDay.get(key) || [];
+      const worst = items.length ? worstOf(items) : "";
+      cells.push(`
+        <button type="button" class="att-day ${worst ? `is-${worst}` : ""} ${key === todayKey ? "is-today" : key > todayKey ? "is-future" : ""} ${key === pupilAttDay ? "active" : ""}"
+                data-att-day="${key}" ${items.length ? "" : "disabled"}
+                aria-label="${day}${items.length ? `: ${items.length} ta dars, ${ATTENDANCE_STATE_BY_ID[worst].label.toLowerCase()}` : ""}">
+          <b>${day}</b>${worst && ATT_MARK[worst] ? `<small>${ATT_MARK[worst]}</small>` : ""}
+        </button>`);
+    }
+    const dayItems = attByDay.get(pupilAttDay) || [];
+    return `
+      <div class="att-cal">
+        <div class="att-cal-head">
+          <button type="button" class="att-cal-nav" data-att-month="-1" ${pupilAttMonth <= firstMonth ? "disabled" : ""} aria-label="Oldingi oy">‹</button>
+          <div>
+            <b>${FEE_MONTH_NAMES[month - 1]} ${year}</b>
+            <small>${monthItems.length ? `${monthItems.length} ta dars · ${count("absent")} yo'q · ${count("late")} kechikdi` : "Bu oyda davomat yo'q"}</small>
+          </div>
+          <button type="button" class="att-cal-nav" data-att-month="1" ${pupilAttMonth >= thisMonth ? "disabled" : ""} aria-label="Keyingi oy">›</button>
+        </div>
+        <div class="att-cal-grid">
+          ${WEEKDAY_SHORT.map((name) => `<span class="att-cal-wd">${name}</span>`).join("")}
+          ${cells.join("")}
+        </div>
+        <div class="att-legend att-cal-legend">
+          <span><i class="is-present"></i>Bor</span><span><i class="is-late"></i>K — kechikdi</span>
+          <span><i class="is-excused"></i>S — sababli</span><span><i class="is-absent"></i>✕ — yo'q</span>
+        </div>
+      </div>
+      ${
+        dayItems.length
+          ? `<p class="section-label" style="margin:12px 2px 6px">${escapeHtml(longDay(pupilAttDay)).toUpperCase()} · ${dayItems.length} TA DARS</p>
+             <div class="res-list">
+               ${dayItems
+                 .slice()
+                 .reverse()
+                 .map(
+                   (item) => `
+                     <div class="res-row">
+                       <span class="att-time">${timeLabel(item.taken_at)}</span>
+                       <span class="subj-task-text"><b>${escapeHtml(item.subject || "Dars")}</b></span>
+                       ${attPill(item.status)}
+                     </div>`
+                 )
+                 .join("")}
+             </div>`
+          : ""
+      }`;
+  };
+
+  // 3) Fanlar bo'yicha davomat — eng pasti yuqorida
+  const attSubjects = me.subjects
+    .filter((item) => item.attendance && item.attendance.total)
+    .map((item) => ({ name: item.name, ...item.attendance }))
+    .sort((a, b) => a.rate - b.rate);
+  const attSubjectsHtml =
+    attSubjects.length >= 2
+      ? `<p class="section-label" style="margin:18px 2px 8px">FANLAR BO'YICHA DAVOMAT (%)</p>
+         <div class="res-subjects">
+           ${attSubjects
+             .map(
+               (item) => `
+                 <div class="res-subject" style="cursor:default">
+                   <span class="res-subject-name">
+                     <b>${escapeHtml(item.name)}</b>${item.rate < 80 ? `<span class="res-tag is-weak">e'tibor kerak</span>` : ""}
+                     <small>${item.total} ta dars${item.absent ? ` · ${item.absent} yo'q` : ""}${item.late ? ` · ${item.late} kechikdi` : ""}${item.excused ? ` · ${item.excused} sababli` : ""}</small>
+                   </span>
+                   <span class="res-subject-bar"><i style="width:${Math.min(100, item.rate)}%"></i></span>
+                   <b class="res-subject-pct">${item.rate}%</b>
+                 </div>`
+             )
+             .join("")}
+         </div>`
+      : "";
+
+  // 4) Darslar tarixi
+  if (!["", ...ATT_WORST].includes(pupilAttFilter)) pupilAttFilter = "";
+  const attHistoryHtml = () => {
+    const items = attHistory.filter((item) => !pupilAttFilter || item.status === pupilAttFilter);
+    if (!items.length) return `<p class="subj-none">${attHistory.length ? "Bunday dars yo'q — barakalla! 🎉" : "Hali davomat olinmagan."}</p>`;
+    const shown = items.slice(0, pupilAttLimit);
+    const days = [];
+    shown.forEach((item) => {
+      if (!days.length || days[days.length - 1].key !== item.day) days.push({ key: item.day, items: [] });
+      days[days.length - 1].items.push(item);
+    });
+    const dayTitle = (key) => (key === todayKey ? "BUGUN" : dayLabel(attByDay.get(key)[0].taken_at) === "Kecha" ? "KECHA" : longDay(key).toUpperCase());
+    return `${days
+      .map(
+        ({ key, items: dayItems }) => `
+          <p class="section-label" style="margin:12px 2px 6px">${escapeHtml(dayTitle(key))}</p>
+          <div class="res-list">
+            ${dayItems
+              .map(
+                (item) => `
+                  <div class="res-row">
+                    <span class="att-time">${timeLabel(item.taken_at)}</span>
+                    <span class="subj-task-text"><b>${escapeHtml(item.subject || "Dars")}</b></span>
+                    ${attPill(item.status)}
+                  </div>`
+              )
+              .join("")}
+          </div>`
+      )
+      .join("")}
+      ${items.length > shown.length ? `<button type="button" class="btn btn-ghost att-more" data-att-more>Yana ko'rsatish (${items.length - shown.length})</button>` : ""}`;
+  };
+  const attFilterCounts = Object.fromEntries(ATT_WORST.map((status) => [status, attHistory.filter((item) => item.status === status).length]));
+  const attFiltersHtml = attHistory.length
+    ? `<div class="res-filter">
+         ${[["", "Hammasi", attHistory.length], ...["absent", "late", "excused"].filter((id) => attFilterCounts[id]).map((id) => [id, ATTENDANCE_STATE_BY_ID[id].label, attFilterCounts[id]])]
+           .map(([id, label, total]) => `<button type="button" class="${id === pupilAttFilter ? "active" : ""}" data-att-filter="${id}">${label} ${total}</button>`)
+           .join("")}
+       </div>`
+    : "";
+
   const attendancePanelHtml = `
-    ${attendanceCountsHtml(stats)}
-    <p class="section-label" style="margin-top:14px">DARSLAR TARIXI (${stats.total})</p>
-    <div class="panel" style="padding:4px 0">${historyHtml}</div>`;
+    ${attSummaryHtml}
+    ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">OYLIK TAQVIM</p><div id="att-calendar">${calendarHtml()}</div>` : ""}
+    ${attSubjectsHtml}
+    <p class="section-label" style="margin:18px 2px 8px">DARSLAR TARIXI${attHistory.length < stats.total ? ` · OXIRGI ${attHistory.length} TA` : ` (${stats.total})`}</p>
+    ${attFiltersHtml}
+    <div id="att-history">${attHistoryHtml()}</div>`;
 
   const tab = pupilProfileTab;
   showPage(`
@@ -7014,6 +7204,42 @@ async function renderPupilHome() {
   };
   document.querySelectorAll("[data-res-filter]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resFilter, false)));
   document.querySelectorAll("[data-res-subject]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resSubject, true)));
+  // Davomat: taqvim oyi/kuni, holat filtri va «Yana ko'rsatish» — faqat o'sha bo'lak qayta chiziladi
+  const attCalendar = document.getElementById("att-calendar");
+  const drawAttCalendar = () => {
+    attCalendar.innerHTML = calendarHtml();
+    attCalendar.querySelectorAll("[data-att-month]").forEach((button) =>
+      button.addEventListener("click", () => {
+        pupilAttMonth = shiftMonth(pupilAttMonth, Number(button.dataset.attMonth));
+        pupilAttDay = "";
+        drawAttCalendar();
+      })
+    );
+    attCalendar.querySelectorAll("[data-att-day]").forEach((button) =>
+      button.addEventListener("click", () => {
+        pupilAttDay = button.dataset.attDay;
+        drawAttCalendar();
+      })
+    );
+  };
+  if (attCalendar) drawAttCalendar();
+  const attHistoryBox = document.getElementById("att-history");
+  const drawAttHistory = () => {
+    attHistoryBox.innerHTML = attHistoryHtml();
+    attHistoryBox.querySelector("[data-att-more]")?.addEventListener("click", () => {
+      pupilAttLimit += 40;
+      drawAttHistory();
+    });
+  };
+  drawAttHistory();
+  document.querySelectorAll("[data-att-filter]").forEach((button) =>
+    button.addEventListener("click", () => {
+      pupilAttFilter = button.dataset.attFilter;
+      pupilAttLimit = 40;
+      document.querySelectorAll("[data-att-filter]").forEach((item) => item.classList.toggle("active", item === button));
+      drawAttHistory();
+    })
+  );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
   document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login));
