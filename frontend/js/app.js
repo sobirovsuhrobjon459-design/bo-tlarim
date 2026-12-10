@@ -6319,6 +6319,7 @@ let pupilAttMonth = ""; // «Davomat» taqvimida ko'rilayotgan oy ("YYYY-MM")
 let pupilAttDay = ""; // taqvimda tanlangan kun ("YYYY-MM-DD")
 let pupilAttFilter = ""; // darslar tarixi filtri: "" / absent / late / excused
 let pupilAttLimit = 40; // darslar tarixida ko'rsatiladigan darslar soni («Yana ko'rsatish» oshiradi)
+let pupilInfoDay = -1; // «Ma'lumotlar» tabidagi dars jadvalida tanlangan kun (0 — dushanba)
 
 async function renderPupilHome() {
   let me;
@@ -6330,72 +6331,6 @@ async function renderPupilHome() {
   }
   const stats = me.attendance.stats;
   const rating = me.rating;
-  const days = [...new Set(me.schedule.map((slot) => slot.weekday))];
-  const scheduleHtml = days.length
-    ? days
-        .map((day) => {
-          const slots = me.schedule.filter((slot) => slot.weekday === day);
-          return `
-            <p class="section-label" style="margin:12px 0 6px">${escapeHtml(slots[0].weekday_label)}</p>
-            <div class="panel" style="padding:4px 0">
-              ${slots
-                .map(
-                  (slot) => `
-                    <div class="att-row" style="cursor:default">
-                      <span class="att-name">${escapeHtml(slot.subject || "Dars")}
-                        <small class="subtitle" style="display:block;margin:0">${escapeHtml(slot.teacher_name || "")}</small>
-                      </span>
-                      <span class="subtitle" style="margin:0;white-space:nowrap">${escapeHtml(slot.start_time)}–${escapeHtml(slot.end_time)}</span>
-                    </div>`
-                )
-                .join("")}
-            </div>`;
-        })
-        .join("")
-    : `<p class="subtitle">Dars jadvali hali tuzilmagan.</p>`;
-
-  // Ma'lumotlar — xodimlar ko'radigan o'quvchi sahifasidagidek (renderStudentProfile), faqat o'qish uchun
-  const placeParts = [me.region, me.district].filter(Boolean);
-  const placeMain = placeParts.length ? placeParts.join(", ") : me.mahalla || me.address || "";
-  const placeExtra = placeParts.length ? [me.mahalla, me.address].filter(Boolean).join(", ") : me.mahalla ? me.address || "" : "";
-  const missing = `<b class="subtitle" style="margin:0;font-weight:600">Kiritilmagan</b>`;
-  const dorm = me.dorm;
-  const dormBody = dorm
-    ? `<b>${dorm.building ? `${escapeHtml(dorm.building)} · ` : ""}${escapeHtml(dorm.room)}-xona</b>
-       <small>${dorm.floor !== null && dorm.floor !== undefined ? `${dorm.floor}-qavat · ` : ""}${
-         dorm.warden ? `Tarbiyachi: ${escapeHtml(dorm.warden)}` : "Tarbiyachi tayinlanmagan"
-       }</small>`
-    : `<b>Yotoqxonada emas</b><small>Xonaga joylashtirilmagan</small>`;
-  const pay = me.payments;
-  const payBody = pay
-    ? pay.monthly_fee
-      ? `<b class="${pay.total_debt > 0 ? "is-debt" : "is-ok"}">${pay.total_debt > 0 ? `Qarz: ${money(pay.total_debt)}` : "Qarzi yo'q ✅"}</b>
-         <small>${pay.current ? `${escapeHtml(pay.current.label)}: ${
-           pay.current.status === "paid" ? "to'langan" : pay.current.status === "partial" ? `qisman, qoldi ${money(pay.current.remaining)}` : `to'lanmagan (${money(pay.current.due)})`
-         }` : ""}${pay.discount ? ` · chegirma ${pay.discount}%` : ""}</small>`
-      : `<b>Oylik to'lov belgilanmagan</b>`
-    : "";
-  const card = (icon, kicker, body) => `
-    <div class="hub-card" style="cursor:default">
-      <span class="hub-icon">${icon}</span>
-      <span class="hub-text"><small class="hub-kicker">${kicker}</small>${body}</span>
-    </div>`;
-  const infoHtml = `
-    <div class="student-hub" style="margin-top:0">
-      ${card("📍", "YASHASH MANZILI", placeMain ? `<b>${escapeHtml(placeMain)}</b>${placeExtra ? `<small>${escapeHtml(placeExtra)}</small>` : ""}` : missing)}
-      ${card("📞", "TELEFON RAQAMI", me.phone ? `<b>${escapeHtml(formatPhone(me.phone))}</b>` : missing)}
-      ${me.birth_date ? card("🎂", "TUG'ILGAN SANA", `<b>${plainDate(me.birth_date)}</b>`) : ""}
-      ${me.grade ? card("🎓", "O'QIYDIGAN SINFI", `<b>${me.grade}-sinf</b>`) : ""}
-    </div>
-    <p class="subtitle" style="margin:8px 2px 0">Ma'lumot xato bo'lsa — sinf kuratoriga ayting.</p>
-    <div class="student-hub">
-      ${card("📚", "SINF", `<b>${escapeHtml(me.class_name)}</b><small>${me.curator ? `Kurator: ${escapeHtml(me.curator)}` : "Kurator tayinlanmagan"}</small>`)}
-      ${card("🛏", "YOTOQXONA", dormBody)}
-      ${pay ? card("💳", "TO'LOV", payBody) : ""}
-    </div>
-    <p class="section-label" style="margin-top:18px">DARS JADVALI</p>
-    ${scheduleHtml}`;
-
   // 📚 Fanlarim — o'quvchining o'quv markazi. G'oyalar: Google Classroom («To-do», muddat guruhlari),
   // Khan Academy («Keyingi qadam»), Canvas (rangli fan kartalari), maktab ilovalari (bugungi darslar lentasi).
   //   1) Fokus kartasi — umumiy progress halqasi, muddati o'tgan / 7 kun ichida / tekshirilmoqda soni va
@@ -6712,6 +6647,175 @@ async function renderPupilHome() {
          <b>Fanlaringiz hali belgilanmagan</b>
          <small>Kurator belgilagach, har bir fan shu yerda alohida plitka bo'lib chiqadi.</small>
        </div>`;
+
+  // 👤 Ma'lumotlar — G'oyalar: maktab ilovalari (kun tanlanadigan dars jadvali, tanaffuslar, «hozir» darsi),
+  // Google/Apple profil sahifalari (to'ldirilganlik, bosiladigan telefon). Ma'lumotlarni faqat xodimlar
+  // o'zgartiradi — bu yerda faqat o'qish uchun (xodimlar ko'radigan o'quvchi sahifasidagi ma'lumotlar).
+  //   1) Tug'ilgan kun eslatmasi — 7 kun ichida bo'lsa.
+  //   2) Dars jadvali — hafta kuni tanlanadi (bugun ochiq turadi), hozirgi dars, o'tganlari xira, tanaffuslar.
+  //   3) Maktabim — sinf va kurator, holat, yotoqxona, to'lov plitkalari.
+  //   4) Shaxsiy ma'lumotlar — ro'yxat, nechtasi to'ldirilgani va «xato bo'lsa — kuratorga ayting».
+  const minutesOf = (time) => {
+    const [hours, minutes] = String(time || "0:0").split(":").map(Number);
+    return hours * 60 + minutes;
+  };
+
+  // 1) Tug'ilgan kun
+  let age = null;
+  let birthdayHtml = "";
+  if (me.birth_date) {
+    const [year, month, day] = String(me.birth_date).slice(0, 10).split("-").map(Number);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const thisYear = new Date(today.getFullYear(), month - 1, day);
+    age = today.getFullYear() - year - (today < thisYear ? 1 : 0);
+    const next = thisYear < today ? new Date(today.getFullYear() + 1, month - 1, day) : thisYear;
+    const left = Math.round((next - today) / 86400000);
+    const banner = (icon, title, text) => `
+      <div class="info-banner"><span>${icon}</span><div><b>${title}</b><small>${text}</small></div></div>`;
+    if (left === 0) birthdayHtml = banner("🎂", "Tug'ilgan kuningiz bilan!", `Bugun ${age} yoshga to'ldingiz — Chittak sizni tabriklaydi! 🎉`);
+    else if (left <= 7) birthdayHtml = banner("🎈", `Tug'ilgan kuningizga ${left} kun qoldi`, `${day}-${FEE_MONTH_NAMES[month - 1].toLowerCase()} — ${age + 1} yoshga to'lasiz`);
+  }
+
+  // 2) Dars jadvali
+  const scheduleDays = [...new Set(me.schedule.map((slot) => slot.weekday))].sort((a, b) => a - b);
+  if (!scheduleDays.includes(pupilInfoDay))
+    pupilInfoDay = scheduleDays.includes(todayIndex) ? todayIndex : scheduleDays.find((day) => day > todayIndex) ?? scheduleDays[0] ?? 0;
+  const pickerDays = [0, 1, 2, 3, 4, 5, ...(scheduleDays.includes(6) ? [6] : [])];
+  const scheduleBodyHtml = () => {
+    const slots = me.schedule.filter((slot) => slot.weekday === pupilInfoDay);
+    const isToday = pupilInfoDay === todayIndex;
+    if (!slots.length) return `<p class="subj-none">${WEEKDAY_NAMES[pupilInfoDay]} — dars yo'q. Dam olish kuni 🎉</p>`;
+    const rows = [];
+    slots.forEach((slot, index) => {
+      if (index) {
+        const gap = minutesOf(slot.start_time) - minutesOf(slots[index - 1].end_time);
+        if (gap >= 5) rows.push(`<div class="info-break">${gap >= 30 ? "🍽" : "☕"} ${gap} daqiqa tanaffus</div>`);
+      }
+      const subject = subjectByKey.get(subjectKey(slot.subject));
+      const live = isToday && String(slot.start_time) <= nowTime && nowTime < String(slot.end_time);
+      const past = isToday && String(slot.end_time) <= nowTime;
+      rows.push(`
+        <div class="info-lesson subj-c${subject ? subject.color : 0} ${live ? "is-live" : ""} ${past ? "is-past" : ""}">
+          <span class="info-lesson-no">${index + 1}</span>
+          <span class="info-lesson-time"><b>${escapeHtml(slot.start_time)}</b><small>${escapeHtml(slot.end_time)}</small></span>
+          <span class="subj-task-text">
+            <b>${escapeHtml(slot.subject || "Dars")}${live ? ` <i class="info-live">hozir</i>` : ""}</b>
+            <small>${[slot.teacher_name, slot.class_name && slot.class_name !== me.class_name ? slot.class_name : ""].filter(Boolean).map(escapeHtml).join(" · ") || "&nbsp;"}</small>
+          </span>
+        </div>`);
+    });
+    return `
+      <p class="info-day-sum">${isToday ? "Bugun" : WEEKDAY_NAMES[pupilInfoDay]}: ${slots.length} ta dars · ${escapeHtml(slots[0].start_time)}–${escapeHtml(slots[slots.length - 1].end_time)}</p>
+      <div class="info-lessons">${rows.join("")}</div>`;
+  };
+  const scheduleBlockHtml = me.schedule.length
+    ? `<div class="row-between" style="margin:0 2px 8px">
+         <p class="section-label" style="margin:0">DARS JADVALI</p>
+         <small class="subtitle" style="margin:0">haftasiga ${me.schedule.length} ta dars</small>
+       </div>
+       <div class="info-days">
+         ${pickerDays
+           .map((day) => {
+             const count = me.schedule.filter((slot) => slot.weekday === day).length;
+             return `<button type="button" class="${day === pupilInfoDay ? "active" : ""} ${day === todayIndex ? "is-today" : ""}" data-info-day="${day}">
+                       <b>${WEEKDAY_SHORT[day]}</b><small>${count ? `${count} dars` : "—"}</small>
+                     </button>`;
+           })
+           .join("")}
+       </div>
+       <div id="info-schedule">${scheduleBodyHtml()}</div>`
+    : `<p class="section-label" style="margin:0 2px 8px">DARS JADVALI</p><p class="subj-none" style="margin-top:0">Dars jadvali hali tuzilmagan.</p>`;
+
+  // 3) Maktabim
+  const dorm = me.dorm;
+  const pay = me.payments;
+  const infoTile = (icon, kicker, value, note, tone = "") => `
+    <div class="info-tile ${tone}">
+      <span class="info-tile-icon">${icon}</span>
+      <small>${kicker}</small>
+      <b>${value}</b>
+      ${note ? `<span class="info-tile-note">${note}</span>` : ""}
+    </div>`;
+  const payTile = !pay
+    ? ""
+    : !pay.monthly_fee
+      ? infoTile("💳", "TO'LOV", "Belgilanmagan", "Oylik to'lov hali kiritilmagan")
+      : infoTile(
+          "💳",
+          "TO'LOV",
+          pay.total_debt > 0 ? `Qarz: ${money(pay.total_debt)}` : "Qarzi yo'q ✅",
+          [
+            pay.debt_months > 1 ? `${pay.debt_months} oy to'lanmagan` : "",
+            pay.current
+              ? `${escapeHtml(pay.current.label)}: ${
+                  pay.current.status === "paid" || pay.current.status === "free"
+                    ? "to'langan"
+                    : pay.current.status === "partial"
+                      ? `qisman, qoldi ${money(pay.current.remaining)}`
+                      : `to'lanmagan (${money(pay.current.due)})`
+                }`
+              : "",
+            pay.discount ? `chegirma ${pay.discount}%` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          pay.total_debt > 0 ? "is-bad" : "is-ok"
+        );
+  const schoolHtml = `
+    <p class="section-label" style="margin:18px 2px 8px">MAKTABIM${me.school_name ? ` · ${escapeHtml(me.school_name).toUpperCase()}` : ""}</p>
+    <div class="info-tiles">
+      ${infoTile("📚", "SINF", escapeHtml(me.class_name), me.curator ? `Kurator: ${escapeHtml(me.curator)}` : "Kurator tayinlanmagan")}
+      ${me.status ? infoTile(me.status.icon || "🏫", "HOLATIM", escapeHtml(me.status.label), [me.status.until ? `${plainDate(me.status.until)} gacha` : "", me.status.note ? escapeHtml(me.status.note) : ""].filter(Boolean).join(" · ")) : ""}
+      ${infoTile(
+        "🛏",
+        "YOTOQXONA",
+        dorm ? `${dorm.building ? `${escapeHtml(dorm.building)} · ` : ""}${escapeHtml(dorm.room)}-xona` : "Yotoqxonada emas",
+        dorm
+          ? [dorm.floor !== null && dorm.floor !== undefined ? `${dorm.floor}-qavat` : "", dorm.warden ? `Tarbiyachi: ${escapeHtml(dorm.warden)}` : "Tarbiyachi tayinlanmagan"].filter(Boolean).join(" · ")
+          : "Xonaga joylashtirilmagan"
+      )}
+      ${payTile}
+    </div>`;
+
+  // 4) Shaxsiy ma'lumotlar
+  const placeParts = [me.region, me.district].filter(Boolean);
+  const placeMain = placeParts.length ? placeParts.join(", ") : me.mahalla || me.address || "";
+  const placeExtra = placeParts.length ? [me.mahalla, me.address].filter(Boolean).join(", ") : me.mahalla ? me.address || "" : "";
+  const phoneDigits = String(me.phone || "").replace(/\D/g, "");
+  const personalRows = [
+    ["🎂", "Tug'ilgan sana", me.birth_date ? `${plainDate(me.birth_date)}${age !== null ? ` · ${age} yosh` : ""}` : ""],
+    ["🎓", "O'qiydigan sinfi", me.grade ? `${me.grade}-sinf` : ""],
+    ["📞", "Telefon raqami", me.phone ? `<a href="tel:+${phoneDigits.length === 9 ? `998${phoneDigits}` : phoneDigits}">${escapeHtml(formatPhone(me.phone))}</a>` : ""],
+    ["📍", "Yashash manzili", placeMain ? `${escapeHtml(placeMain)}${placeExtra ? `<small>${escapeHtml(placeExtra)}</small>` : ""}` : ""],
+  ];
+  const filled = personalRows.filter((row) => row[2]).length;
+  const personalHtml = `
+    <div class="row-between" style="margin:18px 2px 8px">
+      <p class="section-label" style="margin:0">SHAXSIY MA'LUMOTLAR</p>
+      <span class="subj-chip ${filled === personalRows.length ? "is-ok" : "is-soon"}">${filled}/${personalRows.length} to'ldirilgan</span>
+    </div>
+    <div class="res-list">
+      ${personalRows
+        .map(
+          ([icon, label, value]) => `
+            <div class="res-row info-row">
+              <span class="res-row-icon">${icon}</span>
+              <span class="subj-task-text">
+                <small>${label}</small>
+                ${value ? `<b>${value}</b>` : `<b class="info-missing">Kiritilmagan</b>`}
+              </span>
+            </div>`
+        )
+        .join("")}
+    </div>
+    <p class="subtitle" style="margin:8px 2px 0;font-size:13px">ℹ️ Ma'lumot xato yoki to'liq bo'lmasa — sinf kuratoriga ayting${me.curator ? ` (${escapeHtml(me.curator)})` : ""}.</p>`;
+
+  const infoHtml = `
+    ${birthdayHtml}
+    ${scheduleBlockHtml}
+    ${schoolHtml}
+    ${personalHtml}`;
 
   // 🏆 Natijalar — o'quvchining yutuqlar sahifasi. G'oyalar: Khan Academy (progress va o'sish), Kundalik/Canvas
   // (fanlar bo'yicha baholar), Duolingo (reyting va sinf bilan solishtirish).
@@ -7204,6 +7308,14 @@ async function renderPupilHome() {
   };
   document.querySelectorAll("[data-res-filter]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resFilter, false)));
   document.querySelectorAll("[data-res-subject]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resSubject, true)));
+  // Ma'lumotlar: hafta kuni tanlansa — faqat jadval qayta chiziladi
+  document.querySelectorAll("[data-info-day]").forEach((button) =>
+    button.addEventListener("click", () => {
+      pupilInfoDay = Number(button.dataset.infoDay);
+      document.querySelectorAll("[data-info-day]").forEach((item) => item.classList.toggle("active", item === button));
+      document.getElementById("info-schedule").innerHTML = scheduleBodyHtml();
+    })
+  );
   // Davomat: taqvim oyi/kuni, holat filtri va «Yana ko'rsatish» — faqat o'sha bo'lak qayta chiziladi
   const attCalendar = document.getElementById("att-calendar");
   const drawAttCalendar = () => {

@@ -5115,3 +5115,127 @@ html.guide-open body {
 [data-theme="dark"] .att-pill.is-excused { color: #f5d46b; }
 [data-theme="dark"] .att-pill.is-absent { color: #f5a3a3; }
 .att-more { width: 100%; margin-top: 10px; }
+
+/* ========== O'quvchi kabineti: «Ma'lumotlar» — jadval, maktabim, shaxsiy ma'lumotlar ========== */
+.info-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff0e1, #fde8ef);
+  color: #7a3a12;
+}
+[data-theme="dark"] .info-banner { background: rgba(240, 138, 36, 0.14); color: #f8c189; }
+.info-banner > span { font-size: 30px; }
+.info-banner b { display: block; }
+.info-banner small { font-size: 13px; opacity: 0.9; }
+
+.info-days { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.info-days::-webkit-scrollbar { display: none; }
+.info-days button {
+  position: relative;
+  flex: 1 0 52px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.info-days b { display: block; font-size: 15px; }
+.info-days small { display: block; font-size: 11px; color: var(--color-text-muted); white-space: nowrap; }
+.info-days button.is-today::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.info-days button.active { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.info-days button.active small { color: rgba(255, 255, 255, 0.85); }
+.info-days button.active.is-today::after { background: #fff; }
+.info-day-sum { margin: 12px 2px 8px; font-size: 13px; font-weight: 600; color: var(--color-text-muted); }
+.info-lessons { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.info-lesson {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--subj);
+  background: var(--color-surface, #fff);
+}
+.info-lesson.is-live { background: var(--subj-bg); border-color: var(--subj); }
+.info-lesson.is-past { opacity: 0.55; }
+.info-lesson-no {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--subj-bg);
+  color: var(--subj-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.info-lesson-time { flex: none; width: 46px; display: flex; flex-direction: column; line-height: 1.2; }
+.info-lesson-time b { font-size: 14px; }
+.info-lesson-time small { font-size: 12px; color: var(--color-text-muted); }
+.info-live {
+  font-style: normal;
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--subj);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.info-break { padding: 0 2px 0 50px; font-size: 12px; color: var(--color-text-muted); }
+
+.info-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.info-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface, #fff);
+}
+.info-tile-icon {
+  width: 36px;
+  height: 36px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  background: rgba(107, 114, 128, 0.1);
+}
+.info-tile small { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--color-text-muted); }
+.info-tile b { font-size: 15px; overflow-wrap: anywhere; }
+.info-tile-note { font-size: 12.5px; color: var(--color-text-muted); }
+.info-tile.is-ok { background: rgba(0, 168, 68, 0.06); border-color: rgba(0, 168, 68, 0.3); }
+.info-tile.is-ok b { color: var(--color-primary-dark); }
+.info-tile.is-bad { background: rgba(229, 72, 77, 0.06); border-color: rgba(229, 72, 77, 0.35); }
+.info-tile.is-bad b { color: #c62a2f; }
+.subj-chip.is-ok { background: rgba(0, 168, 68, 0.12); color: var(--color-primary-dark); }
+
+.info-row .subj-task-text small { display: block; }
+.info-row .subj-task-text b { white-space: normal; }
+.info-row .subj-task-text b small { font-weight: 400; color: var(--color-text-muted); }
+.info-row a { color: var(--color-primary-dark); text-decoration: none; }
+.info-missing { color: var(--color-text-muted); font-weight: 600; }
