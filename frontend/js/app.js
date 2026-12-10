@@ -14460,8 +14460,9 @@ function renderNewTestForm(testType, draft = {}) {
   const optionCount = offline ? Math.min(OFFLINE_MAX_OPTIONS, Number(draft.optionCount) || 4) : draft.optionCount ?? preset.optionCount;
   const textCount = offline && !msFormat ? 0 : draft.textCount ?? structure.textCount;
 
+  // Milliy sertifikat formatida savollar soni fan bo'yicha qat'iy — sonlar kartasi kerak emas (maydonlar yashirin qoladi)
   const questionsSection = `
-    <div class="panel">
+    <div class="panel" style="display:${msFormat ? "none" : "block"}">
       <div class="row-between" style="gap:8px;align-items:flex-end">
         <div style="flex:1">
           <label class="field-label" for="field-test-count">${offline ? "Nechta test savoli?" : "Test savollari"}</label>
