@@ -6227,6 +6227,7 @@ function renderPupilSettings(login = "") {
 }
 
 let pupilProfileTab = "info"; // o'quvchi kabinetida ochiq tab (qaytib kelganda o'sha tab turadi)
+let pupilSubjectKey = ""; // «Fanlarim» tabida tanlangan fan (qaytib kelganda o'sha fan ochiq turadi)
 
 async function renderPupilHome() {
   let me;
@@ -6333,58 +6334,127 @@ async function renderPupilHome() {
     <p class="section-label" style="margin-top:18px">DARS JADVALI</p>
     ${scheduleHtml}`;
 
-  // 📝 Online topshiriqlar — bajarilmaganlari tepada (muddati yaqini oldin)
+  // 📚 Fanlarim — fan plitkalari (2 ustun). Plitka bosilsa, o'sha fanning topshiriqlari pastda ochiladi.
+  // Fanlar: kurator belgilagan fanlar + topshirig'i bor, lekin ro'yxatda yo'q fanlar (fansiz topshiriq — «Boshqa»).
   const assignments = me.assignments || [];
-  const pendingBySubject = {};
-  assignments.filter((item) => !item.done).forEach((item) => {
-    const key = (item.subject || "").toLowerCase();
-    pendingBySubject[key] = (pendingBySubject[key] || 0) + 1;
+  const subjectKey = (name) => String(name || "").trim().toLowerCase() || "_boshqa";
+  const subjectMap = new Map();
+  me.subjects.forEach((item) => subjectMap.set(subjectKey(item.name), { key: subjectKey(item.name), name: item.name, info: item, tasks: [] }));
+  assignments.forEach((item) => {
+    const key = subjectKey(item.subject);
+    if (!subjectMap.has(key)) subjectMap.set(key, { key, name: item.subject || "Boshqa", info: null, tasks: [] });
+    subjectMap.get(key).tasks.push(item);
   });
-  const assignmentsHtml = assignments.length
-    ? `<p class="section-label" style="margin-top:0">TOPSHIRIQLAR (${assignments.filter((item) => !item.done).length} ta bajarilmagan)</p>
-       <div class="panel" style="padding:4px 0;margin-bottom:16px">${assignments
-         .slice(0, 30)
-         .map((item) => {
-           const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
-           const state = item.done
-             ? item.score === null
-               ? `<span class="result-score"><b>⏳</b><small>tekshirilmoqda</small></span>`
-               : `<span class="result-score"><b>${item.points ? `${formatNumber(item.score)}/${item.points}` : "✓"}</b><small>bajarildi</small></span>`
-             : `<span class="result-score"><b style="color:var(--color-primary, #00a844)">Bajarish ›</b></span>`;
-           return `
-             <button type="button" class="att-row" data-pupil-assignment="${item.id}" style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
-               <span class="att-name">${kind.icon} ${escapeHtml(item.title)}
-                 <small class="subtitle" style="display:block;margin:0">${[item.subject, kind.label, assignmentDueText(item)].filter(Boolean).map(escapeHtml).join(" · ")}</small>
-               </span>
-               ${state}
-             </button>`;
-         })
-         .join("")}</div>`
-    : "";
+  const subjectList = [...subjectMap.values()].map((subject, index) => ({
+    ...subject,
+    color: index % 6,
+    pending: subject.tasks.filter((item) => !item.done).length,
+    done: subject.tasks.filter((item) => item.done).length,
+  }));
+  // Bajarilmagani bor fanlar oldinda (tartib saqlanadi)
+  subjectList.sort((a, b) => (b.pending > 0) - (a.pending > 0));
+  if (!subjectMap.has(pupilSubjectKey)) pupilSubjectKey = (subjectList.find((item) => item.pending) || subjectList[0] || {}).key || "";
 
-  // 📚 Mening fanlarim — sinfga admin yoki kurator belgilagan fanlar va fan guruhlari
-  const subjectsPanelHtml = me.subjects.length
-    ? `<div class="student-hub" style="margin-top:0">${me.subjects
-        .map((item) => {
-          const about = [
-            item.teachers.length ? `👤 ${item.teachers.map(escapeHtml).join(", ")}` : "O'qituvchi tayinlanmagan",
-            item.weekly ? `haftasiga ${item.weekly} soat` : "",
-            item.groups.length ? `guruh: ${item.groups.map(escapeHtml).join(", ")}` : "",
-          ].filter(Boolean);
-          const marks = [
-            item.attendance.rate !== null ? `Davomat: <b>${item.attendance.rate}%</b>` : "",
-            item.avg !== null ? `O'rtacha natija: <b>${item.avg}%</b> (${item.tests} ta)` : "",
-          ].filter(Boolean);
-          const pending = pendingBySubject[item.name.toLowerCase()];
-          if (pending) marks.push(`📝 <b>${pending} ta</b> yangi topshiriq`);
-          return card(
-            "📘",
-            "FAN",
-            `<b>${escapeHtml(item.name)}</b><small>${about.join(" · ")}</small>${marks.length ? `<small>${marks.join(" · ")}</small>` : ""}`
-          );
-        })
-        .join("")}</div>`
-    : `<p class="subtitle" style="margin-top:0">Fanlaringiz hali belgilanmagan — sinf kuratoringizga ayting.</p>`;
+  // Muddat yorlig'i: o'tgan / bugun / ertaga — qizil, 3 kungacha — sariq, keyin sana
+  const dueChip = (item) => {
+    if (!item.due_on || item.done) return "";
+    const days = Math.round((Date.parse(item.due_on) - Date.parse(todayIsoDate())) / 86400000);
+    if (days < 0) return `<span class="subj-due is-late">muddati o'tgan</span>`;
+    if (days === 0) return `<span class="subj-due is-late">bugun</span>`;
+    if (days === 1) return `<span class="subj-due is-soon">ertaga</span>`;
+    if (days <= 3) return `<span class="subj-due is-soon">${days} kun qoldi</span>`;
+    return `<span class="subj-due">${plainDate(item.due_on)}</span>`;
+  };
+
+  const subjectTileHtml = (subject) => {
+    const total = subject.tasks.length;
+    const percent = total ? Math.round((subject.done / total) * 100) : subject.info?.avg ?? 0;
+    const caption = total
+      ? subject.pending
+        ? `${total} ta topshiriq`
+        : "Hammasi bajarildi"
+      : subject.info?.avg !== null && subject.info?.avg !== undefined
+        ? `O'rtacha: ${subject.info.avg}%`
+        : "Topshiriq yo'q";
+    return `
+      <button type="button" class="subj-tile subj-c${subject.color} ${subject.key === pupilSubjectKey ? "active" : ""}" data-pupil-subject="${escapeHtml(subject.key)}">
+        <span class="subj-tile-top">
+          <span class="subj-mark">${escapeHtml(subject.name.slice(0, 2))}</span>
+          ${subject.pending ? `<span class="subj-badge">${subject.pending}</span>` : ""}
+        </span>
+        <b>${escapeHtml(subject.name)}</b>
+        <small>${caption}</small>
+        <span class="subj-bar"><i style="width:${Math.min(100, Math.max(0, percent))}%"></i></span>
+      </button>`;
+  };
+
+  const subjectTaskHtml = (item) => {
+    const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+    const state = item.done
+      ? item.score === null
+        ? `<span class="subj-score is-wait">⏳ tekshirilmoqda</span>`
+        : `<span class="subj-score">${item.points ? `${formatNumber(item.score)}/${item.points}` : "✓"}</span>`
+      : `<span class="subj-go">Boshlash</span>`;
+    return `
+      <button type="button" class="subj-task ${item.done ? "is-done" : ""}" data-pupil-assignment="${item.id}">
+        <span class="subj-task-icon kind-${kind.id}">${kind.icon}</span>
+        <span class="subj-task-text">
+          <b>${escapeHtml(item.title)}</b>
+          <small>${escapeHtml(kind.label)}${item.done ? " · bajarildi" : ""} ${dueChip(item)}</small>
+        </span>
+        ${state}
+      </button>`;
+  };
+
+  const subjectDetailHtml = (subject) => {
+    if (!subject) return "";
+    const info = subject.info;
+    const about = info
+      ? [
+          info.teachers.length ? `👤 ${info.teachers.map(escapeHtml).join(", ")}` : "O'qituvchi tayinlanmagan",
+          info.weekly ? `haftasiga ${info.weekly} soat` : "",
+          info.groups.length ? `guruh: ${info.groups.map(escapeHtml).join(", ")}` : "",
+        ].filter(Boolean)
+      : [];
+    const stats = [
+      info && info.avg !== null ? [`${info.avg}%`, `o'rtacha (${info.tests} ta)`] : null,
+      info && info.attendance.rate !== null ? [`${info.attendance.rate}%`, "davomat"] : null,
+      subject.tasks.length ? [`${subject.done}/${subject.tasks.length}`, "bajarildi"] : null,
+    ].filter(Boolean);
+    const pendingTasks = subject.tasks.filter((item) => !item.done);
+    const doneTasks = subject.tasks.filter((item) => item.done);
+    return `
+      <div class="subj-hero subj-c${subject.color}">
+        <div class="subj-hero-head">
+          <span class="subj-mark">${escapeHtml(subject.name.slice(0, 2))}</span>
+          <div style="min-width:0">
+            <h3>${escapeHtml(subject.name)}</h3>
+            ${about.length ? `<small>${about.join(" · ")}</small>` : ""}
+          </div>
+        </div>
+        ${stats.length ? `<div class="subj-hero-stats">${stats.map(([value, label]) => `<div><b>${value}</b><small>${label}</small></div>`).join("")}</div>` : ""}
+      </div>
+      ${
+        subject.tasks.length
+          ? `${pendingTasks.length ? `<p class="section-label">BAJARISH KERAK (${pendingTasks.length})</p><div class="subj-tasks">${pendingTasks.slice(0, 30).map(subjectTaskHtml).join("")}</div>` : ""}
+             ${doneTasks.length ? `<p class="section-label">BAJARILGAN (${doneTasks.length})</p><div class="subj-tasks">${doneTasks.slice(0, 30).map(subjectTaskHtml).join("")}</div>` : ""}`
+          : `<p class="subtitle" style="margin:12px 2px 0">Bu fandan hozircha topshiriq yo'q.</p>`
+      }`;
+  };
+
+  const totalPending = subjectList.reduce((sum, item) => sum + item.pending, 0);
+  const subjectsTabHtml = subjectList.length
+    ? `<div class="row-between" style="margin:0 2px 8px">
+         <p class="section-label" style="margin:0">MENING FANLARIM (${subjectList.length})</p>
+         ${totalPending ? `<span class="subj-due is-soon">${totalPending} ta bajarilmagan</span>` : ""}
+       </div>
+       <div class="subj-grid">${subjectList.map(subjectTileHtml).join("")}</div>
+       <div id="pupil-subject-detail">${subjectDetailHtml(subjectList.find((item) => item.key === pupilSubjectKey))}</div>`
+    : `<div class="subj-empty">
+         <span style="font-size:26px">📚</span>
+         <b>Fanlaringiz hali belgilanmagan</b>
+         <small>Kurator belgilagach, har bir fan shu yerda alohida plitka bo'lib chiqadi.</small>
+       </div>`;
 
   const resultsPanelHtml = `
     <div class="stats-grid">
@@ -6433,11 +6503,7 @@ async function renderPupilHome() {
       <button class="tab ${tab === "attendance" ? "active" : ""}" data-pupil-tab="attendance">Davomat</button>
     </div>
     <div data-pupil-panel="info" ${tab === "info" ? "" : "hidden"}>${infoHtml}</div>
-    <div data-pupil-panel="subjects" ${tab === "subjects" ? "" : "hidden"}>
-      ${assignmentsHtml}
-      <p class="section-label" style="margin-top:0">MENING FANLARIM (${me.subjects.length})</p>
-      ${subjectsPanelHtml}
-    </div>
+    <div data-pupil-panel="subjects" ${tab === "subjects" ? "" : "hidden"}>${subjectsTabHtml}</div>
     <div data-pupil-panel="results" ${tab === "results" ? "" : "hidden"}>${resultsPanelHtml}</div>
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
 
@@ -6456,8 +6522,20 @@ async function renderPupilHome() {
       document.querySelectorAll("[data-pupil-panel]").forEach((panel) => (panel.hidden = panel.dataset.pupilPanel !== pupilProfileTab));
     })
   );
-  document.querySelectorAll("[data-pupil-assignment]").forEach((button) =>
-    button.addEventListener("click", guarded(() => renderPupilAssignment(Number(button.dataset.pupilAssignment))))
+  const bindPupilAssignments = (root) =>
+    root.querySelectorAll("[data-pupil-assignment]").forEach((button) =>
+      button.addEventListener("click", guarded(() => renderPupilAssignment(Number(button.dataset.pupilAssignment))))
+    );
+  bindPupilAssignments(document);
+  // Fan plitkasi bosilsa — pastdagi bo'lim o'sha fanga almashadi (sahifa qayta yuklanmaydi)
+  document.querySelectorAll("[data-pupil-subject]").forEach((tile) =>
+    tile.addEventListener("click", () => {
+      pupilSubjectKey = tile.dataset.pupilSubject;
+      document.querySelectorAll("[data-pupil-subject]").forEach((item) => item.classList.toggle("active", item === tile));
+      const detail = document.getElementById("pupil-subject-detail");
+      detail.innerHTML = subjectDetailHtml(subjectList.find((item) => item.key === pupilSubjectKey));
+      bindPupilAssignments(detail);
+    })
   );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
