@@ -6,3 +6,5 @@ backend/app.db
 reports/*.pdf
 .claude/
 .tmp/
+
+graphify-out/
