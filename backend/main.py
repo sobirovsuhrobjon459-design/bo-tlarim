@@ -6144,14 +6144,18 @@ def generate_answer_key_pdf(test: Test, key_override: dict | None = None, key_va
                 y = new_page()
                 heading(y, "Yopiq testlar", "(davomi)")
                 y -= 10
-            # Shu sahifaga sig'adigan bo'lak; ichida tartib ustun bo'ylab pastga (1–5, 6–10 ...), namunadagidek
-            rows = min(int((y - KEY_BOTTOM + KEY_TILE_GAP) // step), -(-len(remaining) // KEY_TILE_ROW))
+            # Shu sahifaga sig'adigan bo'lak; ichida tartib ustun bo'ylab pastga. Ustun balandligi 5 ga karrali
+            # (titul va daftardagidek 1–5, 6–10 ...): 35 tagacha — 5 tadan, ko'prog'ida — 10, 15 ...
+            fit_rows = int((y - KEY_BOTTOM + KEY_TILE_GAP) // step)
+            if fit_rows >= 5:
+                fit_rows -= fit_rows % 5
+            needed = -(-len(remaining) // KEY_TILE_ROW)
+            rows = min(fit_rows, -(-needed // 5) * 5)
             chunk, remaining = remaining[: rows * KEY_TILE_ROW], remaining[rows * KEY_TILE_ROW:]
-            rows = -(-len(chunk) // KEY_TILE_ROW)
             for index, (label, answer) in enumerate(chunk):
                 col, row = divmod(index, rows)
                 tile(left + col * (tile_w + KEY_TILE_GAP), y - KEY_TILE_H - row * step, KEY_TILE_H, label, answer)
-            y -= rows * step
+            y -= min(rows, len(chunk)) * step
         y -= 21
 
     written, parts = data["written"], data["parts"]
