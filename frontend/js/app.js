@@ -6229,6 +6229,7 @@ function renderPupilSettings(login = "") {
 let pupilProfileTab = "info"; // o'quvchi kabinetida ochiq tab (qaytib kelganda o'sha tab turadi)
 let pupilSubjectKey = ""; // «Fanlarim» tabida tanlangan fan (qaytib kelganda o'sha fan ochiq turadi)
 let pupilSubjectFilter = "todo"; // tanlangan fan topshiriqlari filtri: todo / done / all
+let pupilResultsSubject = ""; // «Natijalar» tabida tanlangan fan filtri ("" — hammasi)
 
 async function renderPupilHome() {
   let me;
@@ -6254,21 +6255,6 @@ async function renderPupilHome() {
         )
         .join("")
     : `<p class="subtitle" style="padding:10px 14px;margin:0">Hali davomat olinmagan.</p>`;
-  const resultsHtml = me.results.length
-    ? me.results
-        .map(
-          (item) => `
-            <div class="att-row" style="cursor:default">
-              <span class="att-name">${escapeHtml(item.title)}
-                <small class="subtitle" style="display:block;margin:0">${plainDate(item.date)}${item.subject ? ` · ${escapeHtml(item.subject)}` : ""}</small>
-              </span>
-              <span class="result-score"><b>${formatNumber(item.score)}/${formatNumber(item.max_score)}</b>${
-                item.percent !== null ? `<small>${item.percent}%</small>` : ""
-              }</span>
-            </div>`
-        )
-        .join("")
-    : `<p class="subtitle" style="padding:10px 14px;margin:0">Hali natija yo'q.</p>`;
   const days = [...new Set(me.schedule.map((slot) => slot.weekday))];
   const scheduleHtml = days.length
     ? days
@@ -6652,19 +6638,191 @@ async function renderPupilHome() {
          <small>Kurator belgilagach, har bir fan shu yerda alohida plitka bo'lib chiqadi.</small>
        </div>`;
 
+  // 🏆 Natijalar — o'quvchining yutuqlar sahifasi. G'oyalar: Khan Academy (progress va o'sish), Kundalik/Canvas
+  // (fanlar bo'yicha baholar), Duolingo (reyting va sinf bilan solishtirish).
+  //   1) Reyting kartasi — sinfdagi o'rin, o'z o'rtachasi va sinf o'rtachasi yonma-yon, farq.
+  //   2) Qisqa ko'rsatkichlar — natijalar soni, eng yaxshisi, oxirgi 5 tasi (oldingi 5 tasiga nisbatan o'sish).
+  //   3) O'sish grafigi — oxirgi 12 ta natija foizi vaqt bo'yicha (sinf o'rtachasi — uzuq chiziq);
+  //      nuqta bosilsa yoki ustiga kelinsa, pastda o'sha natija yoziladi.
+  //   4) Fanlar bo'yicha o'rtacha — bitta rang (kattalik), kuchli fan va e'tibor kerak fan yorlig'i; bosilsa filtr.
+  //   5) Ro'yxat — fan filtri, oylar bo'yicha guruhlar, manba (test / test markazi / topshiriq), rangli foiz.
+  const scored = me.results.filter((item) => item.percent !== null && item.percent !== undefined);
+  const resultLevel = (percent) => (percent >= 80 ? "is-good" : percent >= 50 ? "is-mid" : "is-low");
+  const RESULT_SOURCES = {
+    class: { icon: "📝", label: "Sinf testi" },
+    center: { icon: "🎯", label: "Test markazi" },
+    assignment: { icon: "✏️", label: "Topshiriq" },
+  };
+  const average = (items) => (items.length ? Math.round((items.reduce((sum, item) => sum + Math.min(100, item.percent), 0) / items.length) * 10) / 10 : null);
+  const bestResult = scored.reduce((best, item) => (!best || item.percent > best.percent ? item : best), null);
+
+  // 1) Reyting kartasi
+  const medal = rating.rank === 1 ? "🥇" : rating.rank === 2 ? "🥈" : rating.rank === 3 ? "🥉" : "🏆";
+  const myAvg = rating.avg ?? average(scored);
+  const delta = rating.avg !== null && rating.class_avg !== null ? Math.round((rating.avg - rating.class_avg) * 10) / 10 : null;
+  const compareBar = (label, value, mine) => `
+    <div class="res-compare-row ${mine ? "is-mine" : ""}">
+      <span>${label}</span>
+      <span class="res-compare-bar"><i style="width:${Math.min(100, Math.max(0, value))}%"></i></span>
+      <b>${formatNumber(value)}%</b>
+    </div>`;
+  const ratingHtml = `
+    <div class="res-hero">
+      <div class="res-hero-top">
+        <span class="res-medal">${rating.rank ? medal : "📊"}</span>
+        <div style="min-width:0">
+          <small>SINFDAGI O'RNIM</small>
+          <h3>${rating.rank ? `${rating.rank}-o'rin <span>/ ${rating.class_size}</span>` : "Hali reyting yo'q"}</h3>
+          ${
+            delta !== null
+              ? `<span class="res-delta">${delta > 0 ? `▲ sinf o'rtachasidan ${formatNumber(delta)}% yuqori` : delta < 0 ? `▼ sinf o'rtachasidan ${formatNumber(-delta)}% past` : "sinf o'rtachasi bilan teng"}</span>`
+              : `<span class="res-delta">${rating.test_count ? "Sinf testlarida hali natijangiz yo'q" : "Reyting sinf testlaridan keyin chiqadi"}</span>`
+          }
+        </div>
+      </div>
+      ${
+        myAvg !== null
+          ? `<div class="res-compare">
+               ${compareBar("Men", myAvg, true)}
+               ${rating.class_avg !== null ? compareBar("Sinf", rating.class_avg, false) : ""}
+             </div>`
+          : ""
+      }
+      ${rating.rank ? `<p class="res-hero-note">Reyting sinfning ${rating.test_count} ta test va sinov natijasi bo'yicha (o'rtacha foiz)</p>` : ""}
+    </div>`;
+
+  // 2) Qisqa ko'rsatkichlar — oxirgi 5 ta natija oldingi 5 tasiga nisbatan
+  const recentAvg = average(scored.slice(0, 5));
+  const previousAvg = average(scored.slice(5, 10));
+  const trend = recentAvg !== null && previousAvg !== null ? Math.round(recentAvg - previousAvg) : null;
+  const tilesHtml = scored.length
+    ? `<div class="res-tiles">
+         <div class="res-tile"><b>${me.results.length}</b><small>natija</small></div>
+         <div class="res-tile"><b>${formatNumber(Math.round(bestResult.percent))}%</b><small>eng yaxshisi</small></div>
+         <div class="res-tile">
+           <b>${formatNumber(Math.round(recentAvg))}%${trend ? `<i class="${trend > 0 ? "is-up" : "is-down"}">${trend > 0 ? "▲" : "▼"}${Math.abs(trend)}</i>` : ""}</b>
+           <small>oxirgi ${Math.min(5, scored.length)} tasi</small>
+         </div>
+       </div>`
+    : "";
+
+  // 3) O'sish grafigi (SVG): x — natijalar ketma-ketligi (eski → yangi), y — foiz 0–100
+  const chartPoints = scored.slice(0, 12).reverse();
+  const chartW = 320;
+  const chartH = 120;
+  const padX = 12;
+  const padTop = 10;
+  const padBottom = 10;
+  const xAt = (index) => (chartPoints.length === 1 ? chartW / 2 : padX + (index * (chartW - padX * 2)) / (chartPoints.length - 1));
+  const yAt = (percent) => padTop + ((100 - Math.min(100, Math.max(0, percent))) * (chartH - padTop - padBottom)) / 100;
+  const chartCaption = (item) =>
+    `<b>${escapeHtml(item.title)}</b><span>${plainDate(item.date)}${item.subject ? ` · ${escapeHtml(item.subject)}` : ""}</span><b class="res-pct ${resultLevel(item.percent)}">${Math.round(item.percent)}%</b>`;
+  const chartHtml =
+    chartPoints.length >= 2
+      ? `<p class="section-label" style="margin:18px 2px 8px">O'SISH DINAMIKASI · OXIRGI ${chartPoints.length} TA NATIJA (%)</p>
+         <div class="res-chart">
+           <svg viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="none" role="img"
+                aria-label="Oxirgi ${chartPoints.length} ta natija foizi: ${chartPoints.map((item) => Math.round(item.percent)).join(", ")}">
+             ${[0, 50, 100].map((value) => `<line class="res-grid" x1="0" x2="${chartW}" y1="${yAt(value)}" y2="${yAt(value)}"></line>`).join("")}
+             ${rating.class_avg !== null ? `<line class="res-avg" x1="0" x2="${chartW}" y1="${yAt(rating.class_avg)}" y2="${yAt(rating.class_avg)}"></line>` : ""}
+             <path class="res-area" d="M${xAt(0)},${yAt(0)} ${chartPoints.map((item, index) => `L${xAt(index)},${yAt(item.percent)}`).join(" ")} L${xAt(chartPoints.length - 1)},${yAt(0)} Z"></path>
+             <polyline class="res-line" points="${chartPoints.map((item, index) => `${xAt(index)},${yAt(item.percent)}`).join(" ")}"></polyline>
+           </svg>
+           <div class="res-chart-dots">
+             ${chartPoints
+               .map(
+                 (item, index) => `
+                   <button type="button" class="res-dot ${index === chartPoints.length - 1 ? "active" : ""}" data-res-point="${index}"
+                           style="left:${(xAt(index) / chartW) * 100}%;top:${(yAt(item.percent) / chartH) * 100}%"
+                           aria-label="${escapeHtml(item.title)}: ${Math.round(item.percent)}%"><i></i></button>`
+               )
+               .join("")}
+             <span class="res-axis" style="top:${(yAt(100) / chartH) * 100}%">100</span>
+             <span class="res-axis" style="top:${(yAt(50) / chartH) * 100}%">50</span>
+             ${rating.class_avg !== null ? `<span class="res-avg-label" style="top:${(yAt(rating.class_avg) / chartH) * 100}%" title="Sinf o'rtachasi: ${formatNumber(rating.class_avg)}%">sinf</span>` : ""}
+           </div>
+         </div>
+         <div class="res-chart-caption" id="res-chart-caption">${chartCaption(chartPoints[chartPoints.length - 1])}</div>`
+      : "";
+
+  // 4) Fanlar bo'yicha o'rtacha
+  const subjectStats = [...new Set(scored.map((item) => item.subject || "Boshqa"))]
+    .map((name) => {
+      const items = scored.filter((item) => (item.subject || "Boshqa") === name);
+      return { name, avg: average(items), count: items.length };
+    })
+    .sort((a, b) => b.avg - a.avg);
+  const subjectsHtml =
+    subjectStats.length >= 2
+      ? `<p class="section-label" style="margin:18px 2px 8px">FANLAR BO'YICHA O'RTACHA (%)</p>
+         <div class="res-subjects">
+           ${subjectStats
+             .map((item, index) => {
+               const tag =
+                 index === 0 ? `<span class="res-tag is-best">kuchli fan</span>` : index === subjectStats.length - 1 && item.avg < 60 ? `<span class="res-tag is-weak">e'tibor kerak</span>` : "";
+               return `
+                 <button type="button" class="res-subject" data-res-subject="${escapeHtml(item.name)}">
+                   <span class="res-subject-name"><b>${escapeHtml(item.name)}</b>${tag}<small>${item.count} ta</small></span>
+                   <span class="res-subject-bar"><i style="width:${Math.min(100, item.avg)}%"></i></span>
+                   <b class="res-subject-pct">${formatNumber(Math.round(item.avg))}%</b>
+                 </button>`;
+             })
+             .join("")}
+         </div>`
+      : "";
+
+  // 5) Ro'yxat: fan filtri va oylar bo'yicha guruhlar
+  const resultSubjects = [...new Set(me.results.map((item) => item.subject || "Boshqa"))];
+  if (pupilResultsSubject && !resultSubjects.includes(pupilResultsSubject)) pupilResultsSubject = "";
+  const resultRowHtml = (item) => {
+    const source = RESULT_SOURCES[item.source] || RESULT_SOURCES.class;
+    const best = bestResult && item === bestResult;
+    return `
+      <div class="res-row">
+        <span class="res-row-icon">${source.icon}</span>
+        <span class="subj-task-text">
+          <b>${best ? "🏆 " : ""}${escapeHtml(item.title)}</b>
+          <small>${plainDate(item.date)} · ${escapeHtml(item.subject || "Boshqa")} · ${source.label}</small>
+        </span>
+        <span class="res-row-score">
+          ${item.percent !== null && item.percent !== undefined ? `<b class="res-pct ${resultLevel(item.percent)}">${Math.round(item.percent)}%</b>` : ""}
+          <small>${formatNumber(item.score)}/${formatNumber(item.max_score)}</small>
+        </span>
+      </div>`;
+  };
+  const resultListHtml = () => {
+    const items = me.results.filter((item) => !pupilResultsSubject || (item.subject || "Boshqa") === pupilResultsSubject);
+    if (!items.length) return `<p class="subj-none">Hali natija yo'q.</p>`;
+    const months = [];
+    items.forEach((item) => {
+      const key = String(item.date).slice(0, 7);
+      if (!months.length || months[months.length - 1].key !== key) months.push({ key, items: [] });
+      months[months.length - 1].items.push(item);
+    });
+    return months
+      .map(({ key, items: monthItems }) => {
+        const [year, month] = key.split("-");
+        return `<p class="section-label" style="margin:14px 2px 6px">${FEE_MONTH_NAMES[Number(month) - 1].toUpperCase()} ${year} (${monthItems.length})</p>
+                <div class="res-list">${monthItems.map(resultRowHtml).join("")}</div>`;
+      })
+      .join("");
+  };
   const resultsPanelHtml = `
-    <div class="stats-grid">
-      <div class="stat-tile"><span class="stat-value">${rating.rank ? `${rating.rank}-o'rin` : "—"}</span>Sinfda${rating.rank ? ` (${rating.class_size} ta)` : ""}</div>
-      <div class="stat-tile"><span class="stat-value">${rating.avg === null ? "—" : `${rating.avg}%`}</span>O'rtacha natija</div>
-    </div>
+    ${ratingHtml}
+    ${tilesHtml}
+    ${chartHtml}
+    ${subjectsHtml}
+    <p class="section-label" style="margin:18px 2px 8px">BARCHA NATIJALAR (${me.results.length})</p>
     ${
-      rating.rank
-        ? `<p class="subtitle" style="margin:8px 0 0">🏆 Reyting sinfning ${rating.test_count} ta test va sinov natijasi bo'yicha
-             (o'rtacha foiz). Sinf o'rtachasi: <b>${rating.class_avg}%</b></p>`
+      resultSubjects.length >= 2
+        ? `<div class="res-filter">
+             ${["", ...resultSubjects]
+               .map((name) => `<button type="button" class="${name === pupilResultsSubject ? "active" : ""}" data-res-filter="${escapeHtml(name)}">${name ? escapeHtml(name) : "Hammasi"}</button>`)
+               .join("")}
+           </div>`
         : ""
     }
-    <p class="section-label" style="margin-top:14px">NATIJALAR (${me.results.length})</p>
-    <div class="panel" style="padding:4px 0">${resultsHtml}</div>`;
+    <div id="res-list">${resultListHtml()}</div>`;
 
   const attendancePanelHtml = `
     ${attendanceCountsHtml(stats)}
@@ -6754,6 +6912,23 @@ async function renderPupilHome() {
       if (button.classList.contains("subj-lesson")) subjectDetail.scrollIntoView({ behavior: "smooth", block: "start" });
     })
   );
+  // Natijalar: grafik nuqtasi — pastda o'sha natija; fan bosilsa yoki filtr tanlansa — ro'yxat shu fanga
+  document.querySelectorAll("[data-res-point]").forEach((dot) => {
+    const pick = () => {
+      document.querySelectorAll("[data-res-point]").forEach((item) => item.classList.toggle("active", item === dot));
+      document.getElementById("res-chart-caption").innerHTML = chartCaption(chartPoints[Number(dot.dataset.resPoint)]);
+    };
+    dot.addEventListener("click", pick);
+    dot.addEventListener("mouseenter", pick);
+  });
+  const pickResultSubject = (name, scroll) => {
+    pupilResultsSubject = name;
+    document.querySelectorAll("[data-res-filter]").forEach((item) => item.classList.toggle("active", item.dataset.resFilter === name));
+    document.getElementById("res-list").innerHTML = resultListHtml();
+    if (scroll) document.querySelector(".res-filter")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  document.querySelectorAll("[data-res-filter]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resFilter, false)));
+  document.querySelectorAll("[data-res-subject]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resSubject, true)));
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
   document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login));
