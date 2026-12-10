@@ -5464,3 +5464,8 @@ body {
 #pick-geometry-button {
   min-height: 44px;
 }
+
+/* O'quvchi qarzi — aniq summa: tor ekranda kichrayadi, belgi pastga tushadi, kesilmaydi */
+.payments-hero-top.is-exact { flex-wrap: wrap; }
+.payments-hero-top.is-exact > div { min-width: 0; }
+.payments-hero-top.is-exact b { font-size: clamp(30px, 9vw, 46px); }

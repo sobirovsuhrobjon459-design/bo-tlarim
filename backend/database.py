@@ -831,6 +831,10 @@ class SchoolMember(Base):
     work_end: Mapped[str | None] = mapped_column(String(5), default=None)
     # Har kunning o'z ish vaqti (JSON {"0": ["08:00", "12:00"], ...}); kunda yo'q bo'lsa — work_start/work_end
     work_hours: Mapped[str | None] = mapped_column(Text, default=None)
+    # Har tongi Telegram xabari (bugungi darslar, tekshirilmagan javoblar, kecha olinmagan davomat):
+    # digest_off — o'zi o'chirgan; digest_on — oxirgi yuborilgan kun (bir kunda ikki marta ketmasin)
+    digest_off: Mapped[bool] = mapped_column(default=False)
+    digest_on: Mapped[date | None] = mapped_column(default=None)
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
     left_at: Mapped[datetime | None] = mapped_column(default=None)
 
@@ -1162,6 +1166,55 @@ class TuitionPayment(Base):
     cancel_reason: Mapped[str] = mapped_column(String(300), default="")
 
 
+class SchoolCashbox(Base):
+    """
+    Maktabning o'z Payme / Click kassasi: ota-ona o'qish to'lovini online to'laydi, pul to'g'ridan-to'g'ri
+    maktab hisobiga tushadi (Chittak orqali o'tmaydi). Maxfiy kalitlar hech qachon qaytarilmaydi.
+    """
+
+    __tablename__ = "school_cashboxes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), unique=True, index=True)
+    payme_merchant_id: Mapped[str] = mapped_column(String(64), default="")
+    payme_secret: Mapped[str] = mapped_column(String(200), default="")
+    payme_test: Mapped[bool] = mapped_column(default=False)
+    click_service_id: Mapped[str] = mapped_column(String(32), default="")
+    click_merchant_id: Mapped[str] = mapped_column(String(32), default="")
+    click_secret: Mapped[str] = mapped_column(String(200), default="")
+    mxik: Mapped[str] = mapped_column(String(32), default="")  # fiskal chek uchun (Payme)
+    package_code: Mapped[str] = mapped_column(String(32), default="")
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class TuitionOrder(Base):
+    """
+    Ota-onaning online to'lov buyurtmasi (s12): qaysi oylar uchun qancha. To'lov o'tganda har oyga
+    TuitionPayment yoziladi (payment_ids), Payme bekor qilsa — o'sha yozuvlar bekor qilinadi.
+    """
+
+    __tablename__ = "tuition_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"))
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(10))  # payme | click
+    amount: Mapped[int] = mapped_column()
+    months: Mapped[str] = mapped_column(Text, default="[]")  # [{"month": "2026-11", "amount": 450000}, ...]
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | paid | cancelled
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    payme_transaction_id: Mapped[str | None] = mapped_column(String(64), default=None, index=True)
+    payme_created_at: Mapped[datetime | None] = mapped_column(default=None)
+    payme_time: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    payme_cancel_reason: Mapped[int | None] = mapped_column(default=None)
+    click_trans_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    performed_at: Mapped[datetime | None] = mapped_column(default=None)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+    payment_ids: Mapped[str] = mapped_column(String(300), default="")
+
+
 class LessonSlot(Base):
     """
     Dars jadvalidagi bitta dars: qaysi sinf, haftaning qaysi kuni, soat nechadan
@@ -1248,6 +1301,27 @@ class Assignment(Base):
     max_score: Mapped[int] = mapped_column(default=5)  # task — o'qituvchi belgilaydi; qolganlari — savollar soni
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class QuarterGrade(Base):
+    """
+    Chorak bahosi (2–5): tizim taklif qiladi (testlar, vazifalar, davomat), o'qituvchi tasdiqlaydi yoki
+    o'zgartiradi. year — o'quv yili boshlangan yil (2026 → 2026–2027), quarter — 1..4.
+    """
+
+    __tablename__ = "quarter_grades"
+    __table_args__ = (UniqueConstraint("student_id", "subject", "year", "quarter"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(100))
+    year: Mapped[int] = mapped_column()
+    quarter: Mapped[int] = mapped_column()
+    grade: Mapped[int] = mapped_column()
+    suggested: Mapped[int | None] = mapped_column(default=None)
+    confirmed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class AssignmentSubmission(Base):
@@ -2384,6 +2458,28 @@ class SectionsIn(BaseModel):
     text: str = Field(default="", max_length=2000)
 
 
+class QuarterGradesIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=100)
+    year: int = Field(ge=2020, le=2100)
+    quarter: int = Field(ge=1, le=4)
+    grades: dict[int, int | None] = Field(default_factory=dict)  # o'quvchi id → 2..5 (bo'sh — tasdiq olinadi)
+
+
+class AssignmentCopyIn(BaseModel):
+    """Oldingi topshiriqni boshqa (yoki shu) sinfga qayta berish — yangi muddat bilan."""
+
+    class_id: int
+    due_on: date | None = None
+
+
+class DigestIn(BaseModel):
+    on: bool
+
+
+class ParentMessageIn(BaseModel):
+    text: str = Field(min_length=3, max_length=1000)
+
+
 class FeeReminderIn(BaseModel):
     due_day: int | None = Field(default=None, ge=1, le=28)  # bo'sh — eslatmalar o'chiriladi
 
@@ -2402,6 +2498,24 @@ class ClassFeeIn(BaseModel):
 
 class DiscountIn(BaseModel):
     percent: int = Field(ge=0, le=100)
+
+
+class CashboxIn(BaseModel):
+    """Maktab kassasi. Kalit maydoni None — o'zgarmaydi, "" — o'chiriladi."""
+
+    payme_merchant_id: str = Field(default="", max_length=64)
+    payme_secret: str | None = Field(default=None, max_length=200)
+    payme_test: bool = False
+    click_service_id: str = Field(default="", max_length=32)
+    click_merchant_id: str = Field(default="", max_length=32)
+    click_secret: str | None = Field(default=None, max_length=200)
+    mxik: str = Field(default="", max_length=32)
+    package_code: str = Field(default="", max_length=32)
+
+
+class TuitionPayIn(BaseModel):
+    provider: Literal["payme", "click"]
+    months: list[str] = Field(min_length=1, max_length=24)
 
 
 class PaymentIn(BaseModel):

@@ -3844,13 +3844,17 @@ async function renderClassTasksTab(schoolClass) {
     }
     ${
       data.can_create
-        ? `<button class="btn" id="new-assignment-button" style="margin-top:12px">＋ Yangi topshiriq</button>`
+        ? `<div class="two-buttons" style="margin-top:12px">
+             <button class="btn" id="new-assignment-button" style="margin:0">＋ Yangi topshiriq</button>
+             <button class="btn btn-ghost" id="library-assignment-button" style="margin:0">📚 Oldingilardan</button>
+           </div>`
         : `<p class="subtitle" style="margin-top:10px">Topshiriqni shu fan o'qituvchisi, sinf kuratori yoki rahbariyat beradi.</p>`
     }`;
   box.querySelectorAll("[data-assignment]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderAssignmentDetail(schoolClass, Number(button.dataset.assignment))))
   );
   document.getElementById("new-assignment-button")?.addEventListener("click", () => renderAssignmentForm(schoolClass, data.subjects));
+  document.getElementById("library-assignment-button")?.addEventListener("click", guarded(() => openAssignmentLibrary(schoolClass)));
   document.getElementById("review-queue-button")?.addEventListener(
     "click",
     guarded(() => renderReviewQueue({ classId: schoolClass.id, back: () => openClassTab(schoolClass, "tasks") }))
@@ -4138,6 +4142,66 @@ function renderAssignmentForm(schoolClass, subjects = []) {
   );
 }
 
+/* --- 📚 Topshiriqni qayta ishlatish ---
+   O'qituvchining o'zi bergan topshiriqlari (barcha sinflar, o'tgan yillar) — bittasini tanlab shu sinfga
+   yangi muddat bilan beradi. Topshiriq sahifasida esa «Boshqa sinfga ham berish». */
+function openAssignmentCopySheet(assignment, schoolClass, onDone) {
+  const kind = ASSIGNMENT_KIND_BY_ID[assignment.kind] || ASSIGNMENT_KINDS[0];
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">${kind.icon} ${escapeHtml(assignment.title)}</h3>
+    <p class="subtitle" style="margin:0 0 12px">${escapeHtml(schoolClass.name)} sinfiga beriladi — o'quvchilarga xabar boradi.</p>
+    <label class="field-label" for="copy-due-on">Muddat (ixtiyoriy)</label>
+    <input class="input" id="copy-due-on" type="date" min="${todayIsoDate()}">
+    <button class="btn" id="copy-assignment-save" style="margin-top:12px">Berish</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelector("#copy-assignment-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const due = sheet.querySelector("#copy-due-on").value || null;
+      await api(`/api/assignments/${assignment.id}/copy`, { method: "POST", body: { class_id: schoolClass.id, due_on: due } });
+      close();
+      showToast(`✅ ${schoolClass.name} sinfiga berildi`);
+      await onDone?.();
+    })
+  );
+}
+
+async function openAssignmentLibrary(schoolClass) {
+  const { items } = await api("/api/assignments/library");
+  const row = (item) => {
+    const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+    return `
+      <button type="button" class="lib-row" data-library="${item.id}">
+        <span class="lib-icon">${kind.icon}</span>
+        <span class="lib-text"><b>${escapeHtml(item.title)}</b>
+          <small>${[escapeHtml(item.subject || kind.label), escapeHtml(item.class_name), dayLabel(item.created_at)].filter(Boolean).join(" · ")}</small></span>
+      </button>`;
+  };
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">📚 Oldingi topshiriqlaringiz</h3>
+    <p class="subtitle" style="margin:0 0 10px">Barcha sinflar va o'tgan yillar. Tanlang — ${escapeHtml(schoolClass.name)} sinfiga nusxasi beriladi.</p>
+    <input class="input is-search" id="library-search" type="search" placeholder="Nomi yoki fani bo'yicha qidirish">
+    <div class="panel pick-list lib-list" id="library-list" style="max-height:55vh;overflow:auto;margin-top:10px">
+      ${items.length ? items.map(row).join("") : `<p class="subtitle" style="padding:12px">Hali topshiriq bermagansiz.</p>`}
+    </div>
+    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
+  `);
+  const list = sheet.querySelector("#library-list");
+  sheet.querySelector("#library-search").addEventListener("input", (event) => {
+    const needle = event.target.value.trim().toLocaleLowerCase();
+    const shown = items.filter((item) => `${item.title} ${item.subject}`.toLocaleLowerCase().includes(needle));
+    list.innerHTML = shown.length ? shown.map(row).join("") : `<p class="subtitle" style="padding:12px">Topilmadi.</p>`;
+  });
+  list.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-library]");
+    if (!button) return;
+    const item = items.find((entry) => entry.id === Number(button.dataset.library));
+    close();
+    openAssignmentCopySheet(item, schoolClass, () => openClassTab(schoolClass, "tasks"));
+  });
+}
+
 async function renderAssignmentDetail(schoolClass, assignmentId) {
   const data = await api(`/api/assignments/${assignmentId}`);
   const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
@@ -4177,9 +4241,23 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
     <div class="card" style="cursor:default;display:block;white-space:pre-wrap">${preview}</div>
     <p class="section-label" style="margin-top:14px">O'QUVCHILAR (${submitted}/${data.students.length} topshirdi)</p>
     <div class="panel" style="padding:4px 0">${rows || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
-    ${data.can_edit ? `<button class="btn btn-ghost danger-text" id="assignment-delete" style="margin-top:16px">🗑 Topshiriqni o'chirish</button>` : ""}
+    <button class="btn btn-ghost" id="assignment-copy" style="margin-top:16px">📋 Boshqa sinfga ham berish</button>
+    ${data.can_edit ? `<button class="btn btn-ghost danger-text" id="assignment-delete" style="margin-top:8px">🗑 Topshiriqni o'chirish</button>` : ""}
   `);
   document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  document.getElementById("assignment-copy").addEventListener(
+    "click",
+    guarded(() =>
+      pickClassThen(
+        "Qaysi sinfga berasiz?",
+        attendanceClassChoices().then((choices) => choices.filter((choice) => choice.id !== schoolClass.id)),
+        async (classId) => {
+          const target = await api(`/api/classes/${classId}`);
+          openAssignmentCopySheet({ id: assignmentId, kind: data.kind, title: data.title }, target);
+        }
+      )
+    )
+  );
   document.getElementById("assignment-video-link")?.addEventListener("click", (event) => {
     event.preventDefault();
     openExternalLink(data.video_url);
@@ -4234,6 +4312,106 @@ function reviewAiHtml(item, ai) {
       <button type="button" class="btn btn-ghost" id="review-ai-use" style="margin:8px 0 0">Ball va izohni qo'yish</button>
       <small class="rq-ai-note">Bu faqat taxmin — bahoni o'zingiz tasdiqlaysiz.</small>
     </div>`;
+}
+
+/* ---------- Xavf ostidagi o'quvchilar (rahbariyat) ----------
+   Ketma-ket kelmagan, natijasi tushgan, vazifa topshirmagan yoki qarzi ko'p o'quvchilar — sabablari bilan.
+   Profilni ochish va ota-onaga Telegram orqali bir bosishda yozish. */
+const AT_RISK_KINDS = {
+  absent: { label: "Kelmayapti", icon: "🚪" },
+  drop: { label: "Natija", icon: "📉" },
+  tasks: { label: "Vazifa", icon: "📝" },
+  debt: { label: "Qarz", icon: "💸" },
+};
+
+async function renderAtRisk(filter = "all") {
+  const data = await api("/api/schools/at-risk");
+  const items = data.items;
+  const rules = data.rules;
+  const shown = filter === "all" ? items : items.filter((item) => item.reasons.some((reason) => reason.kind === filter));
+  const count = (kind) => items.filter((item) => item.reasons.some((reason) => reason.kind === kind)).length;
+  const chips = [["all", `Hammasi · ${items.length}`], ...Object.entries(AT_RISK_KINDS).map(([kind, meta]) => [kind, `${meta.icon} ${meta.label} · ${count(kind)}`])]
+    .map(([kind, label]) => `<button type="button" class="filter-chip${kind === filter ? " active" : ""}" data-risk-filter="${kind}">${label}</button>`)
+    .join("");
+  const cards = shown
+    .map(
+      (item) => `
+      <div class="risk-card">
+        <div class="risk-head">
+          <span class="risk-avatar">${escapeHtml(initials(item.name))}</span>
+          <span class="risk-name"><b>${escapeHtml(item.name)}</b><small>${escapeHtml(item.class_name)} sinfi</small></span>
+          ${item.reasons.length > 1 ? `<span class="risk-count">${item.reasons.length} belgi</span>` : ""}
+        </div>
+        <ul class="risk-reasons">
+          ${item.reasons.map((reason) => `<li class="is-${reason.kind}"><span>${AT_RISK_KINDS[reason.kind].icon}</span>${escapeHtml(reason.text)}</li>`).join("")}
+        </ul>
+        <div class="risk-actions">
+          <button type="button" class="btn btn-ghost" data-risk-profile="${item.student_id}" data-risk-class="${item.class_id}">Profil</button>
+          ${
+            item.telegram
+              ? `<button type="button" class="btn" data-risk-message="${item.student_id}">📲 Ota-onaga yozish</button>`
+              : `<span class="risk-no-tg">Ota-ona Telegram ulamagan</span>`
+          }
+        </div>
+      </div>`
+    )
+    .join("");
+  showPage(`
+    <div data-school-tab="at-risk">
+      ${schoolPageHeader("E'tibor kerak", "back-at-risk")}
+      <p class="subtitle" style="margin:-4px 0 12px">Ketma-ket ${rules.absent}+ kun kelmagan, natijasi ${rules.drop}%+ tushgan, ${rules.tasks}+ vazifani topshirmagan yoki ${rules.debt}+ oy qarzi bor o'quvchilar.</p>
+      ${items.length ? `<div class="subject-filter risk-filters">${chips}</div>` : ""}
+      ${
+        items.length
+          ? `<div class="risk-list">${cards || `<p class="subtitle">Bu belgi bo'yicha o'quvchi yo'q.</p>`}</div>`
+          : `<div class="rq-done"><span>🌿</span><h3>Hammasi joyida</h3><p class="subtitle">Hozircha e'tibor talab qiladigan o'quvchi yo'q.</p></div>`
+      }
+    </div>`);
+  hideSchoolNavs();
+  document.querySelector('[data-action="back-at-risk"]').addEventListener("click", guarded(() => renderMySchool(currentSchool)));
+  document.querySelectorAll("[data-risk-filter]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderAtRisk(button.dataset.riskFilter)))
+  );
+  document.querySelectorAll("[data-risk-profile]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const schoolClass = await api(`/api/classes/${button.dataset.riskClass}`);
+        await renderStudentProfile(schoolClass, Number(button.dataset.riskProfile));
+      })
+    )
+  );
+  document.querySelectorAll("[data-risk-message]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const item = items.find((row) => row.student_id === Number(button.dataset.riskMessage));
+      openParentMessageSheet(item);
+    })
+  );
+}
+
+function openParentMessageSheet(item) {
+  const firstName = item.name.split(/\s+/)[1] || item.name;
+  const draft =
+    `Assalomu alaykum! Farzandingiz ${firstName} (${item.class_name} sinfi) bo'yicha xabar beramiz:\n` +
+    item.reasons.map((reason) => `• ${reason.text}`).join("\n") +
+    `\n\nIltimos, maktab bilan bog'laning — birgalikda hal qilamiz.`;
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">📲 Ota-onaga xabar</h3>
+    <p class="subtitle" style="margin:0 0 12px">${escapeHtml(item.name)} · bot orqali, maktab nomidan. Bitta oilaga kuniga bir marta.</p>
+    <textarea class="input" id="parent-message-text" rows="8" maxlength="1000">${escapeHtml(draft)}</textarea>
+    <button class="btn" id="parent-message-send" style="margin-top:12px">Yuborish</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelector("#parent-message-send").addEventListener(
+    "click",
+    guarded(async () => {
+      const text = sheet.querySelector("#parent-message-text").value.trim();
+      if (text.length < 3) throw new Error("Xabarni yozing");
+      const result = await api(`/api/schools/students/${item.student_id}/parent-message`, { method: "POST", body: { text } });
+      close();
+      showToast(result.to === "parent" ? "✅ Xabar ota-onaga yuborildi" : "✅ Xabar o'quvchiga yuborildi (ota-ona ulamagan)");
+    })
+  );
 }
 
 async function renderReviewQueue({ classId = null, back } = {}) {
@@ -4458,6 +4636,103 @@ function openSubmissionSheet(schoolClass, data, item) {
 // Sinov tabidagi panel: "scanned" (titul bilan skanerlangan) yoki "manual" (qo'lda kiritilgan)
 let classResultsPanel = "scanned";
 
+/* --- 🎓 Choraklik baho ---
+   Har o'quvchiga taklif: testlar 50%, vazifalar 30%, davomat 20% (bori bo'yicha). O'qituvchi 2–5 ni tanlaydi
+   (taklifdan farq qilsa — belgilanadi), «Tasdiqlash» bilan saqlaydi, Excel'ga yuklab oladi. */
+async function renderQuarterGrades(schoolClass, { subject = null, year = null, quarter = null } = {}) {
+  const params = new URLSearchParams();
+  if (subject) params.set("subject", subject);
+  if (year) params.set("year", year);
+  if (quarter) params.set("quarter", quarter);
+  const data = await api(`/api/classes/${schoolClass.id}/quarter-grades?${params}`);
+  const picked = Object.fromEntries(data.students.map((row) => [row.id, row.confirmed ? row.grade : row.suggested]));
+  const fmt = (value) => (value === null || value === undefined ? "—" : `${Math.round(value)}%`);
+  const confirmed = data.students.filter((row) => row.confirmed).length;
+  const rows = data.students
+    .map(
+      (row) => `
+      <div class="qg-row${row.confirmed ? " is-confirmed" : ""}" data-qg-row="${row.id}">
+        <div class="qg-name">
+          <b>${escapeHtml(row.name)}</b>
+          <small>Test ${fmt(row.tests)} · Vazifa ${fmt(row.tasks)} · Davomat ${fmt(row.attendance)}${
+            row.suggested ? ` · taklif <b>${row.suggested}</b>` : " · ma'lumot yo'q"
+          }</small>
+        </div>
+        <div class="qg-grades">
+          ${[2, 3, 4, 5]
+            .map((grade) => `<button type="button" class="qg-grade g${grade}${picked[row.id] === grade ? " active" : ""}" data-qg-grade="${grade}">${grade}</button>`)
+            .join("")}
+        </div>
+      </div>`
+    )
+    .join("");
+  const quarters = [1, 2, 3, 4]
+    .map((number) => `<button type="button" class="filter-chip${number === data.quarter ? " active" : ""}" data-qg-quarter="${number}">${["I", "II", "III", "IV"][number - 1]}</button>`)
+    .join("");
+  const subjects = data.subjects.length > 1
+    ? `<select class="input" id="qg-subject" style="margin-top:8px">${data.subjects
+        .map((name) => `<option value="${escapeHtml(name)}"${name === data.subject ? " selected" : ""}>${escapeHtml(name)}</option>`)
+        .join("")}</select>`
+    : "";
+  showPage(`
+    ${schoolPageHeader(`Chorak baholari — ${schoolClass.name}`, "back-quarter")}
+    <p class="subtitle" style="margin:-4px 0 8px">${escapeHtml(data.subject)} · ${escapeHtml(data.label)} (${formatDate(data.from)} – ${formatDate(data.to)})</p>
+    <div class="subject-filter">${quarters}
+      <button type="button" class="filter-chip" data-qg-year="-1">‹ ${data.year - 1}</button>
+      <button type="button" class="filter-chip" data-qg-year="1">${data.year + 1} ›</button>
+    </div>
+    ${subjects}
+    <p class="subtitle qg-help">Taklif: testlar 50%, vazifalar 30%, davomat 20% (bor ma'lumot bo'yicha) · 86%+ → 5, 71%+ → 4, 56%+ → 3. Tasdiqlangan: <b>${confirmed} / ${data.students.length}</b></p>
+    <div class="panel qg-list">${rows || `<p class="subtitle" style="padding:12px">Sinfda o'quvchi yo'q.</p>`}</div>
+    ${
+      data.students.length
+        ? `<button class="btn" id="qg-save" style="margin-top:14px">✅ Baholarni tasdiqlash</button>
+           <button class="btn btn-ghost" id="qg-excel" style="margin-top:8px">📊 Excel'ga yuklab olish</button>`
+        : ""
+    }
+  `);
+  hideSchoolNavs();
+  const again = (changes = {}) => renderQuarterGrades(schoolClass, { subject: data.subject, year: data.year, quarter: data.quarter, ...changes });
+  document.querySelector('[data-action="back-quarter"]').addEventListener("click", guarded(() => openClassTab(schoolClass, "results")));
+  document.querySelectorAll("[data-qg-quarter]").forEach((button) =>
+    button.addEventListener("click", guarded(() => again({ quarter: Number(button.dataset.qgQuarter) })))
+  );
+  document.querySelectorAll("[data-qg-year]").forEach((button) =>
+    button.addEventListener("click", guarded(() => again({ year: data.year + Number(button.dataset.qgYear) })))
+  );
+  document.getElementById("qg-subject")?.addEventListener("change", guarded((event) => again({ subject: event.target.value })));
+  document.querySelectorAll("[data-qg-row]").forEach((row) =>
+    row.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-qg-grade]");
+      if (!button) return;
+      picked[row.dataset.qgRow] = Number(button.dataset.qgGrade);
+      row.querySelectorAll("[data-qg-grade]").forEach((item) => item.classList.toggle("active", item === button));
+    })
+  );
+  document.getElementById("qg-save")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const grades = Object.fromEntries(Object.entries(picked).filter(([, grade]) => grade));
+      if (!Object.keys(grades).length) throw new Error("Avval baholarni tanlang");
+      await api(`/api/classes/${schoolClass.id}/quarter-grades`, {
+        method: "PUT",
+        body: { subject: data.subject, year: data.year, quarter: data.quarter, grades },
+      });
+      showToast(`✅ ${Object.keys(grades).length} ta baho tasdiqlandi`);
+      await again();
+    })
+  );
+  document.getElementById("qg-excel")?.addEventListener(
+    "click",
+    guarded(() =>
+      downloadFile(
+        `/api/classes/${schoolClass.id}/quarter-grades/excel?subject=${encodeURIComponent(data.subject)}&year=${data.year}&quarter=${data.quarter}`,
+        `chorak_${data.quarter}_${schoolClass.name}.xlsx`
+      )
+    )
+  );
+}
+
 async function renderClassResultsTab(schoolClass) {
   currentClass = schoolClass;
   const active = classResultsPanel;
@@ -4470,6 +4745,11 @@ async function renderClassResultsTab(schoolClass) {
         <button class="btn" id="class-new-exam-button" style="margin:0">📝 Yangi imtihon</button>
         <button class="btn btn-ghost" id="class-attach-exam-button" style="margin:0">🔗 Testni biriktirish</button>
       </div>
+      <button type="button" class="quarter-entry" id="quarter-grades-button">
+        <span>🎓</span>
+        <span><b>Chorak baholari</b><small>Testlar, vazifalar va davomatdan taklif — tasdiqlang va Excel'ga oling</small></span>
+        <span class="fee-reminder-arrow">›</span>
+      </button>
       <!-- Ikki panel yonma-yon: avval skanerlangan, yonida qo'lda kiritilgan -->
       <div class="tabs" style="margin-top:12px">
         <button class="tab ${active === "scanned" ? "active" : ""}" data-results-tab="scanned">📷 Skanerlangan <span id="scanned-count"></span></button>
@@ -4496,6 +4776,7 @@ async function renderClassResultsTab(schoolClass) {
     })
   );
   document.getElementById("class-new-exam-button").addEventListener("click", guarded(() => startClassExam(schoolClass)));
+  document.getElementById("quarter-grades-button").addEventListener("click", guarded(() => renderQuarterGrades(schoolClass)));
   document.getElementById("class-attach-exam-button").addEventListener(
     "click",
     guarded(() => openAttachExistingTest(schoolClass, () => loadClassCenterTests(schoolClass)))
@@ -6285,6 +6566,7 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "dorm") await renderDorm();
   else if (target === "new-announcement") await openAnnouncementSheet(null, loadSchoolOverview);
   else if (target === "review-queue") await renderReviewQueue({ back: () => renderMySchool(currentSchool) });
+  else if (target === "at-risk") await renderAtRisk();
   else openSchoolTab(target);
 }
 
@@ -6303,14 +6585,101 @@ try {
   /* xotira yopiq — shu seansda ishlaydi */
 }
 
+// Bir nechta farzand: har birining seansi qurilmada saqlanadi, kabinet tepasida almashtiriladi
+const PUPIL_CHILDREN_KEY = "pupil-children";
+let pupilAddingChild = false;
+
+function pupilChildren() {
+  try {
+    const list = JSON.parse(localStorage.getItem(PUPIL_CHILDREN_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((item) => item && item.token) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function savePupilChildren(list) {
+  try {
+    localStorage.setItem(PUPIL_CHILDREN_KEY, JSON.stringify(list.slice(0, 6)));
+  } catch (_) {
+    /* xotira yopiq */
+  }
+}
+
+function rememberPupilChild(token, info = {}) {
+  if (!token) return;
+  const list = pupilChildren();
+  const index = list.findIndex((item) => item.token === token);
+  const entry = { ...(index >= 0 ? list[index] : {}), token, ...info };
+  if (index >= 0) list[index] = entry;
+  else list.push(entry);
+  savePupilChildren(list);
+}
+
+function forgetPupilChild(token) {
+  savePupilChildren(pupilChildren().filter((item) => item.token !== token));
+}
+
 function setPupilSession(value) {
   pupilSession = value || "";
+  if (pupilSession) rememberPupilChild(pupilSession);
   try {
     if (pupilSession) localStorage.setItem(PUPIL_SESSION_KEY, pupilSession);
     else localStorage.removeItem(PUPIL_SESSION_KEY);
   } catch (_) {
     /* xotira yopiq */
   }
+}
+
+/* --- 💳 Online to'lov (ota-ona): oylarni tanlaydi → maktabning o'z Payme/Click kassasi sahifasi --- */
+const PAY_PROVIDER_LABELS = { payme: "Payme", click: "Click" };
+
+function openPupilPaySheet(pay) {
+  const months = pay.open_months || [];
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">💳 O'qish to'lovi</h3>
+    <p class="subtitle" style="margin:0 0 12px">Qaysi oylar uchun to'laysiz? Pul to'g'ridan-to'g'ri maktab hisobiga tushadi va to'lov darhol kabinetda ko'rinadi.</p>
+    <div class="pay-months">
+      ${months
+        .map(
+          (row) => `
+        <label class="pay-month">
+          <input type="checkbox" value="${escapeHtml(row.month)}" data-amount="${row.remaining}" checked />
+          <span>${escapeHtml(row.label)}</span>
+          <b>${money(row.remaining)}</b>
+        </label>`
+        )
+        .join("")}
+    </div>
+    <div class="pay-total"><span>Jami</span><b id="pay-total"></b></div>
+    <div class="two-buttons" style="margin-top:12px">
+      ${(pay.online || [])
+        .map((provider) => `<button type="button" class="btn pay-provider is-${provider}" data-provider="${provider}" style="margin:0">${PAY_PROVIDER_LABELS[provider] || provider}</button>`)
+        .join("")}
+    </div>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+  `);
+  const boxes = [...sheet.querySelectorAll(".pay-month input")];
+  const refresh = () => {
+    const total = boxes.filter((box) => box.checked).reduce((sum, box) => sum + Number(box.dataset.amount), 0);
+    sheet.querySelector("#pay-total").textContent = money(total);
+    sheet.querySelectorAll("[data-provider]").forEach((button) => (button.disabled = !total));
+  };
+  boxes.forEach((box) => box.addEventListener("change", refresh));
+  refresh();
+  sheet.querySelectorAll("[data-provider]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
+        if (!chosen.length) throw new Error("Kamida bitta oyni tanlang");
+        const order = await pupilApi("/api/pupil/pay", { method: "POST", body: { provider: button.dataset.provider, months: chosen } });
+        close();
+        openExternalLink(order.url);
+        showToast("To'lov sahifasi ochildi. To'lagach, kabinetni yangilang.");
+      })
+    )
+  );
 }
 
 async function pupilApi(path, { method = "GET", body } = {}) {
@@ -6328,8 +6697,11 @@ async function pupilApi(path, { method = "GET", body } = {}) {
     error.status = response.status;
     // Seans tugagan (parol yangilangan, sinfdan chiqarilgan) — qaytadan kirish
     if (response.status === 401 && path !== "/api/pupil/login") {
-      setPupilSession("");
-      renderPupilLogin(error.message);
+      forgetPupilChild(pupilSession);
+      const next = pupilChildren()[0];
+      setPupilSession(next ? next.token : "");
+      if (next) renderPupilHome().catch(() => {});
+      else renderPupilLogin(error.message);
       error.handled = true;
     }
     throw error;
@@ -6386,7 +6758,17 @@ function renderPupilLogin(errorText = "") {
       <p class="subtitle" style="text-align:center;margin-top:8px;font-size:13px">Parolni unutdingizmi? Kuratoringiz yangisini beradi.</p>
     `, { exitRoot: pupilIsRoot() });
 
-    document.querySelector('[data-action="pupil-back"]').addEventListener("click", guarded(pupilBack));
+    document.querySelector('[data-action="pupil-back"]').addEventListener(
+      "click",
+      guarded(async () => {
+        if (pupilAddingChild && pupilSession) {
+          pupilAddingChild = false;
+          await renderPupilHome();
+        } else {
+          await pupilBack();
+        }
+      })
+    );
     bindPasswordToggles();
     document.getElementById("pupil-change-school")?.addEventListener("click", () => {
       school = null;
@@ -6454,6 +6836,7 @@ function renderPupilLogin(errorText = "") {
             method: "POST",
             body: { school_id: school.id, login: document.getElementById("pupil-login").value.trim(), password },
           });
+          pupilAddingChild = false;
           setPupilSession(result.token);
           await renderPupilHome();
         } catch (error) {
@@ -6658,6 +7041,28 @@ async function renderPupilHome() {
     if (error.handled) return; // seans tugagan — kirish oynasi ochildi
     throw error;
   }
+  rememberPupilChild(pupilSession, { name: me.name, class_name: me.class_name, school_name: me.school_name || "" });
+  const children = pupilChildren();
+  const childrenHtml = `
+    <div class="pupil-children">
+      ${
+        children.length > 1
+          ? children
+              .map(
+                (child) => `
+              <button type="button" class="pupil-child${child.token === pupilSession ? " active" : ""}" data-pupil-child="${escapeHtml(child.token)}">
+                <span class="pupil-child-avatar">${escapeHtml(initials(child.name || "?"))}</span>
+                <span class="pupil-child-text"><b>${escapeHtml((child.name || "Farzand").split(/\s+/)[1] || child.name || "Farzand")}</b><small>${escapeHtml(child.class_name || "")}</small></span>
+              </button>`
+              )
+              .join("")
+          : ""
+      }
+      <button type="button" class="pupil-child is-add" id="pupil-add-child">
+        <span class="pupil-child-avatar">+</span>
+        <span class="pupil-child-text"><b>${children.length > 1 ? "Qo'shish" : "Yana farzand"}</b><small>${children.length > 1 ? "farzand" : "qo'shish"}</small></span>
+      </button>
+    </div>`;
   const stats = me.attendance.stats;
   const rating = me.rating;
   // 📚 Fanlarim — o'quvchining o'quv markazi. G'oyalar: Google Classroom («To-do», muddat guruhlari),
@@ -7106,7 +7511,12 @@ async function renderPupilHome() {
           : "Xonaga joylashtirilmagan"
       )}
       ${payTile}
-    </div>`;
+    </div>
+    ${
+      pay?.online?.length && pay.total_debt > 0
+        ? `<button type="button" class="btn pupil-pay-online" id="pupil-pay-online">💳 Online to'lash · ${money(pay.total_debt)}</button>`
+        : ""
+    }`;
 
   // 4) Shaxsiy ma'lumotlar
   const placeParts = [me.region, me.district].filter(Boolean);
@@ -7595,6 +8005,7 @@ async function renderPupilHome() {
              <h2 style="margin:0;flex:1">Kabinetim</h2>
            </div>`
     }
+    ${childrenHtml}
     ${heroHtml}
 
     <div class="tabs student-tabs" style="margin-top:14px">
@@ -7685,6 +8096,7 @@ async function renderPupilHome() {
   };
   document.querySelectorAll("[data-res-filter]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resFilter, false)));
   document.querySelectorAll("[data-res-subject]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resSubject, true)));
+  document.getElementById("pupil-pay-online")?.addEventListener("click", () => openPupilPaySheet(me.payments));
   // Ma'lumotlar: hafta kuni tanlansa — faqat jadval qayta chiziladi
   document.querySelectorAll("[data-info-day]").forEach((button) =>
     button.addEventListener("click", () => {
@@ -7732,11 +8144,33 @@ async function renderPupilHome() {
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
   document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login));
+  document.querySelectorAll("[data-pupil-child]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        if (button.dataset.pupilChild === pupilSession) return;
+        setPupilSession(button.dataset.pupilChild);
+        pupilProfileTab = "info";
+        await renderPupilHome();
+      })
+    )
+  );
+  document.getElementById("pupil-add-child").addEventListener("click", () => {
+    pupilAddingChild = true;
+    renderPupilLogin();
+  });
   document.getElementById("pupil-logout").addEventListener(
     "click",
     guarded(async () => {
-      if (!(await askConfirm("Kabinetdan chiqasizmi?"))) return;
+      const others = pupilChildren().filter((child) => child.token !== pupilSession);
+      if (!(await askConfirm(others.length ? `${me.name} kabinetidan chiqasizmi? Boshqa farzandlaringiz qoladi.` : "Kabinetdan chiqasizmi?"))) return;
       await pupilApi("/api/pupil/logout", { method: "POST", body: {} }).catch(() => {});
+      forgetPupilChild(pupilSession);
+      if (others.length) {
+        setPupilSession(others[0].token);
+        await renderPupilHome();
+        return;
+      }
       setPupilSession("");
       await pupilBack();
     })
@@ -8910,6 +9344,15 @@ function schoolAttentionHtml(school, overview) {
       note: "Bosing — birin-ketin baholab chiqasiz",
     });
   }
+  if (overview.at_risk) {
+    items.push({
+      target: "at-risk",
+      icon: svgIcon("users"),
+      tone: "danger",
+      title: `${overview.at_risk} ta o'quvchiga e'tibor kerak`,
+      note: "Kelmayapti, natijasi tushgan, vazifa topshirmayapti yoki qarzi ko'p",
+    });
+  }
   const stats = overview.stats || {};
   if (stats.debtors) {
     items.push({
@@ -9187,6 +9630,91 @@ function feeReminderCardHtml(summary) {
     </button>`;
 }
 
+// Online to'lov kartasi (admin/direktor): maktabning o'z Payme/Click kassasi ulanganmi
+function cashboxCardHtml(summary) {
+  const online = summary.online_pay || [];
+  return `
+    <button type="button" class="fee-reminder-card${online.length ? " is-on" : ""}" id="cashbox-button">
+      <span class="fee-reminder-icon">💳</span>
+      <span class="fee-reminder-text">
+        <b>Online to'lov: ${online.length ? online.map((item) => PAY_PROVIDER_LABELS[item]).join(" va ") : "ulanmagan"}</b>
+        <small>${
+          online.length
+            ? "Ota-onalar kabinetdan to'laydi — pul maktab kassasiga tushadi, to'lov o'zi yoziladi"
+            : "Maktabning Payme/Click kassasini ulang — ota-onalar kabinetdan to'laydi"
+        }</small>
+      </span>
+      <span class="fee-reminder-arrow">›</span>
+    </button>`;
+}
+
+async function openCashboxSheet(onSaved) {
+  const box = await api("/api/schools/me/cashbox");
+  const urlRow = (label, url) => `
+    <div class="cashbox-url">
+      <small>${label}</small>
+      <code>${escapeHtml(url)}</code>
+      <button type="button" class="btn btn-ghost" data-copy="${escapeHtml(url)}">Nusxa</button>
+    </div>`;
+  const secretHint = (set) => (set ? "•••••• saqlangan (yangisini yozing)" : "Kassa kaliti");
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">💳 Online to'lov — maktab kassasi</h3>
+    <p class="subtitle" style="margin:0 0 12px">Pul to'g'ridan-to'g'ri maktabingiz hisobiga tushadi, Chittak orqali o'tmaydi. Payme Business va/yoki Click'da kassa oching, quyidagi manzillarni kassa sozlamasiga kiriting, so'ng kalitlarni shu yerga yozing.</p>
+    <p class="section-label">PAYME</p>
+    <label class="field-label" for="cb-payme-id">Merchant ID (kassa ID)</label>
+    <input class="input" id="cb-payme-id" value="${escapeHtml(box.payme.merchant_id)}" autocomplete="off" />
+    <label class="field-label" for="cb-payme-key">Kalit (key)</label>
+    <input class="input" id="cb-payme-key" type="password" autocomplete="new-password" placeholder="${secretHint(box.payme.secret_set)}" />
+    <label class="cashbox-check"><input type="checkbox" id="cb-payme-test"${box.payme.test ? " checked" : ""} /> Sinov rejimi (test kassa)</label>
+    ${urlRow("Payme'ga beriladigan manzil (Endpoint URL)", box.payme.webhook)}
+    <p class="section-label" style="margin-top:16px">CLICK</p>
+    <div class="two-buttons">
+      <div><label class="field-label" for="cb-click-service">Service ID</label><input class="input" id="cb-click-service" inputmode="numeric" value="${escapeHtml(box.click.service_id)}" /></div>
+      <div><label class="field-label" for="cb-click-merchant">Merchant ID</label><input class="input" id="cb-click-merchant" inputmode="numeric" value="${escapeHtml(box.click.merchant_id)}" /></div>
+    </div>
+    <label class="field-label" for="cb-click-key">Secret key</label>
+    <input class="input" id="cb-click-key" type="password" autocomplete="new-password" placeholder="${secretHint(box.click.secret_set)}" />
+    ${urlRow("Prepare URL", box.click.prepare_url)}
+    ${urlRow("Complete URL", box.click.complete_url)}
+    <details class="cashbox-more">
+      <summary>Fiskal chek (Payme, ixtiyoriy)</summary>
+      <label class="field-label" for="cb-mxik">MXIK kodi</label>
+      <input class="input" id="cb-mxik" value="${escapeHtml(box.mxik)}" />
+      <label class="field-label" for="cb-package">O'lchov birligi kodi</label>
+      <input class="input" id="cb-package" value="${escapeHtml(box.package_code)}" />
+    </details>
+    <button class="btn" id="cashbox-save" style="margin-top:14px">💾 Saqlash</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelectorAll("[data-copy]").forEach((button) =>
+    button.addEventListener("click", () => copyToClipboard(button.dataset.copy, "Manzil nusxalandi"))
+  );
+  const value = (id) => sheet.querySelector(id).value.trim();
+  sheet.querySelector("#cashbox-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const body = {
+        payme_merchant_id: value("#cb-payme-id"),
+        payme_test: sheet.querySelector("#cb-payme-test").checked,
+        click_service_id: value("#cb-click-service"),
+        click_merchant_id: value("#cb-click-merchant"),
+        mxik: value("#cb-mxik"),
+        package_code: value("#cb-package"),
+      };
+      if (value("#cb-payme-key")) body.payme_secret = value("#cb-payme-key");
+      if (value("#cb-click-key")) body.click_secret = value("#cb-click-key");
+      const saved = await api("/api/schools/me/cashbox", { method: "PUT", body });
+      close();
+      showToast(
+        saved.enabled.length
+          ? `✅ Online to'lov yoqildi: ${saved.enabled.map((item) => PAY_PROVIDER_LABELS[item]).join(", ")}`
+          : "Saqlandi. Online to'lov hali yoqilmagan — kassa ID va kalitni to'liq kiriting"
+      );
+      await onSaved();
+    })
+  );
+}
+
 function openFeeReminderSheet(summary, onSaved) {
   const current = summary.fee_due_day || 0;
   const days = Array.from({ length: 28 }, (_, index) => index + 1);
@@ -9337,7 +9865,8 @@ async function renderPaymentsSummary(month = null) {
               summary.monthly_fee ? money(summary.monthly_fee) : "belgilanmagan"
             }</button>
             <p class="subtitle" style="margin:0 0 14px">Sinfning o'z narxi bo'lsa — sinf sozlamalarida (⚙️) belgilanadi.</p>
-            ${feeReminderCardHtml(summary)}`
+            ${feeReminderCardHtml(summary)}
+            ${currentSchool?.can_create_classes ? cashboxCardHtml(summary) : ""}`
           : `<p class="subtitle" style="margin:0 0 14px">Umumiy oylik summa: <b>${
               summary.monthly_fee ? money(summary.monthly_fee) : "belgilanmagan"
             }</b></p>`
@@ -9353,6 +9882,10 @@ async function renderPaymentsSummary(month = null) {
   );
   document.getElementById("fee-reminder-button")?.addEventListener("click", () =>
     openFeeReminderSheet(summary, () => renderPaymentsSummary(summary.month))
+  );
+  document.getElementById("cashbox-button")?.addEventListener(
+    "click",
+    guarded(() => openCashboxSheet(() => renderPaymentsSummary(summary.month)))
   );
   document.querySelectorAll("[data-month]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderPaymentsSummary(button.dataset.month)))
@@ -9508,8 +10041,8 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
         info.discount ? ` (chegirma ${info.discount}%)` : ""
       }</p>
       <section class="hero-card payments-hero">
-        <div class="payments-hero-top">
-          <div><small>Umumiy qarz</small><b>${money(info.total_debt)}</b></div>
+        <div class="payments-hero-top is-exact">
+          <div><small>Umumiy qarz</small><b>${formatNumber(info.total_debt)}<em>so'm</em></b></div>
           <span class="hero-chip ${info.total_debt ? "" : "is-sun"}">${info.total_debt ? `${debtMonths.length} oy` : "Qarz yo'q"}</span>
         </div>
         ${info.monthly_fee ? `<button type="button" class="btn btn-sun" id="accept-payment-button">💵 To'lov qabul qilish</button>` : ""}
@@ -11429,6 +11962,14 @@ function renderSchoolProfile(school) {
         <div class="row-between"><span class="subtitle" style="margin:0">Joylashuv</span><b>${escapeHtml(school.district)}</b></div>
       </div>
 
+      <label class="panel digest-toggle">
+        <span>
+          <b>☀️ Har tongi Telegram xabari</b>
+          <small>Soat 7–9 da: bugungi darslaringiz, tekshirilmagan javoblar va kecha olinmagan davomat</small>
+        </span>
+        <input type="checkbox" class="tg-switch" id="digest-switch" ${school.my_digest === false ? "" : "checked"}>
+      </label>
+
       ${
         school.code
           ? `<p class="section-label" style="margin-top:18px">MAKTAB KODI</p>
@@ -11456,6 +11997,20 @@ function renderSchoolProfile(school) {
   `);
 
   wireSchoolTab("profile");
+  document.getElementById("digest-switch").addEventListener(
+    "change",
+    guarded(async (event) => {
+      const on = event.target.checked;
+      try {
+        await api("/api/schools/me/digest", { method: "PUT", body: { on } });
+      } catch (error) {
+        event.target.checked = !on;
+        throw error;
+      }
+      school.my_digest = on;
+      showToast(on ? "🔔 Har tongi xabar yoqildi" : "🔕 Har tongi xabar o'chirildi");
+    })
+  );
   document.getElementById("edit-school-profile").addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
   document.getElementById("leave-school-button")?.addEventListener(
     "click",

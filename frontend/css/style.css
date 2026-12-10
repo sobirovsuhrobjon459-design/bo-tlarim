@@ -5313,6 +5313,78 @@ html.guide-open body {
   overflow: auto;
 }
 .rq-answer-count { display: block; margin-top: 4px; text-align: right; font-size: 12px; color: var(--color-text-muted); }
+.pupil-pay-online { width: 100%; margin-top: 12px; }
+.pay-months { display: flex; flex-direction: column; gap: 6px; }
+.pay-month { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--color-border, #e3ebe6); border-radius: 14px; cursor: pointer; }
+.pay-month input { width: 18px; height: 18px; accent-color: #16a34a; }
+.pay-month span { flex: 1; }
+.pay-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; padding: 0 4px; }
+.pay-total b { font-size: 22px; }
+.pay-provider:disabled { opacity: 0.5; }
+.cashbox-url { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--color-surface-muted, #f3f7f4); }
+.cashbox-url small { grid-column: 1 / -1; font-size: 12px; color: var(--color-text-muted); }
+.cashbox-url code { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.cashbox-url .btn { margin: 0; padding: 6px 10px; font-size: 13px; }
+.cashbox-check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+.cashbox-more { margin-top: 14px; }
+.cashbox-more summary { cursor: pointer; font-weight: 600; }
+.quarter-entry { display: flex; align-items: center; gap: 12px; width: 100%; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--color-border, #e3ebe6); border-radius: 16px; background: var(--color-surface, #fff); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.quarter-entry > span:first-child { font-size: 22px; }
+.quarter-entry > span:nth-child(2) { flex: 1; min-width: 0; }
+.quarter-entry b { display: block; }
+.quarter-entry small { display: block; font-size: 12.5px; color: var(--color-text-muted); }
+.qg-help { margin: 10px 0; font-size: 12.5px; }
+.qg-list { padding: 0; }
+.qg-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--color-border, #e3ebe6); }
+.qg-row:last-child { border-bottom: 0; }
+.qg-row.is-confirmed { background: #f4fbf6; }
+.qg-name { flex: 1; min-width: 0; }
+.qg-name > b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
+.qg-name small { font-size: 12px; color: var(--color-text-muted); }
+.qg-grades { display: flex; flex: none; gap: 4px; }
+.qg-grade { width: 34px; height: 34px; border: 1px solid var(--color-border, #e3ebe6); border-radius: 10px; background: #fff; color: inherit; font: inherit; font-weight: 800; cursor: pointer; }
+.qg-grade.active.g5 { background: #16a34a; border-color: #16a34a; color: #fff; }
+.qg-grade.active.g4 { background: #65a30d; border-color: #65a30d; color: #fff; }
+.qg-grade.active.g3 { background: #d97706; border-color: #d97706; color: #fff; }
+.qg-grade.active.g2 { background: #dc2626; border-color: #dc2626; color: #fff; }
+.lib-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--color-border, #e3ebe6); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lib-row:last-child { border-bottom: 0; }
+.lib-icon { flex: none; font-size: 20px; }
+.lib-text { display: grid; min-width: 0; }
+.lib-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-text small { font-size: 12.5px; color: var(--color-text-muted); }
+.pupil-children { display: flex; gap: 8px; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.pupil-children::-webkit-scrollbar { display: none; }
+.pupil-child { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border: 1px solid var(--color-border, #e3ebe6); border-radius: 999px; background: var(--color-surface, #fff); color: inherit; font: inherit; cursor: pointer; }
+.pupil-child.active { border-color: var(--color-primary, #16a34a); background: #ecfbf1; }
+.pupil-child-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #e6f4ec; color: #0f7a3a; font-size: 13px; font-weight: 800; }
+.pupil-child.is-add { border-style: dashed; }
+.pupil-child.is-add .pupil-child-avatar { background: #f2f4f3; color: var(--color-text-muted); font-size: 18px; }
+.pupil-child-text { display: grid; text-align: left; line-height: 1.15; }
+.pupil-child-text b { font-size: 13.5px; }
+.pupil-child-text small { font-size: 11.5px; color: var(--color-text-muted); }
+.digest-toggle { display: flex; align-items: center; gap: 12px; margin-top: 12px; cursor: pointer; }
+.digest-toggle > span { flex: 1; min-width: 0; }
+.digest-toggle b { display: block; font-size: 15px; }
+.digest-toggle small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--color-text-muted); }
+.risk-filters { margin: 0 0 12px; }
+.risk-list { display: grid; gap: 10px; }
+.risk-card { padding: 14px; border-radius: 18px; background: var(--color-surface, #fff); border: 1px solid var(--color-border, #e3ebe6); }
+.risk-head { display: flex; align-items: center; gap: 10px; }
+.risk-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: #fdecec; color: #b4231f; font-weight: 800; font-size: 14px; }
+.risk-name { flex: 1; min-width: 0; }
+.risk-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.risk-name small { font-size: 12.5px; color: var(--color-text-muted); }
+.risk-count { flex: none; padding: 3px 9px; border-radius: 999px; background: #fdecec; color: #b4231f; font-size: 12px; font-weight: 700; }
+.risk-reasons { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.risk-reasons li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: #f6f7f8; font-size: 14px; }
+.risk-reasons li.is-absent { background: #fff4e5; }
+.risk-reasons li.is-drop { background: #fdecec; }
+.risk-reasons li.is-tasks { background: #eef4ff; }
+.risk-reasons li.is-debt { background: #f4efff; }
+.risk-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.risk-actions .btn { flex: 1; margin: 0; min-height: 42px; padding: 8px 12px; font-size: 14px; }
+.risk-no-tg { flex: 1; font-size: 12.5px; color: var(--color-text-muted); text-align: center; }
 .fee-reminder-card {
   display: flex;
   align-items: center;

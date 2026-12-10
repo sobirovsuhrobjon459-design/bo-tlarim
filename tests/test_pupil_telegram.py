@@ -40,7 +40,7 @@ def test_telegram_ulash_va_eslatmalar(monkeypatch):
     view = client.get("/api/pupil/telegram", headers=pupil).json()
     assert view["links"] == [] and view["max"] == 3
     assert {kind["id"]: kind["on"] for kind in view["kinds"]} == {
-        "new": True, "due": True, "grade": True, "attendance": True, "weekly": True, "schedule": False, "fee": True}
+        "new": True, "due": True, "grade": True, "attendance": True, "weekly": True, "schedule": False, "fee": True, "school": True}
 
     # Telegram ulanmagan — eslatma ketmaydi
     client.post(f"/api/classes/{cid}/assignments", headers=as_user(701), json={

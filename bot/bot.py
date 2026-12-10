@@ -466,6 +466,29 @@ async def handle_pupil_telegram(callback: CallbackQuery) -> None:
     await callback.answer("✅ Ulandi" if ok else "Ulanmadi", show_alert=not ok)
 
 
+@dispatcher.callback_query(F.data.startswith("digest:"))
+async def handle_teacher_digest(callback: CallbackQuery) -> None:
+    """O'qituvchining har tongi xabaridagi «o'chirish» / «yoqish» tugmasi."""
+    from backend.database import SessionLocal
+    from backend.main import set_teacher_digest
+
+    on = callback.data == "digest:on"
+    user_id = callback.from_user.id
+
+    def apply() -> str:
+        with SessionLocal() as session:
+            return set_teacher_digest(session, user_id, on)
+
+    text = await asyncio.to_thread(apply)
+    markup = None if on else InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🔔 Qayta yoqish", callback_data="digest:on")]])
+    try:
+        await callback.message.edit_reply_markup(reply_markup=markup)
+    except Exception:
+        pass
+    await callback.answer(text, show_alert=True)
+
+
 @dispatcher.callback_query(F.data.startswith("applogin:"))
 async def handle_app_login(callback: CallbackQuery) -> None:
     from backend.database import SessionLocal
