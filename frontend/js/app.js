@@ -7447,7 +7447,8 @@ async function renderPupilHome() {
   // Google/Apple profil sahifalari (to'ldirilganlik, bosiladigan telefon). Ma'lumotlarni faqat xodimlar
   // o'zgartiradi — bu yerda faqat o'qish uchun (xodimlar ko'radigan o'quvchi sahifasidagi ma'lumotlar).
   //   1) Tug'ilgan kun eslatmasi — 7 kun ichida bo'lsa.
-  //   2) Dars jadvali — hafta kuni tanlanadi (bugun ochiq turadi), hozirgi dars, o'tganlari xira, tanaffuslar.
+  //   2) Dars jadvali — alohida «Jadval» tabida: hafta kuni tanlanadi (bugun ochiq turadi), hozirgi dars,
+  //      o'tganlari xira, tanaffuslar.
   //   3) Maktabim — sinf va kurator, holat, yotoqxona, to'lov plitkalari.
   //   4) Shaxsiy ma'lumotlar — ro'yxat, nechtasi to'ldirilgani va «xato bo'lsa — kuratorga ayting».
   const minutesOf = (time) => {
@@ -7633,7 +7634,6 @@ async function renderPupilHome() {
 
   const infoHtml = `
     ${birthdayHtml}
-    ${scheduleBlockHtml}
     ${schoolHtml}
     <div id="pupil-tg"></div>
     ${personalHtml}`;
@@ -8071,7 +8071,7 @@ async function renderPupilHome() {
         ${heroStat("attendance", stats.rate === null ? "—" : `${stats.rate}%`, "davomat", stats.rate !== null && stats.rate < 70 ? "is-bad" : "")}
         ${heroStat("results", rating.rank ? `${rating.rank}<i>/${rating.class_size}</i>` : "—", "sinfdagi o'rin")}
         ${heroStat("subjects", pendingAll.length, overdueAll ? `topshiriq · ${overdueAll} kechikkan` : "topshiriq kutmoqda", overdueAll ? "is-bad" : "")}
-        ${heroStat("info", todaySlots.length, todaySlots.length ? "bugun dars" : "bugun dars yo'q")}
+        ${heroStat("schedule", todaySlots.length, todaySlots.length ? "bugun dars" : "bugun dars yo'q")}
       </div>
     </div>`;
 
@@ -8088,13 +8088,15 @@ async function renderPupilHome() {
     ${childrenHtml}
     ${heroHtml}
 
-    <div class="tabs student-tabs" style="margin-top:14px">
+    <div class="tabs student-tabs pupil-tabs" style="margin-top:14px">
       <button class="tab ${tab === "info" ? "active" : ""}" data-pupil-tab="info">Ma'lumotlar</button>
+      <button class="tab ${tab === "schedule" ? "active" : ""}" data-pupil-tab="schedule">Jadval</button>
       <button class="tab ${tab === "subjects" ? "active" : ""}" data-pupil-tab="subjects">Fanlarim</button>
       <button class="tab ${tab === "results" ? "active" : ""}" data-pupil-tab="results">Natijalar</button>
       <button class="tab ${tab === "attendance" ? "active" : ""}" data-pupil-tab="attendance">Davomat</button>
     </div>
     <div data-pupil-panel="info" ${tab === "info" ? "" : "hidden"}>${infoHtml}</div>
+    <div data-pupil-panel="schedule" ${tab === "schedule" ? "" : "hidden"}>${scheduleBlockHtml}</div>
     <div data-pupil-panel="subjects" ${tab === "subjects" ? "" : "hidden"}>${subjectsTabHtml}</div>
     <div data-pupil-panel="results" ${tab === "results" ? "" : "hidden"}>${resultsPanelHtml}</div>
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
@@ -8177,7 +8179,7 @@ async function renderPupilHome() {
   document.querySelectorAll("[data-res-filter]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resFilter, false)));
   document.querySelectorAll("[data-res-subject]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resSubject, true)));
   document.getElementById("pupil-pay-online")?.addEventListener("click", () => openPupilPaySheet(me.payments));
-  // Ma'lumotlar: hafta kuni tanlansa — faqat jadval qayta chiziladi
+  // Jadval: hafta kuni tanlansa — faqat jadval qayta chiziladi
   document.querySelectorAll("[data-info-day]").forEach((button) =>
     button.addEventListener("click", () => {
       pupilInfoDay = Number(button.dataset.infoDay);

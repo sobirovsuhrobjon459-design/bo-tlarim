@@ -5846,3 +5846,20 @@ b.qg-cell.g2 { background: #dc2626; }
 .adv-history span { flex: 1; min-width: 0; }
 .adv-history b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adv-history small { color: var(--color-text-muted); }
+
+/* O'quvchi kabineti tablari (5 ta): tor ekranda sig'masa — yonga suriladi */
+.pupil-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pupil-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pupil-tabs .tab {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  padding-left: 10px;
+  padding-right: 10px;
+}
