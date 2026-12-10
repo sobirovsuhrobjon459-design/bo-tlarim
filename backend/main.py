@@ -18092,7 +18092,14 @@ MEDIA_TYPES = {
     "audio": {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
               ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg"},
     "video": {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"},
+    # Reading: matn o'rniga (yoki yoniga) PDF yoki rasm. PDF o'quvchiga sahifama-sahifa JPEG bo'lib beriladi —
+    # Android ilovasi va Telegram ichida PDF ko'ruvchisi yo'q
+    "image": {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"},
+    "pdf": {".pdf": "application/pdf"},
 }
+# Topshiriq turi → qaysi fayl turlari biriktiriladi
+ASSIGNMENT_MEDIA_KINDS = {"listening": ("audio",), "video": ("video",), "reading": ("image", "pdf")}
+MEDIA_PDF_MAX_PAGES = 40
 MEDIA_CACHE_DIR = Path(tempfile.gettempdir()) / "chittak-media"
 MEDIA_CACHE_LIMIT = 400 * 1024 * 1024  # disk keshi shundan oshsa — eng eskisi o'chadi
 _MEDIA_SECRET = hashlib.sha256(b"chittak-media:" + (BOT_TOKEN or secrets.token_hex(16)).encode()).digest()
@@ -18230,17 +18237,69 @@ async def upload_assignment_media(request: Request, kind: str, name: str = "",
                 output.write(chunk)
         if not size:
             raise HTTPException(status_code=422, detail="Fayl bo'sh")
+        pages = await run_in_threadpool(_media_pdf_pages, temp_path) if kind == "pdf" else None
         file_id = await run_in_threadpool(_store_media_in_telegram, temp_path, name, mime,
                                           f"📎 {name}\n👤 {user.full_name} (id {user.id})")
     finally:
         temp_path.unlink(missing_ok=True)
     data = {"file_id": file_id, "kind": kind, "mime": mime, "name": name, "size": size, "uid": user.id}
-    return {"token": _media_token(data), "kind": kind, "name": name, "size": size}
+    if pages:
+        data["pages"] = pages
+    return {"token": _media_token(data), "kind": kind, "name": name, "size": size, "pages": pages}
+
+
+def _media_pdf_pages(path: Path) -> int:
+    """PDF ochiladimi va necha sahifa — yuklashda tekshiriladi (buzilgan yoki parollangan PDF qabul qilinmaydi)."""
+
+    import pypdfium2 as pdfium
+
+    try:
+        document = pdfium.PdfDocument(str(path))
+    except Exception:
+        raise HTTPException(status_code=422, detail="PDF faylni ochib bo'lmadi — fayl buzilgan yoki parollangan")
+    try:
+        pages = len(document)
+    finally:
+        document.close()
+    if not pages:
+        raise HTTPException(status_code=422, detail="PDF'da sahifa yo'q")
+    if pages > MEDIA_PDF_MAX_PAGES:
+        raise HTTPException(status_code=422, detail=f"PDF ko'pi bilan {MEDIA_PDF_MAX_PAGES} sahifa bo'lsin")
+    return pages
+
+
+def _media_pdf_page(file_id: str, page: int) -> Path:
+    """PDF sahifasi — JPEG (kengligi ~1300 px), diskda keshlanadi: har o'quvchi uchun qayta chizilmaydi."""
+
+    MEDIA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    image_path = MEDIA_CACHE_DIR / f"{hashlib.sha256(file_id.encode()).hexdigest()}-p{page}.jpg"
+    if image_path.exists():
+        os.utime(image_path)
+        return image_path
+
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(str(_cached_media(file_id)))
+    try:
+        if not 1 <= page <= len(document):
+            raise HTTPException(status_code=404, detail="Bunday sahifa yo'q")
+        sheet = document[page - 1]
+        scale = min(2.2, 1300 / (sheet.get_width() or 595))
+        image = sheet.render(scale=scale).to_pil().convert("RGB")
+    finally:
+        document.close()
+    partial = image_path.with_name(f"{image_path.name}.{secrets.token_hex(4)}.part")
+    try:
+        image.save(partial, format="JPEG", quality=75, optimize=True)
+        partial.replace(image_path)
+    finally:
+        partial.unlink(missing_ok=True)
+    return image_path
 
 
 @app.get("/api/media/{assignment_id}")
-def assignment_media(assignment_id: int, e: int = 0, s: str = "", db: Session = Depends(get_db)):
-    """Topshiriq fayli — imzolangan havola bo'yicha (o'quvchi va o'qituvchi pleerlari)."""
+def assignment_media(assignment_id: int, e: int = 0, s: str = "", page: int = 0, db: Session = Depends(get_db)):
+    """Topshiriq fayli — imzolangan havola bo'yicha (o'quvchi va o'qituvchi pleerlari). PDF — page=N sahifa rasmi."""
 
     assignment = db.get(Assignment, assignment_id)
     if (
@@ -18248,6 +18307,9 @@ def assignment_media(assignment_id: int, e: int = 0, s: str = "", db: Session = 
         or not hmac.compare_digest(s, _media_sign(f"{assignment.id}:{assignment.media_file_id}:{e}"))
     ):
         raise HTTPException(status_code=404, detail="Fayl topilmadi yoki havola eskirgan — sahifani yangilang")
+    if assignment.media_kind == "pdf" and page:
+        return FileResponse(_media_pdf_page(assignment.media_file_id, page), media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=21600"})
     path = _cached_media(assignment.media_file_id)
     # Content-Encoding: identity — GZip qismlab (Range) beriladigan javobni siqmasin
     return FileResponse(path, media_type=assignment.media_mime or "application/octet-stream",
@@ -18313,7 +18375,7 @@ def _assignment_view(db: Session, assignment: Assignment, for_teacher: bool = Fa
         "video_url": assignment.video_url,
         "media": {
             "kind": assignment.media_kind, "name": assignment.media_name, "size": assignment.media_size,
-            "url": _media_url(assignment),
+            "url": _media_url(assignment), "pages": content.get("media_pages"),
         } if assignment.media_file_id else None,
         "due_on": assignment.due_on,
         "points": _assignment_points(assignment, content),
@@ -18415,8 +18477,10 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
         "questions": [item.model_dump() for item in body.questions],
     }
     media = _read_media_token(body.media_token, user.id) if body.media_token else None
-    if media and media["kind"] != ("audio" if body.kind == "listening" else "video"):
-        raise HTTPException(status_code=422, detail="Listening'ga audio, Video'ga video fayl yuklang")
+    if media and media["kind"] not in ASSIGNMENT_MEDIA_KINDS.get(body.kind, ()):
+        raise HTTPException(status_code=422, detail="Listening'ga audio, Video'ga video, Reading'ga PDF yoki rasm yuklang")
+    if media and media.get("pages"):
+        content["media_pages"] = media["pages"]
     assignment = Assignment(
         school_id=school_class.school_id, class_id=school_class.id, teacher_user_id=user.id, subject=subject,
         kind=body.kind, title=body.title, body=body.body, content=json.dumps(content, ensure_ascii=False),

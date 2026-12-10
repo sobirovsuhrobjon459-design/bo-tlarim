@@ -113,3 +113,72 @@ def test_video_fayl_yoki_havola(monkeypatch, tmp_path):
     # Fayl ham, havola ham bo'lmasa — xato
     empty = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702), json={"kind": "video", "title": "Clip"})
     assert empty.status_code == 422
+
+
+def _pdf_bytes(pages: int) -> bytes:
+    import io
+
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer)
+    for index in range(pages):
+        pdf.drawString(72, 720, f"Reading text, page {index + 1}")
+        pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def test_reading_pdf_yoki_rasm(monkeypatch, tmp_path):
+    cid, pupil = _setup()
+    sent, downloads = _fake_telegram(monkeypatch, tmp_path)
+    pdf = _pdf_bytes(2)
+
+    class _PdfStream(_Stream):
+        def iter_bytes(self, _size):
+            yield pdf
+
+    monkeypatch.setattr(main.httpx, "stream", lambda method, url, timeout=None: downloads.append(url) or _PdfStream())
+
+    # Buzilgan PDF Telegram'ga yuborilmaydi
+    broken = client.post("/api/assignment-media", params={"kind": "pdf", "name": "text.pdf"}, content=b"not a pdf",
+                         headers=as_user(702))
+    assert broken.status_code == 422, broken.text
+    assert not sent
+
+    uploaded = client.post("/api/assignment-media", params={"kind": "pdf", "name": "text.pdf"}, content=pdf,
+                           headers=as_user(702))
+    assert uploaded.status_code == 200, uploaded.text
+    assert uploaded.json()["pages"] == 2
+
+    # Reading'da fayl bo'lsa matn shart emas; Listening'ga PDF biriktirilmaydi
+    questions = [{"text": "What?", "accept": ["text"]}]
+    token = uploaded.json()["token"]
+    wrong = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702),
+                        json={"kind": "listening", "title": "L", "media_token": token, "questions": questions})
+    assert wrong.status_code == 422, wrong.text
+    no_text = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702),
+                          json={"kind": "reading", "title": "R", "questions": questions})
+    assert no_text.status_code == 422
+    created = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702),
+                          json={"kind": "reading", "title": "R", "media_token": token, "questions": questions})
+    assert created.status_code == 200, created.text
+    assert created.json()["media"]["kind"] == "pdf" and created.json()["media"]["pages"] == 2
+
+    # O'quvchiga PDF sahifalari JPEG bo'lib beriladi, ikkinchi marta qayta chizilmaydi
+    view = client.get(f"/api/pupil/assignments/{created.json()['id']}", headers=pupil).json()
+    assert view["media"]["pages"] == 2
+    page = client.get(view["media"]["url"] + "&page=2")
+    assert page.status_code == 200 and page.headers["content-type"] == "image/jpeg"
+    assert page.content[:3] == b"\xff\xd8\xff"
+    assert client.get(view["media"]["url"] + "&page=2").content == page.content
+    assert client.get(view["media"]["url"] + "&page=3").status_code == 404
+    assert len(downloads) == 1
+
+    # Rasm ham bo'ladi
+    image = client.post("/api/assignment-media", params={"kind": "image", "name": "page.jpg"}, content=b"\xff\xd8\xff" + AUDIO,
+                        headers=as_user(702)).json()["token"]
+    with_image = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702),
+                             json={"kind": "reading", "title": "R2", "media_token": image, "questions": questions})
+    assert with_image.status_code == 200, with_image.text
+    assert with_image.json()["media"]["kind"] == "image"

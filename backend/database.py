@@ -2122,8 +2122,8 @@ class AssignmentIn(BaseModel):
                 raise ValueError("Kamida 2 ta so'z va tarjimasini kiriting")
             self.questions = []
         elif self.kind == "reading":
-            if not self.body:
-                raise ValueError("O'qish uchun matnni kiriting")
+            if not self.body and not self.media_token:
+                raise ValueError("O'qish uchun matnni kiriting yoki PDF/rasm yuklang")
             if not self.questions:
                 raise ValueError("Matnga kamida bitta savol qo'shing")
             self.words = []
@@ -2141,7 +2141,7 @@ class AssignmentIn(BaseModel):
             self.words = []
         if self.kind != "video":
             self.video_url = None
-        if self.kind not in ("listening", "video"):
+        if self.kind not in ("listening", "video", "reading"):
             self.media_token = None
         return self
 
