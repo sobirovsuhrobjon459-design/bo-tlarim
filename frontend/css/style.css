@@ -5240,6 +5240,87 @@ html.guide-open body {
 .info-row a { color: var(--color-primary-dark); text-decoration: none; }
 .info-missing { color: var(--color-text-muted); font-weight: 600; }
 
+/* ========== O'quvchi kabineti: Telegram eslatmalari ========== */
+.tg-card {
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface, #fff);
+}
+.tg-intro { display: flex; gap: 12px; align-items: flex-start; }
+.tg-intro > span { font-size: 26px; line-height: 1; }
+.tg-intro p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--color-text-muted); }
+.tg-links { display: grid; gap: 6px; }
+.tg-link { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tg-link-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #e7f6ec;
+  font-size: 18px;
+}
+.tg-link .subj-task-text { flex: 1; min-width: 0; }
+.tg-link .subj-task-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-link .subj-task-text small { display: block; font-size: 12.5px; color: var(--color-text-muted); }
+.tg-unlink {
+  flex: none;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #d93636;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tg-unlink:hover { background: #fdecec; }
+.tg-wait { margin: 10px 0 0; padding: 8px 10px; border-radius: 12px; background: #fff7e0; font-size: 13px; line-height: 1.4; }
+.tg-kinds { margin-top: 12px; border-top: 1px solid var(--color-border); }
+.tg-kind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tg-kind:last-child { border-bottom: 0; }
+.tg-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: #cfd8d3;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.tg-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s ease;
+}
+.tg-switch:checked { background: var(--color-primary); }
+.tg-switch:checked::after { transform: translateX(18px); }
+.tg-switch:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
 /* ========== O'quvchi kabineti: bosh karta (salom, holat, bugungi dars, ko'rsatkichlar) ========== */
 .pupil-hero {
   padding: 16px;

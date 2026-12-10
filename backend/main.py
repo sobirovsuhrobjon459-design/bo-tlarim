@@ -227,7 +227,11 @@ from .database import (
     PupilAccount,
     PupilLoginIn,
     PupilPasswordIn,
+    PupilNotice,
+    PupilNotifyPrefsIn,
     PupilSession,
+    PupilTelegram,
+    PupilTelegramLink,
     WrittenAnswer,
     WrittenRestIn,
     WrittenVerdictIn,
@@ -317,7 +321,7 @@ def _add_missing_columns() -> None:
             "media_file_id": "VARCHAR(300)", "media_kind": "VARCHAR(10)", "media_mime": "VARCHAR(100)",
             "media_name": "VARCHAR(200)", "media_size": "INTEGER",
         },
-        "pupil_accounts": {"own_password": "VARCHAR(100)"},
+        "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "kind": "VARCHAR(10) DEFAULT 'school'",
                             "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP"},
         "class_students": {"discount_percent": "INTEGER DEFAULT 0", "student_code": "INTEGER", "added_by_user_id": "INTEGER",
@@ -1152,6 +1156,10 @@ async def _finish_expired_tests_loop() -> None:
             await asyncio.to_thread(_delete_scheduled_schools_once)
         except Exception:
             logging.getLogger("backend").warning("O'chirishga qo'yilgan maktablarni tekshirib bo'lmadi", exc_info=True)
+        try:
+            await asyncio.to_thread(_pupil_reminders_once)
+        except Exception:
+            logging.getLogger("backend").warning("O'quvchi eslatmalari (muddat, jadval) yuborilmadi", exc_info=True)
         try:
             await asyncio.to_thread(_auto_cleanup_tests_once)
         except Exception:
@@ -15444,6 +15452,7 @@ def take_attendance(class_id: int, body: AttendanceIn, user: User = Depends(get_
         )
     db.commit()
     db.refresh(attendance)
+    _notify_attendance(db, attendance)
     return _attendance_view(attendance)
 
 
@@ -15495,6 +15504,8 @@ def edit_attendance(
         attendance.updated_at = utcnow()
     db.commit()
     db.refresh(attendance)
+    if changed:
+        _notify_attendance(db, attendance)
     return _attendance_view(attendance)
 
 
@@ -17697,6 +17708,8 @@ def _ensure_pupil_accounts(db: Session, school_class: SchoolClass) -> list[tuple
     ).all()
     for account in stale:
         db.execute(delete(PupilSession).where(PupilSession.account_id == account.id))
+        for model in (PupilTelegram, PupilTelegramLink, PupilNotice):
+            db.execute(delete(model).where(model.account_id == account.id))
         db.delete(account)
     db.flush()
 
@@ -17914,6 +17927,281 @@ def pupil_logout(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)
     pupil.session.revoked_at = utcnow()
     db.commit()
     return {"ok": True}
+
+
+# ---------- O'quvchi va ota-ona uchun Telegram eslatmalari ----------
+# 1) Kabinetda «Telegram'ni ulash» → bir martalik havola (start=pupil_TOKEN).
+# 2) Botda «Men o'quvchiman» yoki «Men ota-onaman» → shu Telegram akkauntga ulanadi (ko'pi bilan PUPIL_TG_MAX ta).
+# 3) Eslatmalar: yangi topshiriq, muddat (oldingi kun 18:00 va o'sha kun ertalab), baho, davomat (kelmadi /
+#    kechikdi), ertangi darslar (20:00). Turlarni o'quvchi kabinetda o'chiradi (PupilAccount.notify_off).
+# Har yuborilgan eslatma PupilNotice'ga yoziladi — bir xil eslatma ikki marta ketmaydi.
+PUPIL_TG_MAX = 3
+PUPIL_TG_LINK_TTL = timedelta(minutes=30)
+PUPIL_NOTICE_KINDS = {
+    "new": "Yangi topshiriq",
+    "due": "Muddat yaqinlashsa",
+    "grade": "Baho qo'yilsa",
+    "attendance": "Davomat (kelmadi / kechikdi)",
+    "schedule": "Ertangi darslar (20:00)",
+}
+
+
+def _pupil_notice_off(account: PupilAccount) -> set[str]:
+    return {item for item in (account.notify_off or "").split(",") if item}
+
+
+def _pupil_first_name(full_name: str) -> str:
+    """"Familiya Ism Otasining ismi" → "Ism" (bitta so'z bo'lsa — o'zi)."""
+    parts = str(full_name or "").split()
+    return parts[1] if len(parts) > 1 else (parts[0] if parts else "")
+
+
+def _pupil_telegram_view(db: Session, account: PupilAccount) -> dict:
+    links = db.scalars(select(PupilTelegram).where(PupilTelegram.account_id == account.id).order_by(PupilTelegram.id)).all()
+    off = _pupil_notice_off(account)
+    return {
+        "links": [{"id": link.id, "name": link.name, "role": link.role,
+                   "linked_on": (link.created_at + TASHKENT_OFFSET).strftime("%d.%m.%Y")} for link in links],
+        "kinds": [{"id": kind, "label": label, "on": kind not in off} for kind, label in PUPIL_NOTICE_KINDS.items()],
+        "max": PUPIL_TG_MAX,
+    }
+
+
+@app.get("/api/pupil/telegram")
+def pupil_telegram(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    return _pupil_telegram_view(db, pupil.account)
+
+
+@app.post("/api/pupil/telegram/link")
+def pupil_telegram_link(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    count = db.scalar(select(func.count(PupilTelegram.id)).where(PupilTelegram.account_id == pupil.account.id))
+    if count >= PUPIL_TG_MAX:
+        raise HTTPException(status_code=409, detail=f"Ko'pi bilan {PUPIL_TG_MAX} ta Telegram ulash mumkin — avval bittasini uzing")
+    username = _bot_username()
+    if not username:
+        raise HTTPException(status_code=503, detail="Bot hozir javob bermayapti — birozdan keyin urinib ko'ring")
+    token = secrets.token_urlsafe(16)
+    db.add(PupilTelegramLink(token=token, account_id=pupil.account.id))
+    db.commit()
+    return {"link": f"https://t.me/{username}?start=pupil_{token}", "expires_in": int(PUPIL_TG_LINK_TTL.total_seconds())}
+
+
+@app.delete("/api/pupil/telegram/{link_id}")
+def pupil_telegram_unlink(link_id: int, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    link = db.get(PupilTelegram, link_id)
+    if not link or link.account_id != pupil.account.id:
+        raise HTTPException(status_code=404, detail="Bu Telegram ulanmagan")
+    db.delete(link)
+    db.commit()
+    return _pupil_telegram_view(db, pupil.account)
+
+
+@app.put("/api/pupil/telegram/prefs")
+def pupil_telegram_prefs(body: PupilNotifyPrefsIn, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    pupil.account.notify_off = ",".join(sorted({kind for kind in body.off if kind in PUPIL_NOTICE_KINDS}))
+    db.commit()
+    return _pupil_telegram_view(db, pupil.account)
+
+
+def confirm_pupil_telegram(db: Session, token: str, tg_id: int, full_name: str, role: str) -> tuple[bool, str]:
+    """Bot: «Men o'quvchiman / ota-onaman» bosildi — Telegram o'quvchi akkauntiga ulanadi."""
+
+    link = db.scalar(select(PupilTelegramLink).where(PupilTelegramLink.token == token))
+    if not link or link.used_at or utcnow() - link.created_at > PUPIL_TG_LINK_TTL:
+        return False, "❗️ Bu havola eskirgan. Kabinetda «Telegram'ni ulash»ni qaytadan bosing."
+    account = db.get(PupilAccount, link.account_id)
+    student = db.get(ClassStudent, account.student_id) if account else None
+    if not student:
+        return False, "❗️ O'quvchi topilmadi — kabinetga qaytadan kiring."
+    role = "parent" if role == "parent" else "pupil"
+    existing = db.scalar(select(PupilTelegram).where(PupilTelegram.account_id == account.id, PupilTelegram.tg_id == tg_id))
+    if existing:
+        existing.role, existing.name = role, (full_name or "")[:200]
+    else:
+        count = db.scalar(select(func.count(PupilTelegram.id)).where(PupilTelegram.account_id == account.id))
+        if count >= PUPIL_TG_MAX:
+            return False, f"❗️ Bu o'quvchiga {PUPIL_TG_MAX} ta Telegram ulangan. Kabinetda bittasini uzib, qaytadan urinib ko'ring."
+        db.add(PupilTelegram(account_id=account.id, tg_id=tg_id, name=(full_name or "")[:200], role=role))
+    link.used_at = utcnow()
+    db.commit()
+    who = "o'quvchi" if role == "pupil" else "ota-ona"
+    return True, (
+        "✅ <b>Telegram ulandi!</b>\n\n"
+        f"👤 {html_escape(student.full_name)} ({who} sifatida)\n\n"
+        "Endi yangi topshiriqlar, muddatlar, baholar va davomat haqida eslatmalar shu yerga keladi. "
+        "Qaysilari kelishini kabinetdagi «Ma'lumotlar» bo'limida tanlaysiz."
+    )
+
+
+def _pupil_origin_id(record: ClassStudent) -> int:
+    """Fan guruhidagi nusxa — asl (sinfdagi) o'quvchi; akkaunt o'shanga bog'langan."""
+    return record.source_student_id or record.id
+
+
+def _pupil_open_markup() -> dict | None:
+    if not WEBAPP_URL.startswith("https://"):
+        return None
+    return {"inline_keyboard": [[{"text": "📲 Chittak'ni ochish", "web_app": {"url": WEBAPP_URL}}]]}
+
+
+def _pupil_notify(db: Session, items: list[tuple[int, str, str, str]]) -> list[tuple[int, str, dict | None]]:
+    """
+    items: (asl o'quvchi id, tur, ref, matn). Telegram ulangan va shu turni o'chirmagan akkauntlar uchun
+    eslatma yoziladi (takrorlari o'tkaziladi) va yuboriladigan xabarlar qaytadi. Ota-onaga — farzandining ismi bilan.
+    """
+
+    if not items:
+        return []
+    accounts = {account.student_id: account for account in db.scalars(
+        select(PupilAccount).where(PupilAccount.student_id.in_({item[0] for item in items})))}
+    links: dict[int, list[PupilTelegram]] = {}
+    if accounts:
+        for link in db.scalars(select(PupilTelegram).where(
+                PupilTelegram.account_id.in_([account.id for account in accounts.values()]))):
+            links.setdefault(link.account_id, []).append(link)
+    if not links:
+        return []
+    sent = set(db.execute(
+        select(PupilNotice.account_id, PupilNotice.kind, PupilNotice.ref)
+        .where(PupilNotice.account_id.in_(list(links)), PupilNotice.ref.in_({item[2][:60] for item in items}))
+    ).all())
+    markup = _pupil_open_markup()
+    messages = []
+    for student_id, kind, ref, text in items:
+        account = accounts.get(student_id)
+        if not account or account.id not in links or kind in _pupil_notice_off(account):
+            continue
+        key = (account.id, kind, ref[:60])
+        if key in sent:
+            continue
+        sent.add(key)
+        db.add(PupilNotice(account_id=account.id, kind=kind, ref=ref[:60]))
+        student = db.get(ClassStudent, student_id)
+        for link in links[account.id]:
+            prefix = f"👤 {_pupil_first_name(student.full_name)}\n" if link.role == "parent" and student else ""
+            messages.append((link.tg_id, prefix + text, markup))
+    try:
+        db.commit()
+    except IntegrityError:  # shu eslatmani boshqa so'rov hozirgina yozdi
+        db.rollback()
+        return []
+    return messages
+
+
+def _pupil_send(messages: list[tuple[int, str, dict | None]]) -> None:
+    for chat_id, text, markup in messages:
+        _telegram_send_message(chat_id, text, markup)
+        time.sleep(0.05)
+
+
+def _pupil_dispatch(messages: list[tuple[int, str, dict | None]]) -> None:
+    """Eslatmalar alohida oqimda ketadi — so'rov va bot Telegram javobini kutib qolmaydi."""
+    if messages and BOT_TOKEN:
+        threading.Thread(target=_pupil_send, args=(messages,), daemon=True).start()
+
+
+def _pupil_notify_safely(db: Session, items: list[tuple[int, str, str, str]]) -> None:
+    """Eslatma yuborilmasa ham asosiy amal (topshiriq, baho, davomat) buzilmaydi."""
+    try:
+        _pupil_dispatch(_pupil_notify(db, items))
+    except Exception:
+        db.rollback()
+        logging.getLogger("backend").warning("O'quvchi eslatmalari yuborilmadi", exc_info=True)
+
+
+def _assignment_notice(assignment: Assignment, head: str) -> str:
+    lines = [f"{head} · {assignment.subject}" if assignment.subject else head, f"«{assignment.title}»"]
+    extra = [f"🗓 Muddat: {assignment.due_on.strftime('%d.%m.%Y')}"] if assignment.due_on else []
+    if assignment.max_score:
+        extra.append(f"{assignment.max_score} ball")
+    if extra:
+        lines.append(" · ".join(extra))
+    return "\n".join(lines)
+
+
+def _notify_new_assignment(db: Session, assignment: Assignment, school_class: SchoolClass) -> None:
+    text = _assignment_notice(assignment, "📚 Yangi topshiriq")
+    _pupil_notify_safely(db, [(_pupil_origin_id(student), "new", f"a{assignment.id}", text)
+                              for student in _active_students(school_class)])
+
+
+def _notify_assignment_grade(db: Session, assignment: Assignment, submission: AssignmentSubmission) -> None:
+    record = db.get(ClassStudent, submission.student_id)
+    if not record:
+        return
+    text = f"✅ Baho qo'yildi · {assignment.subject}\n«{assignment.title}»: {submission.score:g} / {assignment.max_score}"
+    if submission.teacher_comment:
+        text += f"\n💬 {submission.teacher_comment}"
+    _pupil_notify_safely(db, [(_pupil_origin_id(record), "grade", f"g{assignment.id}:{submission.score:g}", text)])
+
+
+def _notify_attendance(db: Session, attendance: Attendance) -> None:
+    """Kelmadi / kechikdi — faqat bugungi davomat uchun (eski davomat tahrirlansa, xabar ketmaydi)."""
+    if (attendance.taken_at + TASHKENT_OFFSET).date() != (utcnow() + TASHKENT_OFFSET).date():
+        return
+    lesson = attendance.subject or "Dars"
+    if attendance.lesson_start and attendance.lesson_end:
+        lesson += f" ({attendance.lesson_start}–{attendance.lesson_end})"
+    items = []
+    for mark in attendance.marks:
+        if mark.status not in ("absent", "late"):
+            continue
+        record = db.get(ClassStudent, mark.student_id)
+        if not record:
+            continue
+        state = "darsga kelmadi ❌" if mark.status == "absent" else "darsga kechikdi ⏰"
+        text = f"📋 Davomat · {(attendance.taken_at + TASHKENT_OFFSET).strftime('%d.%m.%Y')}\n{lesson}: {state}"
+        items.append((_pupil_origin_id(record), "attendance", f"t{attendance.id}:{mark.status}", text))
+    _pupil_notify_safely(db, items)
+
+
+def _pupil_reminders_once(now: datetime | None = None) -> None:
+    """
+    Fon jarayoni (har 5 daqiqada): muddat eslatmalari — oldingi kun 18:00–22:00 va o'sha kun 07:00–12:00
+    (topshirilmagan bo'lsa); ertangi darslar — 20:00–22:00. Takrorlar PupilNotice orqali o'tkaziladi.
+    """
+
+    local = (now or utcnow()) + TASHKENT_OFFSET
+    today = local.date()
+    if 7 <= local.hour < 12:
+        due = (today, "d", "⏰ Bugun muddat tugaydi")
+    elif 18 <= local.hour < 22:
+        due = (today + timedelta(days=1), "e", "⏰ Ertaga muddat tugaydi")
+    else:
+        due = None
+    tomorrow = today + timedelta(days=1)
+    schedule = 20 <= local.hour < 22
+    if not due and not schedule:
+        return
+    with SessionLocal() as db:
+        accounts = db.scalars(select(PupilAccount).where(
+            PupilAccount.id.in_(select(PupilTelegram.account_id).distinct()))).all()
+        items = []
+        for account in accounts:
+            student = db.get(ClassStudent, account.student_id)
+            if not student or student.removed_at:
+                continue
+            records = [student, *_group_copies(db, [student.id])]
+            class_ids = [record.class_id for record in records
+                         if (cls := db.get(SchoolClass, record.class_id)) and cls.deleted_at is None]
+            if due and "due" not in _pupil_notice_off(account):
+                pending = db.scalars(select(Assignment).where(
+                    Assignment.class_id.in_(class_ids), Assignment.deleted_at.is_(None), Assignment.due_on == due[0])).all()
+                done = set(db.scalars(select(AssignmentSubmission.assignment_id).where(
+                    AssignmentSubmission.student_id.in_([record.id for record in records]),
+                    AssignmentSubmission.assignment_id.in_([item.id for item in pending]))))
+                items += [(student.id, "due", f"{due[1]}{item.id}", _assignment_notice(item, due[2]) + "\nHali topshirilmagan")
+                          for item in pending if item.id not in done]
+            if schedule and "schedule" not in _pupil_notice_off(account):
+                slots = sorted((slot for class_id in class_ids
+                                for slot in _active_slots(db, class_id=class_id, weekday=tomorrow.weekday())),
+                               key=lambda slot: slot.start_time)
+                if slots:
+                    lines = [f"{index}. {slot.start_time}–{slot.end_time} {slot.subject or 'Dars'}"
+                             for index, slot in enumerate(slots, start=1)]
+                    items.append((student.id, "schedule", f"s{tomorrow.isoformat()}",
+                                  f"🗓 Ertangi darslar · {WEEKDAYS[tomorrow.weekday()]}\n" + "\n".join(lines)))
+        _pupil_dispatch(_pupil_notify(db, items))
 
 
 def _pupil_subjects(
@@ -18495,6 +18783,7 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
     )
     db.add(assignment)
     db.commit()
+    _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
 
 
@@ -18557,6 +18846,7 @@ def grade_assignment(assignment_id: int, student_id: int, body: AssignmentGradeI
         raise HTTPException(status_code=404, detail="O'quvchi hali topshirmagan")
     item.score, item.teacher_comment, item.graded_at = body.score, body.comment.strip(), utcnow()
     db.commit()
+    _notify_assignment_grade(db, assignment, item)
     return assignment_detail(assignment_id, user, db)
 
 

@@ -548,6 +548,8 @@ class PupilAccount(Base):
     initial_password: Mapped[str | None] = mapped_column(String(20), default=None)  # maktab bergan, almashtirilguncha
     password_hash: Mapped[str | None] = mapped_column(String(200), default=None)  # o'quvchi o'rnatgan parol izi
     own_password: Mapped[str | None] = mapped_column(String(100), default=None)  # o'quvchi qo'ygan parol (kurator ko'radi)
+    # O'chirilgan Telegram eslatma turlari, vergul bilan ("schedule,due"). Ertangi darslar — boshida o'chiq
+    notify_off: Mapped[str] = mapped_column(String(100), default="schedule")
     must_change: Mapped[bool] = mapped_column(default=True)
     failures: Mapped[int] = mapped_column(default=0)
     locked_until: Mapped[datetime | None] = mapped_column(default=None)
@@ -566,6 +568,45 @@ class PupilSession(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime | None] = mapped_column(default=None)
     revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class PupilTelegram(Base):
+    """O'quvchi akkauntiga ulangan Telegram (o'quvchining o'zi yoki ota-onasi) — eslatmalar shu yerga boradi."""
+
+    __tablename__ = "pupil_telegrams"
+    __table_args__ = (UniqueConstraint("account_id", "tg_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("pupil_accounts.id"), index=True)
+    tg_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(10), default="pupil")  # "pupil" | "parent"
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class PupilTelegramLink(Base):
+    """Kabinetdagi «Telegram'ni ulash» havolasi (start=pupil_TOKEN): bir martalik, 30 daqiqa amal qiladi."""
+
+    __tablename__ = "pupil_telegram_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("pupil_accounts.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    used_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class PupilNotice(Base):
+    """Yuborilgan eslatma (akkaunt, tur, ref) — bir xil eslatma ikki marta ketmasligi uchun."""
+
+    __tablename__ = "pupil_notices"
+    __table_args__ = (UniqueConstraint("account_id", "kind", "ref"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("pupil_accounts.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    ref: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class WrittenAnswer(Base):
@@ -2151,6 +2192,12 @@ class AssignmentAnswerIn(BaseModel):
 
     text: str = Field(default="", max_length=5000)
     answers: list[int | str | None] = Field(default_factory=list, max_length=300)
+
+
+class PupilNotifyPrefsIn(BaseModel):
+    """O'chirilgan eslatma turlari: new, due, grade, attendance, schedule."""
+
+    off: list[str] = Field(default_factory=list, max_length=10)
 
 
 class AssignmentGradeIn(BaseModel):

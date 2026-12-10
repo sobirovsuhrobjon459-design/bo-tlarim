@@ -6322,6 +6322,120 @@ let pupilAttLimit = 40; // darslar tarixida ko'rsatiladigan darslar soni («Yana
 let pupilInfoDay = -1; // «Ma'lumotlar» tabidagi dars jadvalida tanlangan kun (0 — dushanba)
 let pupilSubjectColors = new Map(); // fan kaliti → rang raqami (Fanlarim plitkalaridagidek)
 
+// 🔔 Telegram eslatmalari (kabinet → Ma'lumotlar): ulangan Telegram'lar (o'quvchi / ota-ona, 3 tagacha),
+// «Telegram'ni ulash» — bot havolasi (botda kim ekanini tanlaydi), eslatma turlarini yoqish / o'chirish.
+// Botda tasdiqlab qaytganda (oyna yana ko'rinsa) karta o'zi yangilanadi.
+let pupilTgWaiting = false;
+
+async function loadPupilTelegram() {
+  const root = document.getElementById("pupil-tg");
+  if (!root) return;
+  try {
+    renderPupilTelegram(await pupilApi("/api/pupil/telegram"));
+  } catch (_) {
+    root.innerHTML = "";
+  }
+}
+
+function renderPupilTelegram(data) {
+  const root = document.getElementById("pupil-tg");
+  if (!root) return;
+  const linked = data.links.length > 0;
+  const roleLabel = (role) => (role === "parent" ? "ota-ona" : "o'quvchi");
+  root.innerHTML = `
+    <div class="row-between" style="margin:18px 2px 8px">
+      <p class="section-label" style="margin:0">TELEGRAM ESLATMALARI</p>
+      <span class="subj-chip ${linked ? "is-ok" : "is-soon"}">${linked ? `${data.links.length} ta ulangan` : "ulanmagan"}</span>
+    </div>
+    <div class="tg-card">
+      ${
+        linked
+          ? `<div class="tg-links">
+               ${data.links
+                 .map(
+                   (link) => `
+                     <div class="tg-link">
+                       <span class="tg-link-icon">${link.role === "parent" ? "👨‍👩‍👧" : "🎒"}</span>
+                       <span class="subj-task-text"><b>${escapeHtml(link.name || "Telegram")}</b><small>${roleLabel(link.role)} · ${escapeHtml(link.linked_on)} dan</small></span>
+                       <button type="button" class="tg-unlink" data-tg-unlink="${link.id}">Uzish</button>
+                     </div>`
+                 )
+                 .join("")}
+             </div>`
+          : `<div class="tg-intro">
+               <span>📲</span>
+               <p>Yangi topshiriq, muddat, baho va davomat haqida xabar Telegram'ga kelsin. Ota-onangiz ham o'z Telegram'ini ulashi mumkin.</p>
+             </div>`
+      }
+      ${
+        data.links.length < data.max
+          ? `<button type="button" class="btn ${linked ? "btn-ghost" : ""}" id="tg-connect" style="margin:10px 0 0">${linked ? "➕ Yana Telegram ulash" : "📲 Telegram'ni ulash"}</button>`
+          : `<p class="subtitle" style="margin:10px 0 0;font-size:13px">Ko'pi bilan ${data.max} ta Telegram ulanadi.</p>`
+      }
+      ${
+        pupilTgWaiting
+          ? `<p class="tg-wait">⏳ Botda «Men o'quvchiman» yoki «Men ota-onaman»ni bosing — shu yerga qaytsangiz, ro'yxat yangilanadi.</p>`
+          : ""
+      }
+      ${
+        linked
+          ? `<div class="tg-kinds">
+               ${data.kinds
+                 .map(
+                   (kind) => `
+                     <label class="tg-kind">
+                       <span>${escapeHtml(kind.label)}</span>
+                       <input type="checkbox" class="tg-switch" data-tg-kind="${kind.id}" ${kind.on ? "checked" : ""}>
+                     </label>`
+                 )
+                 .join("")}
+             </div>`
+          : ""
+      }
+    </div>`;
+
+  root.querySelector("#tg-connect")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const { link } = await pupilApi("/api/pupil/telegram/link", { method: "POST" });
+      pupilTgWaiting = true;
+      openExternalLink(link);
+      renderPupilTelegram(data);
+    })
+  );
+  root.querySelectorAll("[data-tg-unlink]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const link = data.links.find((item) => String(item.id) === button.dataset.tgUnlink);
+        if (!(await askConfirm(`Telegram uzilsinmi? «${link?.name || "Telegram"}» ga eslatmalar endi kelmaydi.`, { yes: "Uzish" }))) return;
+        renderPupilTelegram(await pupilApi(`/api/pupil/telegram/${button.dataset.tgUnlink}`, { method: "DELETE" }));
+        showToast("Telegram uzildi");
+      })
+    )
+  );
+  root.querySelectorAll("[data-tg-kind]").forEach((input) =>
+    input.addEventListener("change", async () => {
+      const off = [...root.querySelectorAll("[data-tg-kind]")].filter((item) => !item.checked).map((item) => item.dataset.tgKind);
+      try {
+        data = await pupilApi("/api/pupil/telegram/prefs", { method: "PUT", body: { off } });
+      } catch (error) {
+        input.checked = !input.checked;
+        showToast(error.message || "Xatolik yuz berdi");
+      }
+    })
+  );
+}
+
+// Botda tasdiqlab ilovaga / saytga qaytganda — ulangan Telegram ro'yxati yangilanadi
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && pupilTgWaiting && document.getElementById("pupil-tg")) {
+    loadPupilTelegram().then(() => {
+      pupilTgWaiting = false;
+    });
+  }
+});
+
 async function renderPupilHome() {
   let me;
   try {
@@ -6817,6 +6931,7 @@ async function renderPupilHome() {
     ${birthdayHtml}
     ${scheduleBlockHtml}
     ${schoolHtml}
+    <div id="pupil-tg"></div>
     ${personalHtml}`;
 
   // 🏆 Natijalar — o'quvchining yutuqlar sahifasi. G'oyalar: Khan Academy (progress va o'sish), Kundalik/Canvas
@@ -7294,6 +7409,8 @@ async function renderPupilHome() {
       document.querySelectorAll("[data-pupil-panel]").forEach((panel) => (panel.hidden = panel.dataset.pupilPanel !== pupilProfileTab));
     })
   );
+  loadPupilTelegram();
+
   // Bosh kartadagi ko'rsatkich bosilsa — o'sha tab ochiladi va tablarga suriladi
   document.querySelectorAll("[data-pupil-goto-tab]").forEach((button) =>
     button.addEventListener("click", () => {

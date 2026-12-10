@@ -221,6 +221,11 @@ async def _open_bot(message: Message, payload: str) -> None:
         if token.isalnum() and 6 <= len(token) <= 40:
             await _handle_teacher_invite(message, token)
             return
+    if payload.startswith("pupil_"):
+        token = payload[len("pupil_"):]
+        if 10 <= len(token) <= 40 and all(char.isalnum() or char in "-_" for char in token):
+            await _ask_pupil_telegram(message, token)
+            return
     if payload.startswith("school_"):
         code = payload[len("school_"):].upper()
         if code.isalnum() and 4 <= len(code) <= 20:
@@ -423,6 +428,42 @@ async def _ask_app_login(message: Message, token: str) -> None:
         parse_mode="HTML",
         reply_markup=keyboard,
     )
+
+
+async def _ask_pupil_telegram(message: Message, token: str) -> None:
+    """Maktab o'quvchisi kabinetida «Telegram'ni ulash» bosildi — kim ulanayotganini so'raymiz."""
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎒 Men o'quvchiman", callback_data=f"pupiltg:{token}:pupil")],
+        [InlineKeyboardButton(text="👨‍👩‍👧 Men ota-onaman", callback_data=f"pupiltg:{token}:parent")],
+    ])
+    await message.answer(
+        "🔔 <b>Telegram eslatmalari</b>\n\n"
+        "Yangi topshiriqlar, muddatlar, baholar va davomat haqida eslatmalar shu Telegram'ga keladi.\n\n"
+        "Kim ulanmoqda?",
+        parse_mode="HTML",
+        reply_markup=keyboard,
+    )
+
+
+@dispatcher.callback_query(F.data.startswith("pupiltg:"))
+async def handle_pupil_telegram(callback: CallbackQuery) -> None:
+    from backend.database import SessionLocal
+    from backend.main import confirm_pupil_telegram
+
+    _, token, role = (callback.data.split(":") + ["", ""])[:3]
+    user = callback.from_user
+
+    def confirm() -> tuple[bool, str]:
+        with SessionLocal() as session:
+            return confirm_pupil_telegram(session, token, user.id, user.full_name, role)
+
+    ok, text = await asyncio.to_thread(confirm)
+    try:
+        await callback.message.edit_text(text, parse_mode="HTML")
+    except Exception:
+        await callback.message.answer(text, parse_mode="HTML")
+    await callback.answer("✅ Ulandi" if ok else "Ulanmadi", show_alert=not ok)
 
 
 @dispatcher.callback_query(F.data.startswith("applogin:"))
