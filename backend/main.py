@@ -317,6 +317,7 @@ def _add_missing_columns() -> None:
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
             "subjects": "TEXT DEFAULT '[]'",
         },
+        "assignment_submissions": {"ai_score": "INTEGER", "ai_comment": "TEXT", "ai_paid": "BOOLEAN DEFAULT FALSE"},
         "assignments": {
             "media_file_id": "VARCHAR(300)", "media_kind": "VARCHAR(10)", "media_mime": "VARCHAR(100)",
             "media_name": "VARCHAR(200)", "media_size": "INTEGER",
@@ -18842,10 +18843,75 @@ def assignment_review_queue(class_id: int | None = None, user: User = Depends(ge
                 "student_id": student.id, "name": student.full_name, "answer_text": submission.answer_text,
                 "submitted_at": submission.submitted_at, "tries": submission.tries,
                 "late": _is_late(assignment, submission.submitted_at),
+                "ai_score": submission.ai_score, "ai_comment": submission.ai_comment,
             }
             for submission, assignment, student, school_class in rows[:200]
         ],
+        "ai": {"enabled": _essay_ai_ready(), "price": AI_TASK_PRICE},
     }
+
+
+AI_TASK_PRICE = 500  # tekshirish navbatidagi bitta AI tavsiyasi (Chittak Pro), o'qituvchi balansidan, so'm
+PRO_ONLY_TASK_AI_MESSAGE = ("AI tavsiyasi — Chittak Pro imkoniyati. Bosh sahifadagi «Chittak Pro» kartasidan Pro oling "
+                            "yoki javobni o'zingiz baholang")
+
+
+def _essay_ai_ready() -> bool:
+    from .ai_reader import essay_ai_enabled
+
+    return essay_ai_enabled()
+
+
+@app.post("/api/assignments/{assignment_id}/submissions/{student_id}/ai-suggest")
+def assignment_ai_suggest(assignment_id: int, student_id: int, user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """
+    Yozma javobga AI (Claude) taxminiy ball va izoh beradi — bahoni o'qituvchi qo'yadi.
+    Faqat Chittak Pro'da; har javob uchun bir marta AI_TASK_PRICE so'm (qayta so'ralsa — saqlangani, bepul).
+    AI xato bersa — pul qaytariladi.
+    """
+
+    from .ai_reader import AIReadError, suggest_task_grade
+
+    assignment, _school_class_, _member = _teacher_assignment(db, user, assignment_id, edit=True)
+    if assignment.kind != "task":
+        raise HTTPException(status_code=400, detail="Bu topshiriq avtomatik tekshiriladi")
+    submission = db.scalar(select(AssignmentSubmission).where(
+        AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == student_id))
+    if not submission or not (submission.answer_text or "").strip():
+        raise HTTPException(status_code=404, detail="O'quvchi hali topshirmagan")
+    if submission.ai_score is not None:
+        return {"score": submission.ai_score, "comment": submission.ai_comment or "", "charged": 0}
+    if not _essay_ai_ready():
+        raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
+
+    charged = 0
+    if not submission.ai_paid:
+        teacher = ensure_school_teacher(db, user)
+        if not teacher or not _subscription_active(teacher):
+            raise HTTPException(status_code=402, detail=PRO_ONLY_TASK_AI_MESSAGE)
+        if not withdraw_balance(teacher, AI_TASK_PRICE):
+            raise HTTPException(status_code=402, detail=(
+                f"Balansingizda mablag' yetarli emas — AI tavsiyasi {AI_TASK_PRICE} so'm. "
+                "Bosh sahifada «Pul hisobi» → «To'ldirish», yoki javobni o'zingiz baholang"))
+        submission.ai_paid = True
+        db.commit()  # pul yechildi — AI javobini kutayotganda ikkinchi so'rov qayta yechmasin
+        charged = AI_TASK_PRICE
+
+    try:
+        score, comment = suggest_task_grade(assignment.subject, assignment.title, assignment.body,
+                                            submission.answer_text, assignment.max_score)
+    except AIReadError as error:
+        if charged:  # AI tavsiya bera olmadi — pul qaytariladi
+            db.refresh(submission)
+            submission.ai_paid = False
+            add_balance(ensure_school_teacher(db, user), charged)
+            db.commit()
+        raise HTTPException(status_code=502, detail=f"AI tavsiya bera olmadi: {error}") from error
+    db.refresh(submission)
+    submission.ai_score, submission.ai_comment = score, comment
+    db.commit()
+    return {"score": score, "comment": comment, "charged": charged}
 
 
 @app.get("/api/classes/{class_id}/assignments")
@@ -19070,6 +19136,9 @@ def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=
     elif assignment.kind == "task" and submission.graded_at is not None:
         raise HTTPException(status_code=409, detail="Topshiriq baholangan — endi o'zgartirib bo'lmaydi")
     submission.tries = (submission.tries or 0) + 1
+    if assignment.kind == "task" and submission.answer_text != text:
+        submission.ai_score = submission.ai_comment = None  # yangi javob — eski AI tavsiyasi yaroqsiz
+        submission.ai_paid = False
     submission.answer_text = text
     submission.answers = json.dumps(answers, ensure_ascii=False)
     submission.submitted_at = utcnow()

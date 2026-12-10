@@ -63,3 +63,70 @@ def test_tekshirish_navbati():
                              headers=as_user(701), json={"reason": "Boshqa maktabga o'tdi"})
     assert removed.status_code == 200, removed.text
     assert client.get("/api/assignments/review-queue", headers=as_user(702)).json()["count"] == 0
+
+
+def test_ai_tavsiyasi_pro_va_balans(monkeypatch):
+    from datetime import timedelta
+
+    import backend.ai_reader as ai_reader
+    from backend.auth import ensure_school_teacher
+    from backend.database import User
+    from test_api import SessionLocal, utcnow
+
+    cid, pupils = _setup()
+    calls = []
+
+    def fake_suggest(subject, title, task, answer, max_score):
+        calls.append(answer)
+        if answer == "xato":
+            raise ai_reader.AIReadError("AI band")
+        return 7, "Yaxshi, lekin grammatik xatolar bor."
+
+    monkeypatch.setattr(ai_reader, "essay_ai_enabled", lambda: True)
+    monkeypatch.setattr(ai_reader, "suggest_task_grade", fake_suggest)
+    essay = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702), json={
+        "kind": "task", "subject": "Ingliz tili", "title": "Essay", "body": "My family", "max_score": 10}).json()
+    client.post(f"/api/pupil/assignments/{essay['id']}/submit", headers=pupils[0], json={"text": "I have a sister."})
+    client.post(f"/api/pupil/assignments/{essay['id']}/submit", headers=pupils[1], json={"text": "xato"})
+    queue = client.get("/api/assignments/review-queue", headers=as_user(702)).json()
+    assert queue["ai"] == {"enabled": True, "price": 500}
+    first, second = queue["items"]
+    url = lambda item: f"/api/assignments/{essay['id']}/submissions/{item['student_id']}/ai-suggest"  # noqa: E731
+
+    def teacher_state(pro=None, balance=None):
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.tg_id == 702).one()
+            teacher = ensure_school_teacher(db, user)
+            if pro is not None:
+                teacher.subscription_until = utcnow() + timedelta(days=30) if pro else None
+            if balance is not None:
+                teacher.balance = balance
+            db.commit()
+            return teacher.balance
+
+    # Pro yo'q — 402; Pro bor, balans yetmaydi — 402
+    assert client.post(url(first), headers=as_user(702)).status_code == 402
+    teacher_state(pro=True, balance=100)
+    low = client.post(url(first), headers=as_user(702))
+    assert low.status_code == 402 and "mablag'" in low.json()["detail"]
+    assert calls == []
+
+    teacher_state(balance=1000)
+    done = client.post(url(first), headers=as_user(702)).json()
+    assert done == {"score": 7, "comment": "Yaxshi, lekin grammatik xatolar bor.", "charged": 500}
+    assert teacher_state() == 500
+    again = client.post(url(first), headers=as_user(702)).json()
+    assert again["charged"] == 0 and len(calls) == 1 and teacher_state() == 500  # saqlangani qaytadi
+    item = next(row for row in client.get("/api/assignments/review-queue", headers=as_user(702)).json()["items"]
+                if row["student_id"] == first["student_id"])
+    assert item["ai_score"] == 7
+
+    # AI xato bersa — pul qaytariladi
+    failed = client.post(url(second), headers=as_user(702))
+    assert failed.status_code == 502 and teacher_state() == 500
+
+    # O'quvchi javobni o'zgartirsa — eski tavsiya o'chadi
+    client.post(f"/api/pupil/assignments/{essay['id']}/submit", headers=pupils[0], json={"text": "I have two sisters."})
+    item = next(row for row in client.get("/api/assignments/review-queue", headers=as_user(702)).json()["items"]
+                if row["student_id"] == first["student_id"])
+    assert item["ai_score"] is None

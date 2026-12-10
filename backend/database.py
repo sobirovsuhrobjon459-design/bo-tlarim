@@ -1248,6 +1248,11 @@ class AssignmentSubmission(Base):
     teacher_comment: Mapped[str] = mapped_column(Text, default="")
     submitted_at: Mapped[datetime] = mapped_column(default=utcnow)
     graded_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Tekshirish navbatidagi AI tavsiyasi (o'qituvchi so'raganda): taxminiy ball va izoh; shu javob uchun
+    # to'langan bo'lsa (ai_paid) — qayta so'ralganda pul olinmaydi. O'quvchi javobni o'zgartirsa — tozalanadi.
+    ai_score: Mapped[int | None] = mapped_column(default=None)
+    ai_comment: Mapped[str | None] = mapped_column(Text, default=None)
+    ai_paid: Mapped[bool] = mapped_column(default=False)
 
 
 class DormBuilding(Base):

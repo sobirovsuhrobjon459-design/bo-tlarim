@@ -4203,15 +4203,39 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
     - Karta: fan · sinf, topshiriq nomi va sharti (yig'ilgan), o'quvchi, qachon topshirgani (kechikkan bo'lsa — belgi).
     - Ball: maksimum 10 gacha bo'lsa — tugmalar (kompyuterda raqam tugmalari ham), ko'p bo'lsa — maydon.
     - Tayyor izohlar bir bosishda qo'shiladi. «Saqlash va keyingisi» (Ctrl+Enter) yoki «O'tkazib yuborish».
+    - «AI tavsiyasi» (Chittak Pro, har javobga bir marta to'lanadi): taxminiy ball va izoh, «qo'yish» bilan
+      maydonlarga tushadi — bahoni baribir o'qituvchi tasdiqlaydi.
   Baho saqlanganda o'quvchi va ota-onaga Telegram eslatmasi ketadi (yoqilgan bo'lsa).
 */
 const REVIEW_COMMENTS = ["Barakalla!", "Yaxshi, lekin xatolar bor", "Qayta ko'rib chiqing", "Batafsilroq yozing"];
 let reviewKeyHandler = null;
 
+// AI tavsiyasi bloki: hali so'ralmagan — tugma (narxi bilan); so'ralgan — ball, izoh va «Qabul qilish»
+function reviewAiHtml(item, ai) {
+  if (item.ai_score === null || item.ai_score === undefined) {
+    return `
+      <button type="button" class="rq-ai-ask" id="review-ai-ask">
+        <span>✨</span>
+        <span class="rq-ai-ask-text"><b>AI tavsiyasi</b><small>Taxminiy ball va izoh · Pro, ${formatNumber(ai.price)} so'm</small></span>
+      </button>`;
+  }
+  return `
+    <div class="rq-ai">
+      <div class="rq-ai-head">
+        <span>✨ AI tavsiyasi</span>
+        <b>${formatNumber(item.ai_score)} / ${item.max_score}</b>
+      </div>
+      ${item.ai_comment ? `<p>${escapeHtml(item.ai_comment)}</p>` : ""}
+      <button type="button" class="btn btn-ghost" id="review-ai-use" style="margin:8px 0 0">Ball va izohni qo'yish</button>
+      <small class="rq-ai-note">Bu faqat taxmin — bahoni o'zingiz tasdiqlaysiz.</small>
+    </div>`;
+}
+
 async function renderReviewQueue({ classId = null, back } = {}) {
   const data = await api(`/api/assignments/review-queue${classId ? `?class_id=${classId}` : ""}`);
   const queue = data.items;
   const total = data.count;
+  const ai = data.ai || { enabled: false, price: 0 };
   let graded = 0;
   let index = 0;
 
@@ -4267,6 +4291,7 @@ async function renderReviewQueue({ classId = null, back } = {}) {
         </div>
         <div class="rq-answer">${escapeHtml(item.answer_text)}</div>
         <small class="rq-answer-count">${item.answer_text.length} belgi</small>
+        ${ai.enabled ? `<div id="review-ai">${reviewAiHtml(item, ai)}</div>` : ""}
       </div>
 
       <div class="rq-grade">
@@ -4300,6 +4325,35 @@ async function renderReviewQueue({ classId = null, back } = {}) {
         field.focus();
       })
     );
+    const bindAi = () => {
+      document.getElementById("review-ai-ask")?.addEventListener(
+        "click",
+        guarded(async () => {
+          const box = document.getElementById("review-ai");
+          box.innerHTML = `<div class="rq-ai is-loading"><span class="rq-ai-spinner"></span><span>AI javobni o'qiyapti… (10–30 soniya)</span></div>`;
+          try {
+            const result = await api(`/api/assignments/${item.assignment_id}/submissions/${item.student_id}/ai-suggest`, { method: "POST" });
+            item.ai_score = result.score;
+            item.ai_comment = result.comment;
+            if (result.charged) showToast(`Balansdan ${formatNumber(result.charged)} so'm yechildi`);
+          } catch (error) {
+            box.innerHTML = reviewAiHtml(item, ai);
+            bindAi();
+            throw error;
+          }
+          box.innerHTML = reviewAiHtml(item, ai);
+          bindAi();
+        })
+      );
+      document.getElementById("review-ai-use")?.addEventListener("click", () => {
+        const input = document.getElementById("review-score");
+        if (input) input.value = item.ai_score;
+        else pick(item.ai_score);
+        document.getElementById("review-comment").value = item.ai_comment || "";
+        showToast("AI tavsiyasi qo'yildi — kerak bo'lsa o'zgartiring");
+      });
+    };
+    bindAi();
     const save = guarded(async () => {
       const input = document.getElementById("review-score");
       const value = input ? (input.value === "" ? null : Number(input.value)) : score;
