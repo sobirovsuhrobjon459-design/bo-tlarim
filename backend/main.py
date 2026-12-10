@@ -17933,7 +17933,7 @@ def pupil_logout(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)
 # 1) Kabinetda «Telegram'ni ulash» → bir martalik havola (start=pupil_TOKEN).
 # 2) Botda «Men o'quvchiman» yoki «Men ota-onaman» → shu Telegram akkauntga ulanadi (ko'pi bilan PUPIL_TG_MAX ta).
 # 3) Eslatmalar: yangi topshiriq, muddat (oldingi kun 18:00 va o'sha kun ertalab), baho, davomat (kelmadi /
-#    kechikdi), ertangi darslar (20:00). Turlarni o'quvchi kabinetda o'chiradi (PupilAccount.notify_off).
+#    kechikdi), haftalik hisobot (yakshanba 19:00), ertangi darslar (20:00). Turlarni o'quvchi kabinetda o'chiradi (PupilAccount.notify_off).
 # Har yuborilgan eslatma PupilNotice'ga yoziladi — bir xil eslatma ikki marta ketmaydi.
 PUPIL_TG_MAX = 3
 PUPIL_TG_LINK_TTL = timedelta(minutes=30)
@@ -17942,6 +17942,7 @@ PUPIL_NOTICE_KINDS = {
     "due": "Muddat yaqinlashsa",
     "grade": "Baho qo'yilsa",
     "attendance": "Davomat (kelmadi / kechikdi)",
+    "weekly": "Haftalik hisobot (yakshanba 19:00)",
     "schedule": "Ertangi darslar (20:00)",
 }
 
@@ -18155,10 +18156,87 @@ def _notify_attendance(db: Session, attendance: Attendance) -> None:
     _pupil_notify_safely(db, items)
 
 
+def _pupil_weekly_report(db: Session, student: ClassStudent, records: list[ClassStudent], class_ids: list[int],
+                         monday: date) -> str | None:
+    """
+    Hafta (dushanba–yakshanba) yakuni: davomat, natijalar, muddati shu haftada bo'lgan topshiriqlar,
+    kelasi hafta muddatlari va sinfdagi o'rin. Hafta davomida hech narsa bo'lmagan bo'lsa — None.
+    """
+
+    sunday = monday + timedelta(days=6)
+    start_utc = datetime.combine(monday, datetime.min.time()) - TASHKENT_OFFSET
+    end_utc = start_utc + timedelta(days=7)
+    record_ids = [record.id for record in records]
+    lines = [f"📊 Haftalik hisobot · {monday.strftime('%d.%m')}–{sunday.strftime('%d.%m.%Y')}"]
+
+    # Davomat
+    marks = db.execute(
+        select(Attendance.taken_at, Attendance.subject, AttendanceMark.status)
+        .join(AttendanceMark, AttendanceMark.attendance_id == Attendance.id)
+        .where(AttendanceMark.student_id.in_(record_ids), Attendance.deleted_at.is_(None),
+               Attendance.taken_at >= start_utc, Attendance.taken_at < end_utc)
+        .order_by(Attendance.taken_at)
+    ).all()
+    if marks:
+        counts = {status: 0 for status in ATTENDANCE_LABELS}
+        for _taken, _subject, status in marks:
+            counts[status] = counts.get(status, 0) + 1
+        attended = counts["present"] + counts["late"]
+        lines.append(f"\n📋 Davomat: {round(attended / len(marks) * 100)}% ({len(marks)} ta darsdan {attended} tasida)")
+        details = [f"{label}: {counts[status]}" for status, label in
+                   (("absent", "kelmadi"), ("late", "kechikdi"), ("excused", "sababli")) if counts.get(status)]
+        if details:
+            lines.append("   " + " · ".join(details))
+        missed = [f"{subject or 'Dars'} ({(taken + TASHKENT_OFFSET).strftime('%d.%m')})"
+                  for taken, subject, status in marks if status == "absent"]
+        if missed:
+            lines.append("   Kelmagan darslar: " + ", ".join(missed[:4]) + (f" va yana {len(missed) - 4} ta" if len(missed) > 4 else ""))
+
+    # Natijalar (testlar va baholangan topshiriqlar)
+    results = [item for record in records for item in _student_results(db, record)
+               if monday <= item["date"] <= sunday and item["percent"] is not None]
+    if results:
+        results.sort(key=lambda item: item["date"])
+        average = round(sum(min(100, item["percent"]) for item in results) / len(results))
+        lines.append(f"\n📝 Natijalar: {len(results)} ta, o'rtacha {average}%")
+        for item in results[:5]:
+            lines.append(f"   • {item['subject'] or 'Fan'} — {item['title']}: {item['percent']:g}%")
+        if len(results) > 5:
+            lines.append(f"   … va yana {len(results) - 5} ta")
+
+    # Topshiriqlar: muddati shu haftada bo'lganlar va kelasi hafta
+    due = db.scalars(select(Assignment).where(
+        Assignment.class_id.in_(class_ids), Assignment.deleted_at.is_(None),
+        Assignment.due_on >= monday, Assignment.due_on <= sunday + timedelta(days=7)).order_by(Assignment.due_on)).all()
+    done = set(db.scalars(select(AssignmentSubmission.assignment_id).where(
+        AssignmentSubmission.student_id.in_(record_ids), AssignmentSubmission.assignment_id.in_([item.id for item in due]))))
+    this_week = [item for item in due if item.due_on <= sunday]
+    if this_week:
+        missing = [item for item in this_week if item.id not in done]
+        lines.append(f"\n✏️ Topshiriqlar: {len(this_week)} tadan {len(this_week) - len(missing)} tasi topshirildi")
+        for item in missing[:4]:
+            lines.append(f"   ⚠️ {item.subject or 'Fan'} — {item.title} (muddat {item.due_on.strftime('%d.%m')})")
+    upcoming = [item for item in due if item.due_on > sunday and item.id not in done]
+    if upcoming:
+        lines.append(f"🗓 Kelasi hafta muddati: {len(upcoming)} ta topshiriq")
+
+    if len(lines) == 1:
+        return None  # haftada dars, natija va topshiriq bo'lmagan
+
+    school_class = _pupil_class(db, student)
+    if school_class:
+        classmates = [item.id for item in _active_students(school_class)]
+        rating, _count = _class_rating(db, school_class, SimpleNamespace(), classmates)
+        mine = rating.get(student.id)
+        if mine and mine.get("rank"):
+            lines.append(f"\n🏆 Sinfdagi o'rin: {mine['rank']} / {len(classmates)}")
+    return "\n".join(lines)
+
+
 def _pupil_reminders_once(now: datetime | None = None) -> None:
     """
     Fon jarayoni (har 5 daqiqada): muddat eslatmalari — oldingi kun 18:00–22:00 va o'sha kun 07:00–12:00
-    (topshirilmagan bo'lsa); ertangi darslar — 20:00–22:00. Takrorlar PupilNotice orqali o'tkaziladi.
+    (topshirilmagan bo'lsa); haftalik hisobot — yakshanba 19:00–22:00; ertangi darslar — 20:00–22:00. Takrorlar PupilNotice orqali o'tkaziladi.
     """
 
     local = (now or utcnow()) + TASHKENT_OFFSET
@@ -18171,7 +18249,8 @@ def _pupil_reminders_once(now: datetime | None = None) -> None:
         due = None
     tomorrow = today + timedelta(days=1)
     schedule = 20 <= local.hour < 22
-    if not due and not schedule:
+    weekly = today.weekday() == 6 and 19 <= local.hour < 22  # yakshanba kechqurun
+    if not due and not schedule and not weekly:
         return
     with SessionLocal() as db:
         accounts = db.scalars(select(PupilAccount).where(
@@ -18192,6 +18271,14 @@ def _pupil_reminders_once(now: datetime | None = None) -> None:
                     AssignmentSubmission.assignment_id.in_([item.id for item in pending]))))
                 items += [(student.id, "due", f"{due[1]}{item.id}", _assignment_notice(item, due[2]) + "\nHali topshirilmagan")
                           for item in pending if item.id not in done]
+            if weekly and "weekly" not in _pupil_notice_off(account):
+                monday = today - timedelta(days=6)
+                already = db.scalar(select(PupilNotice.id).where(
+                    PupilNotice.account_id == account.id, PupilNotice.kind == "weekly",
+                    PupilNotice.ref == f"w{monday.isoformat()}"))
+                report = None if already else _pupil_weekly_report(db, student, records, class_ids, monday)
+                if report:
+                    items.append((student.id, "weekly", f"w{monday.isoformat()}", report))
             if schedule and "schedule" not in _pupil_notice_off(account):
                 slots = sorted((slot for class_id in class_ids
                                 for slot in _active_slots(db, class_id=class_id, weekday=tomorrow.weekday())),

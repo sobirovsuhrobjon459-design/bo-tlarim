@@ -40,7 +40,7 @@ def test_telegram_ulash_va_eslatmalar(monkeypatch):
     view = client.get("/api/pupil/telegram", headers=pupil).json()
     assert view["links"] == [] and view["max"] == 3
     assert {kind["id"]: kind["on"] for kind in view["kinds"]} == {
-        "new": True, "due": True, "grade": True, "attendance": True, "schedule": False}
+        "new": True, "due": True, "grade": True, "attendance": True, "weekly": True, "schedule": False}
 
     # Telegram ulanmagan — eslatma ketmaydi
     client.post(f"/api/classes/{cid}/assignments", headers=as_user(701), json={
@@ -110,3 +110,48 @@ def test_telegram_kopi_bilan_uchta():
     for index in range(3):
         _connect(pupil, 9100 + index, f"T{index}", "parent")
     assert client.post("/api/pupil/telegram/link", headers=pupil).status_code == 409
+
+
+def test_haftalik_hisobot_yakshanba_kechqurun(monkeypatch):
+    cid, pupil = _setup()
+    sent = []
+    monkeypatch.setattr(main, "_pupil_dispatch", lambda messages: sent.extend(messages))
+    _connect(pupil, 9001, "Vali", "pupil")
+    _connect(pupil, 9002, "Aliyev Botir", "parent")
+
+    local_today = (utcnow() + timedelta(hours=5)).date()
+    sunday = local_today + timedelta(days=6 - local_today.weekday())
+    student_id = client.get(f"/api/classes/{cid}", headers=as_user(701)).json()["students"][0]["id"]
+    client.post(f"/api/classes/{cid}/attendance", headers=as_user(701),
+                json={"subject": "Tarix", "marks": {student_id: "absent"}})
+    graded = client.post(f"/api/classes/{cid}/assignments", headers=as_user(701), json={
+        "kind": "task", "subject": "Matematika", "title": "Kasrlar", "body": "1", "max_score": 5}).json()
+    client.post(f"/api/pupil/assignments/{graded['id']}/submit", headers=pupil, json={"text": "Javob"})
+    client.put(f"/api/assignments/{graded['id']}/submissions/{student_id}", headers=as_user(701), json={"score": 4})
+    client.post(f"/api/classes/{cid}/assignments", headers=as_user(701), json={
+        "kind": "task", "subject": "Matematika", "title": "Tenglamalar", "body": "2",
+        "due_on": local_today.isoformat()})
+    sent.clear()
+
+    evening = datetime.combine(sunday, time(19, 30)) - timedelta(hours=5)
+    main._pupil_reminders_once(evening)
+    weekly = [text for chat, text, _ in sent if "Haftalik hisobot" in text]
+    assert len(weekly) == 2 and weekly[1].startswith("👤 Vali\n")
+    report = weekly[0]
+    assert "Davomat: 0% (1 ta darsdan 0 tasida)" in report and "kelmadi: 1" in report and "Tarix" in report
+    assert "Natijalar: 1 ta, o'rtacha 80%" in report and "Kasrlar: 80%" in report
+    assert "Topshiriqlar: 1 tadan 0 tasi topshirildi" in report and "Tenglamalar" in report
+
+    sent.clear()
+    main._pupil_reminders_once(evening + timedelta(minutes=30))
+    assert not [text for _chat, text, _ in sent if "Haftalik hisobot" in text]  # bir marta
+
+    # O'chirilsa — kelmaydi; yakshanbadan boshqa kunda — kelmaydi
+    client.put("/api/pupil/telegram/prefs", headers=pupil, json={"off": ["weekly"]})
+    with SessionLocal() as db:
+        db.query(main.PupilNotice).delete()
+        db.commit()
+    sent.clear()
+    main._pupil_reminders_once(evening)
+    main._pupil_reminders_once(evening - timedelta(days=1))
+    assert not [text for _chat, text, _ in sent if "Haftalik hisobot" in text]
