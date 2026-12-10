@@ -8,3 +8,6 @@ reports/*.pdf
 .tmp/
 
 graphify-out/
+mobile.zip
+files/
+.vscode/
