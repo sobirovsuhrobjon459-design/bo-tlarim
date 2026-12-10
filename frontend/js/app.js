@@ -1409,7 +1409,7 @@ function pageHeader(title) {
   // Chapdagi "←" — kelgan sahifaga (tarix bo'yicha); tarix bo'lmasa — bosh menyuga
   return `
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back" aria-label="Orqaga" style="margin:0">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(title)}</h2>
     </div>`;
 }
@@ -1464,6 +1464,90 @@ function stopTopLoader() {
   if (!topLoaderCount) document.getElementById("top-loader")?.classList.remove("active");
 }
 
+/*
+  Forma xatosi maydonning o'zida: qizil ramka, ostida matn, ekran o'sha maydonga aylanadi.
+  Ilgari xato pastda qisqa xabar bo'lib chiqardi — maydon esa ekrandan tashqarida qolardi.
+  Qaytgan Error'ni «throw» qilish kerak: guarded() uni qayta toast qilmaydi.
+*/
+function fieldError(inputId, message) {
+  const input = document.getElementById(inputId);
+  if (!input) return new Error(message);
+  const anchor = input.closest(".date-field") || input;
+  input.classList.add("is-invalid");
+  input.setAttribute("aria-invalid", "true");
+  const errorId = `${inputId}-error`;
+  let note = document.getElementById(errorId);
+  if (!note) {
+    note = document.createElement("p");
+    note.id = errorId;
+    note.className = "field-error";
+    note.setAttribute("role", "alert");
+    anchor.insertAdjacentElement("afterend", note);
+  }
+  note.textContent = message;
+  input.setAttribute("aria-describedby", errorId);
+  anchor.scrollIntoView({ behavior: "smooth", block: "center" });
+  input.focus({ preventScroll: true });
+  const clear = () => {
+    input.classList.remove("is-invalid");
+    input.removeAttribute("aria-invalid");
+    note.remove();
+  };
+  input.addEventListener("input", clear, { once: true });
+  const error = new Error(message);
+  error.shownInField = true;
+  return error;
+}
+
+/*
+  Sana-vaqt maydoni: brauzerning o'z <input type="datetime-local"> i ishlatiladi (telefonda qulay tanlagich),
+  lekin ko'rinadigan matn har doim «12.12.2026, 09:00» yoki «Tanlanmagan» — brauzer tili inglizcha bo'lsa ham
+  «mm/dd/yyyy» chiqmaydi. Qiymatni o'qish avvalgidek: document.getElementById(id).value
+*/
+function formatLocalInputValue(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
+  return match ? `${match[3]}.${match[2]}.${match[1]}, ${match[4]}:${match[5]}` : "";
+}
+
+function dateFieldHtml(id, label, value) {
+  const shown = formatLocalInputValue(value);
+  return `
+    <div class="date-field-wrap">
+      <label class="field-label" for="${id}">${escapeHtml(label)}</label>
+      <div class="date-field${shown ? " has-value" : ""}">
+        <span class="date-field-text" aria-hidden="true">📅 <span data-date-text>${shown || "Tanlanmagan"}</span></span>
+        <input class="date-field-input" id="${id}" type="datetime-local" value="${escapeHtml(value || "")}" />
+        <button class="date-field-clear" type="button" aria-label="${escapeHtml(label)} vaqtini tozalash">×</button>
+      </div>
+    </div>`;
+}
+
+function wireDateFields(root = document) {
+  root.querySelectorAll(".date-field").forEach((box) => {
+    const input = box.querySelector(".date-field-input");
+    const text = box.querySelector("[data-date-text]");
+    const sync = () => {
+      const shown = formatLocalInputValue(input.value);
+      text.textContent = shown || "Tanlanmagan";
+      box.classList.toggle("has-value", Boolean(shown));
+    };
+    input.addEventListener("input", sync);
+    input.addEventListener("change", sync);
+    // Kompyuterda maydon bosilganda tanlagich darhol ochilsin (aks holda faqat klaviatura bilan kiritiladi)
+    input.addEventListener("click", () => {
+      try {
+        input.showPicker?.();
+      } catch (_) {
+        /* eski brauzer — oddiy kiritish */
+      }
+    });
+    box.querySelector(".date-field-clear").addEventListener("click", () => {
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+}
+
 function guarded(handler) {
   /*
     Xatoni chiroyli xabar qilib ko'rsatadi va IKKI MARTA BOSISHDAN himoya
@@ -1488,7 +1572,8 @@ function guarded(handler) {
     try {
       await handler(...args);
     } catch (error) {
-      showToast(error.message || "Xatolik yuz berdi");
+      // fieldError() xatoni maydonning o'zida ko'rsatgan — pastdagi xabar takrorlanmaydi
+      if (!error?.shownInField) showToast(error.message || "Xatolik yuz berdi");
     } finally {
       clearTimeout(loaderTimer);
       if (loading) {
@@ -13505,21 +13590,20 @@ async function submitTeacherRegister() {
   @sukhrobmath kanaliga obuna bo'lib, o'qituvchi bo'lib ro'yxatdan o'tsa —
   havola egasiga token (server beradi, bot xabar qiladi).
 */
+// Bosh sahifadagi «Hisob» blokining taklif qatori (ixcham: asosiy ish — testlar, bu pastda turadi)
 function referralCardHtml(referral) {
   return `
-    <div class="card tone-peach" style="cursor:default">
-      <div class="card-body" style="width:100%">
-        <div class="row-between"><span class="card-title-row"><span class="card-title-icon">🤝</span>Do'stlarni taklif qiling</span><b style="font-size:18px">+${referral.reward} token</b></div>
-        <p>Havolangiz orqali kelgan har bir yangi odam kanalga obuna bo'lib, o'qituvchi sifatida ro'yxatdan o'tsa — sizga ${referral.reward} token.</p>
-        <p class="subtitle" style="margin:6px 0 0">👥 Taklif qilinganlar: <b>${referral.invited}</b> · ✅ O'qituvchi bo'ldi: <b>${referral.joined}</b> · 🎫 Olingan: <b>${referral.earned}</b> token</p>
-        ${
+    <div class="t-row">
+      <span class="t-row-icon is-sky">🤝</span>
+      <div class="t-row-body">
+        <b>Do'stlarni taklif qiling · +${referral.reward} token</b>
+        <small>Har bir yangi o'qituvchi uchun. Taklif qilinganlar: ${referral.invited} · o'qituvchi bo'ldi: ${referral.joined} · olingan: ${referral.earned} token</small>
+        <div class="t-row-actions">${
           referral.link
-            ? `<div class="contact-actions" style="margin-top:10px">
-                 <button class="btn" id="referral-share-button">📤 Ulashish</button>
-                 <button class="btn btn-ghost" id="referral-copy-button">📋 Nusxalash</button>
-               </div>`
-            : `<p class="subtitle" style="margin:8px 0 0">Havola hozir tayyor emas — birozdan keyin qayta oching.</p>`
-        }
+            ? `<button class="btn btn-ghost" id="referral-share-button" type="button">📤 Ulashish</button>
+               <button class="btn btn-ghost" id="referral-copy-button" type="button">📋 Nusxalash</button>`
+            : `<small>Havola hozir tayyor emas — birozdan keyin qayta oching.</small>`
+        }</div>
       </div>
     </div>`;
 }
@@ -13574,41 +13658,108 @@ function proPerksHtml(essayPrice) {
     </ul>`;
 }
 
-// Bosh sahifadagi Chittak Pro kartasi: faol bo'lsa — muddati, bo'lmasa — taklif (afzalliklar va "Pro olish")
+// «Hisob» blokidagi Chittak Pro qatori: faol bo'lsa — muddati, bo'lmasa — qisqa taklif (to'liq afzalliklar xarid oynasida)
 function proCardHtml(stats) {
-  const perks = proPerksHtml(stats.pro_essay_price || 500);
   if (stats.subscription_active) {
     return `
-    <div class="card pro-card" style="cursor:default">
-      <div class="card-body" style="width:100%">
-        <div class="row-between"><span class="card-title-row"><span class="card-title-icon">⭐</span>Chittak Pro faol</span>
-          <span class="badge badge-green">${subscriptionUntilText(stats.subscription_until)} gacha</span></div>
-        ${perks}
-        <p class="subtitle" style="margin:0 0 8px">Token: <b>${formatNumber(stats.credits)} ta</b> (Pro tugagach ishlatiladi)</p>
-        <button class="btn" id="buy-credit-button">⭐ Pro'ni uzaytirish yoki token olish</button>
+    <div class="t-row">
+      <span class="t-row-icon is-sun">⭐</span>
+      <div class="t-row-body">
+        <b>Chittak Pro faol · ${subscriptionUntilText(stats.subscription_until)} gacha</b>
+        <small>Token: ${formatNumber(stats.credits)} ta (Pro tugagach ishlatiladi)</small>
+        <div class="t-row-actions"><button class="btn btn-ghost" id="buy-credit-button" type="button">Uzaytirish yoki token olish</button></div>
       </div>
     </div>`;
   }
   return `
-    <div class="card pro-card is-offer" style="cursor:default">
-      <div class="card-body" style="width:100%">
-        <div class="row-between"><span class="card-title-row"><span class="card-title-icon">⭐</span>Chittak Pro</span>
-          <span class="pro-badge">PRO</span></div>
-        <p style="margin:6px 0 0">Ko'proq imkoniyat — kamroq tashvish:</p>
-        ${perks}
-        <button class="btn btn-sun" id="buy-pro-button">⭐ Chittak Pro olish</button>
-        <div class="row-between" style="margin-top:10px;gap:8px">
-          <span class="subtitle" style="margin:0">🎫 Token: <b>${formatNumber(stats.credits)} ta</b> · 1 natija = 1 token</span>
-          <button class="btn btn-ghost" id="buy-credit-button" style="width:auto;margin:0;padding:8px 12px">Token olish</button>
+    <div class="t-row">
+      <span class="t-row-icon is-sun">⭐</span>
+      <div class="t-row-body">
+        <b>Chittak Pro</b>
+        <small>Cheksiz tekshiruv, Claude AI esse tekshiruvi va Pro belgisi. Token: ${formatNumber(stats.credits)} ta · 1 natija = 1 token</small>
+        <div class="t-row-actions">
+          <button class="btn btn-ghost" id="buy-pro-button" type="button">⭐ Pro olish</button>
+          <button class="btn btn-ghost" id="buy-credit-button" type="button">🎫 Token olish</button>
         </div>
       </div>
     </div>`;
 }
 
+// Bosh sahifadagi «Pul hisobi» qatori — balans, karta va pul amallari (tugmalar id'si avvalgidek)
+function balanceRowHtml(stats) {
+  const canSell = Boolean(stats.payment_providers?.length);
+  const card = stats.card ? `Karta: ${escapeHtml(stats.card.number)}` : "Pul yechish uchun karta kiritilmagan";
+  return `
+    <div class="t-row">
+      <span class="t-row-icon">💳</span>
+      <div class="t-row-body">
+        <b>Pul hisobi · ${formatNumber(stats.balance || 0)} so'm</b>
+        <small>${
+          canSell
+            ? `Pullik testlardan tushadi${stats.commission_percent ? ` (platforma ulushi ${stats.commission_percent}%)` : ""}. `
+            : ""
+        }Pro'da AI esse tekshiruvi (har esse ${formatNumber(stats.pro_essay_price || 500)} so'm) shundan to'lanadi. ${card}.</small>
+        <div class="t-row-actions">
+          ${canSell ? `<button class="btn btn-ghost" id="topup-button" type="button">➕ To'ldirish</button>` : ""}
+          ${stats.balance > 0 ? `<button class="btn btn-ghost" id="withdraw-button" type="button">💸 Yechish</button>` : ""}
+          <button class="btn btn-ghost" id="card-settings-button" type="button">${stats.card ? "✏️ Karta" : "+ Karta qo'shish"}</button>
+          ${
+            stats.pending_payments
+              ? `<button class="btn btn-ghost" id="test-payments-button" type="button">🧾 Eski cheklar (${stats.pending_payments})</button>`
+              : ""
+          }
+        </div>
+      </div>
+    </div>`;
+}
+
+// Bosh sahifadagi «Oxirgi testlar»: 3 ta eng yangi test; test yo'q bo'lsa — qanday boshlash haqida qisqa yo'l-yo'riq
+function recentTestsHtml(tests) {
+  const recent = [...(tests || [])].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 3);
+  if (!recent.length) {
+    return `
+      <div class="t-section-head"><h3 class="t-section-title">Oxirgi testlar</h3></div>
+      <div class="t-empty-steps">
+        <b>Birinchi testingizni yarating</b>
+        <ol>
+          <li><span>1</span>Javoblar kalitini kiriting</li>
+          <li><span>2</span>Titulni chop eting yoki test kodini yuboring</li>
+          <li><span>3</span>Natijalar o'zi hisoblanadi</li>
+        </ol>
+      </div>`;
+  }
+  return `
+    <div class="t-section-head">
+      <h3 class="t-section-title">Oxirgi testlar</h3>
+      <button class="t-link" id="all-tests-button" type="button">Hammasi</button>
+    </div>
+    <div class="t-list">
+      ${recent
+        .map(
+          (test) => `
+        <button class="t-list-item" type="button" data-recent-test="${test.id}">
+          <span class="t-row-body">
+            <b>${escapeHtml(test.title)}</b>
+            <small>${escapeHtml(test.subject)} · ${test.students || 0} ta natija</small>
+          </span>
+          ${
+            test.status === "closed"
+              ? `<span class="badge badge-gray">Yopilgan</span>`
+              : `<span class="badge badge-green">Faol</span>`
+          }
+        </button>`
+        )
+        .join("")}
+    </div>`;
+}
+
 function drawTeacherDashboard(me, stats, tests) {
-  // "←" — kelgan joyiga (odatda bosh sahifa)
+  // "←" — bo'limlar menyusiga (Ta'lim muassasasi · O'qituvchi · O'quvchi)
+  // Natija hali yo'q bo'lsa foiz o'rniga «—»: «0%» o'quvchilar yomon ishlagandek ko'rinardi
+  const hasResults = Number(stats.students) > 0;
   showPage(`
-    ${pageHeader("Testlar")}
+    ${pageHeader("Bosh sahifa")}
+    <div class="teacher-home">
     <section class="hero-card">
       <div class="hero-brand"><img src="/img/chittak-icon.png" alt="">Chittak</div>
       <div class="hero-top">
@@ -13626,47 +13777,31 @@ function drawTeacherDashboard(me, stats, tests) {
       <div class="hero-stats">
         <div class="hero-stat"><b>${stats.tests}</b><small>testlar</small></div>
         <div class="hero-stat"><b>${stats.students}</b><small>o'quvchilar</small></div>
-        <div class="hero-stat"><b>${stats.avg}%</b><small>o'rtacha</small></div>
-        <div class="hero-stat is-sun"><b>${stats.max}%</b><small>eng yuqori</small></div>
+        <div class="hero-stat"><b>${hasResults ? `${stats.avg}%` : "—"}</b><small>o'rtacha</small></div>
+        <div class="hero-stat is-sun"><b>${hasResults ? `${stats.max}%` : "—"}</b><small>eng yuqori</small></div>
       </div>
+      ${hasResults ? "" : `<p class="hero-note">Natijalar birinchi test ishlangandan keyin chiqadi.</p>`}
       <button class="btn btn-sun" id="new-test-button" type="button">＋ Yangi test yaratish</button>
     </section>
-    <div class="card tone-peach" style="cursor:default">
-      <div class="card-body" style="width:100%">
-        <div class="row-between">
-          <span class="card-title-row"><span class="card-title-icon">💳</span>Pul hisobi</span>
-          <b>${formatNumber(stats.balance || 0)} so'm</b>
+    <div class="teacher-home-grid">
+      <section class="teacher-home-main">${recentTestsHtml(tests)}</section>
+      <section class="teacher-home-side">
+        <div class="t-section-head"><h3 class="t-section-title">Hisob</h3></div>
+        <div class="t-list">
+          ${balanceRowHtml(stats)}
+          ${proCardHtml(stats)}
+          ${stats.referral ? referralCardHtml(stats.referral) : ""}
         </div>
-        <p>${
-          stats.payment_providers?.length
-            ? `O'quvchilar Payme yoki Click orqali to'laydi — pul balansingizga tushadi${
-                stats.commission_percent ? ` (platforma ulushi ${stats.commission_percent}%)` : ""
-              }, so'ng uni kartangizga yechib olasiz.`
-            : "Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmoqda."
-        }</p>
-        <p class="subtitle" style="margin:4px 0 8px">${
-          stats.card ? `Pul yechish kartasi: <b>${escapeHtml(stats.card.number)}</b>` : "Pul yechish uchun karta kiritilmagan."
-        }</p>
-        <p class="subtitle" style="margin:0 0 8px">Chittak Pro'da bepul testning AI esse tekshiruvi (har esse — ${formatNumber(
-          stats.pro_essay_price || 500
-        )} so'm) shu hisobdan to'lanadi.</p>
-        <div class="contact-actions">
-          ${stats.payment_providers?.length ? `<button class="btn btn-ghost" id="topup-button">➕ To'ldirish</button>` : ""}
-          ${stats.balance > 0 ? `<button class="btn" id="withdraw-button">💸 Yechish</button>` : ""}
-          <button class="btn btn-ghost" id="card-settings-button">${stats.card ? "✏️ Karta" : "+ Karta qo'shish"}</button>
-          ${
-            stats.pending_payments
-              ? `<button class="btn" id="test-payments-button">🧾 Eski cheklar (${stats.pending_payments})</button>`
-              : ""
-          }
-        </div>
-      </div>
+      </section>
     </div>
-    ${proCardHtml(stats)}
-    ${stats.referral ? referralCardHtml(stats.referral) : ""}
+    </div>
   `);
 
   wireTeacherChrome("tests");
+  document.querySelectorAll("[data-recent-test]").forEach((item) => {
+    item.addEventListener("click", guarded(() => renderTestDetail(Number(item.dataset.recentTest))));
+  });
+  document.getElementById("all-tests-button")?.addEventListener("click", guarded(renderTeacherTests));
   document.getElementById("edit-name-button").addEventListener(
     "click",
     guarded(() => renderEditName(me, renderTeacherDashboard))
@@ -13932,7 +14067,20 @@ function renderTeacherTestList(tests) {
           </div>`
       )
       .join("") ||
-    `<p class="subtitle">${teacherTestsTab === "closed" ? "Yopilgan testlar yo'q" : "Hali testlar yo'q"}</p>`;
+    (teacherTestsTab === "closed"
+      ? `<div class="t-empty">
+           <span class="t-empty-icon">📋</span>
+           <b>Yopilgan testlar yo'q</b>
+           <p>Testni yakunlaganingizda u shu yerga o'tadi.</p>
+         </div>`
+      : `<div class="t-empty">
+           <span class="t-empty-icon">📋</span>
+           <b>Hali test yo'q</b>
+           <p>Javoblar kalitini kiritasiz — titul, test kodi va natijalar o'zi tayyor bo'ladi.</p>
+           <button class="btn" id="empty-new-test-button" type="button">＋ Yangi test yaratish</button>
+         </div>`);
+
+  document.getElementById("empty-new-test-button")?.addEventListener("click", () => renderNewTestKindChoice());
 
   container.querySelectorAll("[data-test-id]").forEach((card) => {
     card.addEventListener("click", guarded(() => renderTestDetail(Number(card.dataset.testId))));
@@ -14676,15 +14824,26 @@ function paidTestHint() {
 }
 
 function renderNewTestKindChoice(draft = {}, testType = "rash") {
+  // Payme/Click ulanmagan bo'lsa pullik testni server baribir qabul qilmaydi — karta «Tez orada» bo'lib, bosilmaydi.
+  // homeSnapshot hali yuklanmagan bo'lsa (noma'lum) — avvalgidek ochiq qoladi, saqlashda tekshiriladi.
+  const paidOff = Boolean(homeSnapshot) && !homeSnapshot.payment_providers?.length;
   showPage(`
     ${pageHeader("Yangi test")}
-    <h3 style="margin:4px 0 4px">O'quvchilardan test uchun pul olasizmi?</h3>
-    <p class="subtitle" style="margin:0 0 14px">Keyin ham o'zgartirish mumkin.</p>
-    ${roleCard("kind-paid", "💰", "PULLIK TEST", paidTestHint())}
-    ${roleCard("kind-free", "🆓", "BEPUL TEST", "O'quvchilar bepul ishlaydi — har bir natija uchun sizdan 1 token")}
+    <h2 class="kind-question">O'quvchilardan test uchun pul olasizmi?</h2>
+    <p class="subtitle" style="margin:0 0 16px">Keyin ham o'zgartirish mumkin.</p>
+    ${roleCard("kind-free", "🆓", "Bepul test", "O'quvchilar bepul ishlaydi. Har bir natija uchun sizdan 1 token yechiladi.")}
+    ${
+      paidOff
+        ? `<div class="card role-card is-disabled" aria-disabled="true">
+             <div class="card-icon">💰</div>
+             <div class="card-body"><h3>Pullik test <span class="badge badge-soon">Tez orada</span></h3>
+               <p>O'quvchilar to'lab ishlaydi. Payme va Click ulanayapti — tayyor bo'lganda shu yerda ochiladi.</p></div>
+           </div>`
+        : roleCard("kind-paid", "💰", "Pullik test", paidTestHint())
+    }
   `);
   wireTeacherChrome("create");
-  document.querySelector('[data-action="kind-paid"]').addEventListener("click", () =>
+  document.querySelector('[data-action="kind-paid"]')?.addEventListener("click", () =>
     renderNewTestForm(testType, { ...draft, paid: true })
   );
   document.querySelector('[data-action="kind-free"]').addEventListener("click", () =>
@@ -14764,7 +14923,8 @@ function renderNewTestForm(testType, draft = {}) {
       </div>
     </div>
 
-    <input class="input" id="field-title" placeholder="Test nomini kiriting" value="${escapeHtml(draft.title || "")}" />
+    <label class="field-label" for="field-title" style="margin-top:0">Test nomi</label>
+    <input class="input" id="field-title" placeholder="Masalan: 7-A Algebra, 2-chorak" value="${escapeHtml(draft.title || "")}" />
 
     <div>
       <label class="field-label" for="field-type">Test turi</label>
@@ -14911,11 +15071,11 @@ function renderNewTestForm(testType, draft = {}) {
 
     <!-- Offline (titulli) testda vaqt kerak emas — o'quvchilar sinfda qog'ozda ishlaydi -->
     <div style="display:${offline ? "none" : "block"}">
-      <label class="field-label" for="field-start-time">Boshlanish vaqti (ixtiyoriy)</label>
-      <input class="input" id="field-start-time" type="datetime-local" value="${offline ? "" : draft.startTime || ""}" />
-
-      <label class="field-label" for="field-end-time">Tugash vaqti (ixtiyoriy)</label>
-      <input class="input" id="field-end-time" type="datetime-local" value="${offline ? "" : draft.endTime || ""}" />
+      <div class="date-field-pair">
+        ${dateFieldHtml("field-start-time", "Boshlanishi", offline ? "" : draft.startTime || "")}
+        ${dateFieldHtml("field-end-time", "Tugashi", offline ? "" : draft.endTime || "")}
+      </div>
+      <p class="subtitle" style="margin:6px 0 0">Ixtiyoriy — bo'sh qoldirsa ham bo'ladi.</p>
 
       <label class="field-label" for="field-duration">Davomiyligi (daqiqa)</label>
       <input class="input" id="field-duration" type="number" min="1"
@@ -14958,7 +15118,7 @@ function renderNewTestForm(testType, draft = {}) {
         <div style="flex:1">
           <label class="field-label" for="field-test-count">${offline ? "Nechta test savoli?" : "Test savollari"}</label>
           <input class="input" id="field-test-count" type="number" min="0" max="${offline ? OFFLINE_MAX_QUESTIONS : 300}" value="${testCount}"
-                 ${offline || ownRashFormat ? `placeholder="masalan 25"` : ""} style="margin:0" />
+                 ${offline || ownRashFormat ? `placeholder="25"` : ""} style="margin:0" />
         </div>
         <div style="flex:1">
           <label class="field-label" for="field-option-count">Variantlar</label>
@@ -14996,6 +15156,7 @@ function renderNewTestForm(testType, draft = {}) {
   `);
 
   wireTeacherChrome("create");
+  wireDateFields(appElement);
 
   // Forma to'ldirila boshlansa — tasodifan chiqib ketishdan himoya yoqiladi
   // (sahifaning o'ziga ulanadi: #app boshqa sahifalarda ham qoladi)
@@ -15525,7 +15686,7 @@ let newTestCanSell = false; // pullik test sotish mumkinmi (Payme/Click ulangan)
 async function saveNewTest() {
   const titleValue = document.getElementById("field-title").value.trim();
   if (titleValue.length < 2) {
-    throw new Error("Test nomini kiriting");
+    throw fieldError("field-title", "Test nomini kiriting — o'quvchilar uni ro'yxatda ko'radi");
   }
 
   // Oflayn testda kanal bo'limi umuman yo'q (o'quvchi ilovaga kirmaydi)
@@ -15533,14 +15694,14 @@ async function saveNewTest() {
   const channelValue = document.getElementById("field-channel")?.value.trim() || "";
 
   if (requireChannel && channelValue.length < 2) {
-    throw new Error("Kanal nomini kiriting (masalan @kanalingiz)");
+    throw fieldError("field-channel", "Kanal nomini kiriting (masalan @kanalingiz)");
   }
 
   const isPaid = document.getElementById("price-toggle").dataset.value === "paid";
   const price = isPaid ? Number(document.getElementById("field-price").value) || 0 : 0;
 
   if (isPaid && price <= 0) {
-    throw new Error("Pullik test uchun narxini kiriting");
+    throw fieldError("field-price", "Pullik test uchun narxini kiriting");
   }
   if (isPaid) checkPrice(price);
   if (isPaid && !newTestCanSell) {
@@ -15560,8 +15721,7 @@ async function saveNewTest() {
     throw new Error("45. Esse bo'yicha tanlang: essesiz, o'qituvchi baholaydi yoki AI orqali tekshirish");
   }
   if (essayShown && (essayByTeacher || essayByAi) && !essayTopic) {
-    document.getElementById("field-essay-topic")?.focus();
-    throw new Error("Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi");
+    throw fieldError("field-essay-topic", "Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi");
   }
   // Bepul testda AI esse puli: o'qituvchi (balansidan) yoki o'quvchi (testdan oldin Payme/Click orqali)
   const essayFeePayer =

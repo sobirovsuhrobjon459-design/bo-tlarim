@@ -1295,3 +1295,15 @@ html.web-mode body:has(.lp) {
     grid-column: 1 / -1;
   }
 }
+
+/* Kompyuterda o'qituvchi bosh sahifasi kengroq: chapda oxirgi testlar, o'ngda «Hisob» */
+@media (min-width: 1180px) {
+  html.web-signed-in #app:has(.teacher-home) {
+    max-width: 1080px;
+  }
+
+  html.web-signed-in .teacher-home-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
