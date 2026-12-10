@@ -224,6 +224,7 @@ from .database import (
     WithdrawalRequestIn,
     SheetImage,
     EssayImage,
+    AiReview,
     TestPdfPage,
     PupilAccount,
     PupilLoginIn,
@@ -8290,6 +8291,7 @@ def delete_my_account(body: AccountDeleteIn, user: User = Depends(get_current_us
             member.left_at = now
         member.phone = member.passport = None
         member.birth_date = None
+    db.execute(delete(AiReview).where(AiReview.user_id == user.id))
     db.execute(
         update(AppSession).where(AppSession.user_id == user.id, AppSession.revoked_at.is_(None)).values(revoked_at=now),
         execution_options={"synchronize_session": False},
@@ -9021,6 +9023,129 @@ def topup_balance(body: BalanceTopUpIn, teacher: Teacher = Depends(get_current_t
     db.add(purchase)
     db.commit()
     return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(body.provider, purchase, body.amount)}
+
+
+# ---------- AI maslahatchi: esse va yozma ishlarni tekshirish ----------
+# O'qituvchi istalgan yozma ishning matnini (yoki qo'lyozma rasmini) yuboradi. Faqat Chittak Pro'da,
+# har tekshiruv — AI_ADVISOR_PRICE so'm o'qituvchi balansidan; AI xato bersa pul qaytariladi.
+
+AI_ADVISOR_PRICE = 500
+AI_ADVISOR_TEXT_MAX = 10_000
+AI_ADVISOR_PHOTOS_PER_DAY = 30  # rasm o'qish bepul, shuning uchun kunlik chegara bor
+_advisor_photo_uses: dict[tuple[int, date], int] = {}
+
+
+class AiReviewIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=100)
+    task: str = Field(default="", max_length=1000)
+    text: str = Field(min_length=1, max_length=AI_ADVISOR_TEXT_MAX)
+    max_score: int = Field(default=10, ge=1, le=100)
+
+
+class AiReviewPhotoIn(BaseModel):
+    image: str = Field(min_length=30, max_length=6_000_000)
+
+
+def _advisor_teacher(db: Session, user: User) -> Teacher:
+    """AI maslahatchidan foydalana oladigan o'qituvchi: AI ulangan, Pro faol, balans yetarli."""
+
+    from .ai_reader import essay_ai_enabled
+
+    if not essay_ai_enabled():
+        raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
+    teacher = ensure_school_teacher(db, user)
+    if not teacher:
+        raise HTTPException(status_code=403, detail="AI maslahatchi o'qituvchilar uchun — avval «O'qituvchi» bo'limida ro'yxatdan o'ting")
+    if not _subscription_active(teacher):
+        raise HTTPException(status_code=402, detail="AI maslahatchi — Chittak Pro imkoniyati. «O'qituvchi» bo'limidagi «Chittak Pro» kartasidan Pro oling")
+    if teacher.balance < AI_ADVISOR_PRICE:
+        raise HTTPException(status_code=402, detail=(
+            f"Balansingizda mablag' yetarli emas — bitta tekshiruv {AI_ADVISOR_PRICE} so'm. "
+            "«O'qituvchi» bo'limida «Pul hisobi» → «To'ldirish»"))
+    return teacher
+
+
+def _ai_review_view(review: AiReview) -> dict:
+    return {"id": review.id, "subject": review.subject, "task": review.task, "text": review.text,
+            "max_score": review.max_score, "created_at": review.created_at, **json.loads(review.result)}
+
+
+@app.get("/api/ai-advisor")
+def ai_advisor_home(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bo'lim sahifasi: foydalanish mumkinmi, narx, balans va oxirgi tekshiruvlar."""
+
+    from .ai_reader import essay_ai_enabled
+
+    teacher = ensure_school_teacher(db, user)
+    reviews = db.scalars(
+        select(AiReview).where(AiReview.user_id == user.id).order_by(AiReview.id.desc()).limit(20)
+    ).all()
+    return {
+        "enabled": essay_ai_enabled(), "price": AI_ADVISOR_PRICE, "text_max": AI_ADVISOR_TEXT_MAX,
+        "is_teacher": teacher is not None, "pro": bool(teacher and _subscription_active(teacher)),
+        "balance": teacher.balance if teacher else 0,
+        "history": [
+            {"id": item.id, "subject": item.subject, "title": (item.task or item.text)[:80],
+             "score": json.loads(item.result)["score"], "max_score": item.max_score, "created_at": item.created_at}
+            for item in reviews
+        ],
+    }
+
+
+@app.get("/api/ai-advisor/{review_id}")
+def ai_advisor_review(review_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    review = db.get(AiReview, review_id)
+    if not review or review.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Tekshiruv topilmadi")
+    return _ai_review_view(review)
+
+
+@app.post("/api/ai-advisor")
+def ai_advisor_check(body: AiReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from .ai_advisor import review_work
+    from .ai_reader import AIReadError
+
+    work = body.text.strip()
+    if len(work) < 20:
+        raise HTTPException(status_code=422, detail="Ish matni juda qisqa — kamida 20 belgi yozing")
+    teacher = _advisor_teacher(db, user)
+    if not withdraw_balance(teacher, AI_ADVISOR_PRICE):
+        raise HTTPException(status_code=402, detail="Balansingizda mablag' yetarli emas")
+    user_id = user.id
+    db.commit()  # pul yechildi — AI javobini kutayotganda baza band bo'lib turmasin
+    try:
+        result = review_work(body.subject.strip(), body.task.strip(), work, body.max_score)
+    except Exception as error:  # nima bo'lsa ham natija yo'q — pul qaytariladi
+        add_balance(teacher, AI_ADVISOR_PRICE)
+        db.commit()
+        if not isinstance(error, AIReadError):
+            raise
+        raise HTTPException(status_code=502, detail=f"AI tekshira olmadi: {error}. Pul qaytarildi") from error
+    review = AiReview(user_id=user_id, subject=body.subject.strip(), task=body.task.strip(), text=work,
+                      max_score=body.max_score, result=json.dumps(result, ensure_ascii=False))
+    db.add(review)
+    db.commit()
+    return {**_ai_review_view(review), "charged": AI_ADVISOR_PRICE}
+
+
+@app.post("/api/ai-advisor/photo")
+def ai_advisor_photo(body: AiReviewPhotoIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Qo'lda yozilgan ishning bitta sahifasi rasmi → matn (o'qituvchi tekshirib, keyin yuboradi)."""
+
+    from .ai_reader import AIReadError, transcribe_essay
+
+    if not re.match(r"^data:image/(jpeg|png|webp);base64,", body.image):
+        raise HTTPException(status_code=422, detail="Rasm formati noto'g'ri (JPEG yoki PNG yuklang)")
+    _advisor_teacher(db, user)
+    key = (user.id, utcnow().date())
+    if _advisor_photo_uses.get(key, 0) >= AI_ADVISOR_PHOTOS_PER_DAY:
+        raise HTTPException(status_code=429, detail="Bugungi rasm o'qish chegarasi tugadi — matnni qo'lda kiriting")
+    _advisor_photo_uses[key] = _advisor_photo_uses.get(key, 0) + 1
+    db.commit()
+    try:
+        return {"text": transcribe_essay("Yozma ish", body.image)}
+    except AIReadError as error:
+        raise HTTPException(status_code=502, detail=f"Rasmni o'qib bo'lmadi: {error}") from error
 
 
 @app.post("/api/teacher/tests/{test_id}/broadcast")

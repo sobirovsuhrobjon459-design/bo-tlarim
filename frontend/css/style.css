@@ -5695,3 +5695,45 @@ html.guide-open body {
 .asg-flip-face small { color: var(--color-text-muted); }
 .asg-flip-face.is-back { transform: rotateY(180deg); background: rgba(0, 168, 68, 0.08); border-color: rgba(0, 168, 68, 0.35); }
 @media (prefers-reduced-motion: reduce) { .asg-flip-inner { transition: none; } }
+
+/* ---------- AI maslahatchi ---------- */
+.adv-intro { margin: 4px 0 14px; color: var(--color-text-muted); font-size: 14px; line-height: 1.5; }
+.adv-row { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.adv-photo { display: block; text-align: center; margin-bottom: 8px; cursor: pointer; }
+.adv-balance { margin: 8px 0; text-align: center; font-size: 12.5px; color: var(--color-text-muted); }
+.adv-notice, .adv-score, .adv-mistake, .adv-work {
+  margin-bottom: 10px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.adv-notice p { margin: 0 0 10px; line-height: 1.5; }
+.adv-score b { display: block; font-size: 30px; }
+.adv-score small { display: block; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.adv-score p { margin: 8px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.adv-list { margin: 0; padding-left: 20px; line-height: 1.6; overflow-wrap: anywhere; }
+.adv-mistake > * { display: block; overflow-wrap: anywhere; }
+.adv-mistake del { color: #d93636; }
+.adv-mistake ins { margin-top: 4px; text-decoration: none; font-weight: 700; color: #0a8a3c; }
+.adv-mistake small { margin-top: 4px; color: var(--color-text-muted); }
+.adv-work { margin-top: 14px; }
+.adv-work p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.adv-history {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adv-history span { flex: 1; min-width: 0; }
+.adv-history b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adv-history small { color: var(--color-text-muted); }

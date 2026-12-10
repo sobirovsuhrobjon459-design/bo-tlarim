@@ -455,7 +455,7 @@ def _parse_essay(text: str, max_score: int) -> tuple[int, str]:
     return max(0, min(max_score, score)), comment[:2000]
 
 
-def _essay_with_claude(system: str, user_text: str) -> str:
+def _essay_with_claude(system: str, user_text: str, schema: dict = ESSAY_SCHEMA) -> str:
     import anthropic
 
     try:
@@ -465,7 +465,7 @@ def _essay_with_claude(system: str, user_text: str) -> str:
             system=system,
             messages=[{"role": "user", "content": user_text}],
             # Baholash — mulohaza talab qiladi, lekin bitta esse: o'rtacha chuqurlik yetarli
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": ESSAY_SCHEMA}},
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
         )

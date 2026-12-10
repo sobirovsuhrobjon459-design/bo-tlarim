@@ -529,6 +529,21 @@ class EssayImage(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class AiReview(Base):
+    """AI maslahatchi tekshirgan yozma ish: o'qituvchi natijani keyin ham ochib ko'ra oladi."""
+
+    __tablename__ = "ai_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(100))
+    task: Mapped[str] = mapped_column(Text, default="")
+    text: Mapped[str] = mapped_column(Text)
+    max_score: Mapped[int]
+    result: Mapped[str] = mapped_column(Text)  # JSON: score, summary, strengths, mistakes, advice
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class PupilAccount(Base):
     """
     Maktab o'quvchisining ilovaga kirishi: o'quvchi maktabini topadi, login va parol bilan kiradi.

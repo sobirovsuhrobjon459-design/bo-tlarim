@@ -1615,6 +1615,9 @@ function renderSkeleton(activeTab) {
 
 // Bosh sahifadagi rol ikonkalari (emoji o'rniga — har qurilmada bir xil chiqadi)
 const ROLE_ICONS = {
+  advisor: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+    stroke-linecap="round" stroke-linejoin="round"><path d="M11 4 12.8 9.2 18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8L11 4Z"/>
+    <path d="M18.5 3v4M16.5 5h4M18.5 17v4M16.5 19h4"/></svg>`,
   student: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
     stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5Z"/>
     <path d="M6 12v5c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-5"/></svg>`,
@@ -1808,6 +1811,7 @@ function renderHome(userName, backendOk) {
       ${homeTile('data-action="school-folder"', ROLE_ICONS.school, "Ta'lim muassasasi", "Maktab, kurs, to'garak")}
       ${homeTile('data-action="teacher"', ROLE_ICONS.teacher, "O'qituvchi", "Testlar, titul, natijalar")}
       ${homeTile('data-action="student"', ROLE_ICONS.student, "O'quvchi", "Test ishlash, natijalar")}
+      ${homeTile('data-action="ai-advisor"', ROLE_ICONS.advisor, "AI maslahatchi", "Esse va yozma ish tekshiruvi")}
       ${isAdmin ? homeTile('data-action="admin"', ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv") : ""}
     </div>
 
@@ -1824,6 +1828,7 @@ function renderHome(userName, backendOk) {
   document.querySelector('[data-action="school-folder"]').addEventListener("click", guarded(() => withChannelGate(renderSchoolFolder)));
   document.querySelector('[data-action="teacher"]').addEventListener("click", guarded(() => withChannelGate(enterTeacherArea)));
   document.querySelector('[data-action="student"]').addEventListener("click", guarded(() => withChannelGate(renderStudentHome)));
+  document.querySelector('[data-action="ai-advisor"]').addEventListener("click", guarded(() => withChannelGate(renderAiAdvisor)));
   document.querySelector('[data-action="admin"]')?.addEventListener(
     "click",
     guarded(async () => {
@@ -13175,6 +13180,156 @@ async function fetchProtectedImage(path) {
   if (!response.ok) throw new Error("Chek rasmini olib bo'lmadi");
 
   return URL.createObjectURL(await response.blob());
+}
+
+/* ---------- AI maslahatchi: esse va yozma ishlarni tekshirish ----------
+  O'qituvchi ish matnini yozadi (yoki qo'lyozma rasmidan o'qitadi) — AI ball, xulosa, yutuqlar, xatolar va
+  maslahat beradi. Chittak Pro, har tekshiruv pullik. Yozilgan matn sahifadan chiqib qaytganda saqlanib turadi.
+*/
+const advisorDraft = { subject: "Ona tili va adabiyot", maxScore: 10, task: "", text: "" };
+
+async function renderAiAdvisor() {
+  const data = await api("/api/ai-advisor");
+  let notice = "";
+  if (!data.enabled) notice = "AI hali ulanmagan — administrator API kalitini sozlashi kerak.";
+  else if (!data.is_teacher) notice = "AI maslahatchi o'qituvchilar uchun. Avval «O'qituvchi» bo'limida ro'yxatdan o'ting.";
+  else if (!data.pro) notice = "AI maslahatchi — Chittak Pro imkoniyati. «O'qituvchi» bo'limidagi «Chittak Pro» kartasidan Pro oling.";
+  else if (data.balance < data.price) notice = `Balansda mablag' yetarli emas. «O'qituvchi» bo'limida «Pul hisobi» → «To'ldirish».`;
+
+  const history = data.history.map((item) => `
+    <button type="button" class="adv-history" data-review="${item.id}">
+      <span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.subject)}</small></span>
+      <strong>${item.score} / ${item.max_score}</strong>
+    </button>`).join("");
+
+  showPage(`
+    ${pageHeader("AI maslahatchi")}
+    <p class="adv-intro">Esse yoki yozma ishni yuboring — AI ball qo'yadi, xatolarini ko'rsatadi va maslahat beradi.</p>
+    ${notice ? `
+      <div class="adv-notice">
+        <p>${notice}</p>
+        ${data.enabled ? `<button type="button" class="btn btn-ghost" id="adv-teacher">O'qituvchi bo'limiga o'tish</button>` : ""}
+      </div>` : `
+      <div class="adv-row">
+        <label><span class="field-label">Fan</span>
+          <select class="input" id="adv-subject">
+            ${SUBJECTS.map((name) => `<option ${name === advisorDraft.subject ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
+          </select>
+        </label>
+        <label><span class="field-label">Maksimal ball</span>
+          <select class="input" id="adv-max">
+            ${[5, 10, 24, 100].map((value) => `<option ${value === advisorDraft.maxScore ? "selected" : ""}>${value}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+      <label class="field-label" for="adv-task">Mavzu yoki topshiriq sharti</label>
+      <input class="input" id="adv-task" maxlength="1000" placeholder="Masalan: Ona yurt" value="${escapeHtml(advisorDraft.task)}">
+      <label class="field-label" for="adv-text">O'quvchining ishi</label>
+      <textarea class="input" id="adv-text" rows="10" maxlength="${data.text_max}" placeholder="Matnni shu yerga yozing yoki qo'ying">${escapeHtml(advisorDraft.text)}</textarea>
+      <label class="btn btn-ghost adv-photo">
+        <span id="adv-photo-label">📷 Qo'lyozma rasmidan o'qish</span>
+        <input type="file" id="adv-photo" accept="image/*" hidden>
+      </label>
+      <button type="button" class="btn" id="adv-check">Tekshirish · ${formatNumber(data.price)} so'm</button>
+      <p class="adv-balance">Balans: ${formatNumber(data.balance)} so'm</p>`}
+    ${history ? `<p class="section-label">OLDINGI TEKSHIRUVLAR</p>${history}` : ""}
+  `);
+
+  document.querySelector('[data-action="back"]').addEventListener("click", guarded(loadHome));
+  document.getElementById("adv-teacher")?.addEventListener("click", guarded(enterTeacherArea));
+  document.querySelectorAll("[data-review]").forEach((button) =>
+    button.addEventListener("click", guarded(async () => renderAiReview(await api(`/api/ai-advisor/${button.dataset.review}`))))
+  );
+  if (notice) return;
+
+  const textField = document.getElementById("adv-text");
+  const remember = () => {
+    advisorDraft.subject = document.getElementById("adv-subject").value;
+    advisorDraft.maxScore = Number(document.getElementById("adv-max").value);
+    advisorDraft.task = document.getElementById("adv-task").value;
+    advisorDraft.text = textField.value;
+  };
+  ["adv-subject", "adv-max", "adv-task", "adv-text"].forEach((id) =>
+    document.getElementById(id).addEventListener("input", remember)
+  );
+
+  document.getElementById("adv-photo").addEventListener("change", guarded(async (event) => {
+    const input = event.target;
+    const file = input.files[0];
+    if (!file) return;
+    const label = document.getElementById("adv-photo-label");
+    label.textContent = "Rasm o'qilyapti…";
+    input.disabled = true;
+    try {
+      const result = await api("/api/ai-advisor/photo", { method: "POST", body: { image: await compressImage(file) } });
+      if (!textField.isConnected) return;
+      if (!result.text) {
+        showToast("Rasmda qo'lyozma matn topilmadi");
+        return;
+      }
+      textField.value = [textField.value.trim(), result.text].filter(Boolean).join("\n\n").slice(0, data.text_max);
+      remember();
+      showToast("Matn o'qildi — tekshirib ko'ring");
+    } finally {
+      label.textContent = "📷 Qo'lyozma rasmidan o'qish";
+      input.disabled = false;
+      input.value = "";
+    }
+  }));
+
+  document.getElementById("adv-check").addEventListener("click", guarded(async (event) => {
+    const button = event.currentTarget;
+    remember();
+    if (advisorDraft.text.trim().length < 20) {
+      showToast("Ish matni juda qisqa — kamida 20 belgi yozing");
+      return;
+    }
+    const title = button.textContent;
+    button.textContent = "AI tekshiryapti… (30 soniyagacha)";
+    try {
+      const review = await api("/api/ai-advisor", {
+        method: "POST",
+        body: {
+          subject: advisorDraft.subject, max_score: advisorDraft.maxScore,
+          task: advisorDraft.task, text: advisorDraft.text,
+        },
+      });
+      advisorDraft.text = "";
+      // Boshqa sahifaga o'tib ketgan bo'lsa — natija tarixda turadi
+      if (button.isConnected) renderAiReview(review);
+      else showToast("AI tekshiruvi tayyor — «AI maslahatchi» bo'limida");
+    } finally {
+      button.textContent = title;
+    }
+  }));
+}
+
+function renderAiReview(review) {
+  const list = (title, items) =>
+    items.length ? `<p class="section-label">${title}</p><ul class="adv-list">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "";
+  showPage(`
+    ${pageHeader("Tekshiruv natijasi")}
+    <div class="adv-score">
+      <b>${review.score} / ${review.max_score}</b>
+      <small>${escapeHtml(review.subject)}${review.task ? ` · ${escapeHtml(review.task)}` : ""}</small>
+      <p>${escapeHtml(review.summary)}</p>
+    </div>
+    ${list("YUTUQLAR", review.strengths)}
+    ${review.mistakes.length ? `
+      <p class="section-label">XATOLAR (${review.mistakes.length})</p>
+      ${review.mistakes.map((item) => `
+        <div class="adv-mistake">
+          <del>${escapeHtml(item.quote)}</del>
+          <ins>${escapeHtml(item.fix)}</ins>
+          <small>${escapeHtml(item.why)}</small>
+        </div>`).join("")}` : ""}
+    ${list("MASLAHATLAR", review.advice)}
+    <details class="adv-work"><summary>Ish matni</summary><p>${escapeHtml(review.text)}</p></details>
+    <p class="adv-balance">Bu faqat AI taxmini — yakuniy bahoni o'qituvchi qo'yadi.</p>
+    <button type="button" class="btn" id="adv-new">Yangi ish tekshirish</button>
+  `);
+  document.querySelector('[data-action="back"]').addEventListener("click", guarded(renderAiAdvisor));
+  document.getElementById("adv-new").addEventListener("click", guarded(renderAiAdvisor));
 }
 
 /* ---------- 3) O'quvchi oqimi ---------- */
