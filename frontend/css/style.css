@@ -4510,7 +4510,7 @@ html.guide-open body {
 
 .subj-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
 }
 .subj-tile {
@@ -4590,7 +4590,7 @@ html.guide-open body {
 }
 .subj-hero-stats b { display: block; font-size: 18px; }
 
-.subj-tasks { display: grid; gap: 8px; }
+.subj-tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* uzun nom tugmani surib chiqarmasin */
 .subj-task {
   display: flex;
   align-items: center;
@@ -4668,3 +4668,177 @@ html.guide-open body {
   text-align: center;
 }
 .subj-empty small { color: var(--color-text-muted); }
+
+/* Fokus kartasi: umumiy progress halqasi + «Keyingi qadam» */
+.subj-focus {
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface, #fff);
+}
+.subj-focus-top { display: flex; gap: 14px; align-items: center; }
+.subj-focus-text { min-width: 0; flex: 1; }
+.subj-focus-text > b { display: block; font-size: 16px; }
+.subj-focus-text > small { color: var(--color-text-muted); font-size: 13px; }
+.subj-ring { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.subj-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.subj-ring circle { fill: none; stroke-width: 3.6; }
+.subj-ring-bg { stroke: rgba(0, 168, 68, 0.14); }
+.subj-ring-fg { stroke: var(--color-primary); stroke-linecap: round; transition: stroke-dasharray 0.6s ease; }
+.subj-ring b { position: relative; font-size: 15px; color: var(--color-primary-dark); }
+[data-theme="dark"] .subj-ring b { color: var(--color-primary); }
+.subj-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.subj-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(107, 114, 128, 0.12);
+  color: var(--color-text-muted);
+}
+.subj-chip.is-soon { background: rgba(240, 138, 36, 0.16); color: #b8620e; }
+.subj-chip.is-late { background: rgba(229, 72, 77, 0.14); color: #c62a2f; }
+.subj-next {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 0;
+  border-left: 4px solid var(--subj);
+  border-radius: 14px;
+  background: var(--subj-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.subj-next-kicker { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--subj-ink); margin-bottom: 6px; }
+.subj-next-row { display: flex; align-items: center; gap: 12px; }
+.subj-next .subj-task-icon { background: var(--color-surface, #fff); }
+.subj-next .subj-task-text small { color: var(--subj-ink); }
+/* Keyingi qadam nomi 2 qatorgacha ko'rinadi (telefonda kesilib qolmasin) */
+.subj-next .subj-task-text b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Darslar lentasi — gorizontal suriladi */
+.subj-lessons {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.subj-lessons::-webkit-scrollbar { display: none; }
+.subj-lesson {
+  flex: none;
+  min-width: 118px;
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--subj);
+  border-radius: 14px;
+  background: var(--color-surface, #fff);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.subj-lesson small { display: block; font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
+.subj-lesson b { display: block; font-size: 14px; white-space: nowrap; }
+.subj-lesson i {
+  font-style: normal;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--subj);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.subj-lesson.is-live { background: var(--subj-bg); border-color: var(--subj); }
+.subj-lesson.is-past { opacity: 0.55; }
+.subj-lesson:disabled { cursor: default; }
+
+/* Plitka qo'shimchalari */
+.subj-tile-teacher { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subj-tile-foot { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subj-tile-flags { display: flex; align-items: center; gap: 6px; }
+.subj-today {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--subj);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.subj-badge.is-calm { background: #f08a24; }
+
+/* Tanlangan fan */
+.subj-hero-next {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 13px;
+}
+.subj-filter {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 2px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(107, 114, 128, 0.1);
+}
+.subj-filter button {
+  flex: 1;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.subj-filter button.active { background: var(--color-surface, #fff); color: var(--color-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+.subj-filter i {
+  font-style: normal;
+  margin-left: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(107, 114, 128, 0.14);
+  font-size: 11px;
+}
+.subj-none { margin: 14px 2px 0; color: var(--color-text-muted); }
+.subj-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--color-primary-dark);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.subj-score.is-good { background: rgba(0, 168, 68, 0.12); color: var(--color-primary-dark); }
+.subj-score.is-mid { background: rgba(240, 138, 36, 0.16); color: #b8620e; }
+.subj-score.is-low { background: rgba(229, 72, 77, 0.14); color: #c62a2f; }
+.subj-results {
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface, #fff);
+  overflow: hidden;
+}
+.subj-result { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.subj-result + .subj-result { border-top: 1px solid var(--color-border); }
+.subj-result-bar { flex: none; width: 64px; height: 6px; border-radius: 3px; background: rgba(107, 114, 128, 0.14); overflow: hidden; }
+.subj-result-bar i { display: block; height: 100%; border-radius: 3px; background: var(--color-text-muted); }
+.subj-result-bar.is-good i { background: var(--color-primary); }
+.subj-result-bar.is-mid i { background: #f08a24; }
+.subj-result-bar.is-low i { background: #e5484d; }
+.subj-result-pct { flex: none; width: 40px; text-align: right; font-size: 14px; }
+.subj-result-pct.is-good { color: var(--color-primary-dark); }
+.subj-result-pct.is-mid { color: #b8620e; }
+.subj-result-pct.is-low { color: #c62a2f; }

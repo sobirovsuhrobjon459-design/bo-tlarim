@@ -6228,6 +6228,7 @@ function renderPupilSettings(login = "") {
 
 let pupilProfileTab = "info"; // o'quvchi kabinetida ochiq tab (qaytib kelganda o'sha tab turadi)
 let pupilSubjectKey = ""; // «Fanlarim» tabida tanlangan fan (qaytib kelganda o'sha fan ochiq turadi)
+let pupilSubjectFilter = "todo"; // tanlangan fan topshiriqlari filtri: todo / done / all
 
 async function renderPupilHome() {
   let me;
@@ -6334,7 +6335,15 @@ async function renderPupilHome() {
     <p class="section-label" style="margin-top:18px">DARS JADVALI</p>
     ${scheduleHtml}`;
 
-  // 📚 Fanlarim — fan plitkalari (2 ustun). Plitka bosilsa, o'sha fanning topshiriqlari pastda ochiladi.
+  // 📚 Fanlarim — o'quvchining o'quv markazi. G'oyalar: Google Classroom («To-do», muddat guruhlari),
+  // Khan Academy («Keyingi qadam»), Canvas (rangli fan kartalari), maktab ilovalari (bugungi darslar lentasi).
+  //   1) Fokus kartasi — umumiy progress halqasi, muddati o'tgan / 7 kun ichida / tekshirilmoqda soni va
+  //      eng shoshilinch topshiriq («Boshlash» bir bosishda).
+  //   2) Darslar lentasi — bugungi (tugagan bo'lsa, eng yaqin kungi) darslar; bosilsa, o'sha fan ochiladi.
+  //   3) Fan plitkalari — o'qituvchi, progress, bugun darsi borligi. Bitta fan bo'lsa, plitka ko'rsatilmaydi.
+  //   4) Tanlangan fan — ma'lumot, keyingi dars, filtr (Bajarish kerak / Bajarilgan / Hammasi),
+  //      muddat bo'yicha guruhlangan topshiriqlar va shu fandan so'nggi natijalar.
+  // Hammasi /api/pupil/me dan — qo'shimcha so'rov yo'q.
   // Fanlar: kurator belgilagan fanlar + topshirig'i bor, lekin ro'yxatda yo'q fanlar (fansiz topshiriq — «Boshqa»).
   const assignments = me.assignments || [];
   const subjectKey = (name) => String(name || "").trim().toLowerCase() || "_boshqa";
@@ -6345,66 +6354,194 @@ async function renderPupilHome() {
     if (!subjectMap.has(key)) subjectMap.set(key, { key, name: item.subject || "Boshqa", info: null, tasks: [] });
     subjectMap.get(key).tasks.push(item);
   });
-  const subjectList = [...subjectMap.values()].map((subject, index) => ({
-    ...subject,
-    color: index % 6,
-    pending: subject.tasks.filter((item) => !item.done).length,
-    done: subject.tasks.filter((item) => item.done).length,
-  }));
+
+  // Vaqt: hafta kuni 0 = dushanba (jadvaldagidek), daqiqalar "HH:MM" satri bilan solishtiriladi
+  const now = new Date();
+  const todayIndex = (now.getDay() + 6) % 7;
+  const nowTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const daysUntil = (iso) => Math.round((Date.parse(String(iso).slice(0, 10)) - Date.parse(todayIsoDate())) / 86400000);
+  // Dars necha kundan keyin: bugungi tugagan dars — keyingi haftaga
+  const slotOffset = (slot) => {
+    const offset = (slot.weekday - todayIndex + 7) % 7;
+    return offset === 0 && String(slot.end_time) <= nowTime ? 7 : offset;
+  };
+  const dayWord = (offset, slot) => (offset === 0 ? "bugun" : offset === 1 ? "ertaga" : String(slot.weekday_label || WEEKDAY_NAMES[slot.weekday]).toLowerCase());
+
+  const subjectList = [...subjectMap.values()].map((subject, index) => {
+    const slots = me.schedule
+      .filter((slot) => subjectKey(slot.subject) === subject.key)
+      .map((slot) => ({ slot, offset: slotOffset(slot) }))
+      .sort((a, b) => a.offset - b.offset || String(a.slot.start_time).localeCompare(String(b.slot.start_time)));
+    const next = slots[0] || null;
+    return {
+      ...subject,
+      color: index % 6,
+      pending: subject.tasks.filter((item) => !item.done).length,
+      done: subject.tasks.filter((item) => item.done).length,
+      overdue: subject.tasks.filter((item) => !item.done && item.due_on && daysUntil(item.due_on) < 0).length,
+      results: me.results.filter((item) => subjectKey(item.subject) === subject.key),
+      next: next
+        ? {
+            ...next.slot,
+            offset: next.offset,
+            // Dars hozir ketayotgan bo'lsa — «hozir», aks holda «ertaga, 08:30»
+            when:
+              next.offset === 0 && String(next.slot.start_time) <= nowTime
+                ? `hozir ketmoqda (${next.slot.start_time}–${next.slot.end_time})`
+                : `${dayWord(next.offset, next.slot)}, ${next.slot.start_time}`,
+          }
+        : null,
+      lessonToday: me.schedule.some((slot) => slot.weekday === todayIndex && subjectKey(slot.subject) === subject.key),
+    };
+  });
   // Bajarilmagani bor fanlar oldinda (tartib saqlanadi)
   subjectList.sort((a, b) => (b.pending > 0) - (a.pending > 0));
-  if (!subjectMap.has(pupilSubjectKey)) pupilSubjectKey = (subjectList.find((item) => item.pending) || subjectList[0] || {}).key || "";
+  const subjectByKey = new Map(subjectList.map((item) => [item.key, item]));
+  if (!subjectByKey.has(pupilSubjectKey)) pupilSubjectKey = (subjectList.find((item) => item.pending) || subjectList[0] || {}).key || "";
 
-  // Muddat yorlig'i: o'tgan / bugun / ertaga — qizil, 3 kungacha — sariq, keyin sana
+  // Muddat yorlig'i: o'tgan / bugun — qizil, ertaga va 3 kungacha — sariq, keyin sana
   const dueChip = (item) => {
     if (!item.due_on || item.done) return "";
-    const days = Math.round((Date.parse(item.due_on) - Date.parse(todayIsoDate())) / 86400000);
-    if (days < 0) return `<span class="subj-due is-late">muddati o'tgan</span>`;
+    const days = daysUntil(item.due_on);
+    if (days < 0) return `<span class="subj-due is-late">${-days} kun kechikdi</span>`;
     if (days === 0) return `<span class="subj-due is-late">bugun</span>`;
     if (days === 1) return `<span class="subj-due is-soon">ertaga</span>`;
     if (days <= 3) return `<span class="subj-due is-soon">${days} kun qoldi</span>`;
-    return `<span class="subj-due">${plainDate(item.due_on)}</span>`;
+    return `<span class="subj-due">${plainDate(item.due_on)} gacha</span>`;
   };
+  const levelOf = (percent) => (percent === null || percent === undefined ? "" : percent >= 80 ? "is-good" : percent >= 50 ? "is-mid" : "is-low");
+  const ringHtml = (percent, size = 64) => {
+    const value = Math.min(100, Math.max(0, Math.round(percent)));
+    return `
+      <span class="subj-ring" style="width:${size}px;height:${size}px">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle cx="18" cy="18" r="15.9155" class="subj-ring-bg"></circle>
+          <circle cx="18" cy="18" r="15.9155" class="subj-ring-fg" stroke-dasharray="${value} 100"></circle>
+        </svg>
+        <b>${value}%</b>
+      </span>`;
+  };
+  const markHtml = (subject) => `<span class="subj-mark">${escapeHtml(subject.name.slice(0, 2))}</span>`;
 
+  // 1) Fokus kartasi
+  const pendingAll = assignments.filter((item) => !item.done);
+  const doneAll = assignments.length - pendingAll.length;
+  const overdueAll = pendingAll.filter((item) => item.due_on && daysUntil(item.due_on) < 0).length;
+  const weekAll = pendingAll.filter((item) => item.due_on && daysUntil(item.due_on) >= 0 && daysUntil(item.due_on) <= 7).length;
+  const waitingAll = assignments.filter((item) => item.done && item.score === null).length;
+  const upNext = pendingAll[0]; // server muddat bo'yicha saralagan: kechikkan va eng yaqini birinchi
+  const upNextSubject = upNext ? subjectByKey.get(subjectKey(upNext.subject)) : null;
+  const focusChips = [
+    overdueAll ? `<span class="subj-chip is-late">⏰ ${overdueAll} ta kechikkan</span>` : "",
+    weekAll ? `<span class="subj-chip is-soon">📅 ${weekAll} ta 7 kun ichida</span>` : "",
+    waitingAll ? `<span class="subj-chip">⏳ ${waitingAll} ta tekshirilmoqda</span>` : "",
+  ].join("");
+  const focusHtml = assignments.length
+    ? `<div class="subj-focus">
+         <div class="subj-focus-top">
+           ${ringHtml((doneAll / assignments.length) * 100)}
+           <div class="subj-focus-text">
+             <b>${pendingAll.length ? `${pendingAll.length} ta topshiriq kutmoqda` : "Hammasi bajarildi! 🎉"}</b>
+             <small>${assignments.length} ta topshiriqdan ${doneAll} tasi bajarildi</small>
+             ${focusChips ? `<div class="subj-chips">${focusChips}</div>` : ""}
+           </div>
+         </div>
+         ${
+           upNext
+             ? `<button type="button" class="subj-next subj-c${upNextSubject ? upNextSubject.color : 0}" data-pupil-assignment="${upNext.id}">
+                  <span class="subj-next-kicker">KEYINGI QADAM</span>
+                  <span class="subj-next-row">
+                    <span class="subj-task-icon kind-${escapeHtml(upNext.kind)}">${(ASSIGNMENT_KIND_BY_ID[upNext.kind] || ASSIGNMENT_KINDS[0]).icon}</span>
+                    <span class="subj-task-text">
+                      <b>${escapeHtml(upNext.title)}</b>
+                      <small>${escapeHtml(upNext.subject || "Boshqa")} ${dueChip(upNext)}</small>
+                    </span>
+                    <span class="subj-go">Boshlash</span>
+                  </span>
+                </button>`
+             : ""
+         }
+       </div>`
+    : "";
+
+  // 2) Darslar lentasi — bugun dars qolgan bo'lsa bugungi, aks holda eng yaqin darsli kun
+  let lessonOffset = -1;
+  for (let offset = 0; offset < 7 && lessonOffset < 0; offset += 1) {
+    const day = (todayIndex + offset) % 7;
+    if (me.schedule.some((slot) => slot.weekday === day && (offset > 0 || String(slot.end_time) > nowTime))) lessonOffset = offset;
+  }
+  const lessonDay = lessonOffset < 0 ? -1 : (todayIndex + lessonOffset) % 7;
+  const lessonSlots = me.schedule.filter((slot) => slot.weekday === lessonDay);
+  const lessonsHtml = lessonSlots.length
+    ? `<p class="section-label" style="margin:16px 2px 8px">${
+         lessonOffset === 0 ? "BUGUNGI DARSLAR" : lessonOffset === 1 ? "ERTANGI DARSLAR" : `${escapeHtml(String(lessonSlots[0].weekday_label || WEEKDAY_NAMES[lessonDay]).toUpperCase())} DARSLARI`
+       }</p>
+       <div class="subj-lessons">
+         ${lessonSlots
+           .map((slot) => {
+             const subject = subjectByKey.get(subjectKey(slot.subject));
+             const live = lessonOffset === 0 && String(slot.start_time) <= nowTime && nowTime < String(slot.end_time);
+             const past = lessonOffset === 0 && String(slot.end_time) <= nowTime;
+             return `
+               <button type="button" class="subj-lesson subj-c${subject ? subject.color : 0} ${live ? "is-live" : ""} ${past ? "is-past" : ""}"
+                       ${subject ? `data-pupil-subject="${escapeHtml(subject.key)}"` : "disabled"}>
+                 <small>${escapeHtml(slot.start_time)}–${escapeHtml(slot.end_time)}${live ? ` <i>hozir</i>` : ""}</small>
+                 <b>${escapeHtml(slot.subject || "Dars")}</b>
+               </button>`;
+           })
+           .join("")}
+       </div>`
+    : "";
+
+  // 3) Fan plitkasi
   const subjectTileHtml = (subject) => {
     const total = subject.tasks.length;
     const percent = total ? Math.round((subject.done / total) * 100) : subject.info?.avg ?? 0;
+    const teacher = subject.info?.teachers?.[0] || "";
     const caption = total
       ? subject.pending
-        ? `${total} ta topshiriq`
-        : "Hammasi bajarildi"
+        ? `${subject.done}/${total} bajarildi`
+        : "Hammasi bajarildi ✓"
       : subject.info?.avg !== null && subject.info?.avg !== undefined
         ? `O'rtacha: ${subject.info.avg}%`
         : "Topshiriq yo'q";
     return `
       <button type="button" class="subj-tile subj-c${subject.color} ${subject.key === pupilSubjectKey ? "active" : ""}" data-pupil-subject="${escapeHtml(subject.key)}">
         <span class="subj-tile-top">
-          <span class="subj-mark">${escapeHtml(subject.name.slice(0, 2))}</span>
-          ${subject.pending ? `<span class="subj-badge">${subject.pending}</span>` : ""}
+          ${markHtml(subject)}
+          <span class="subj-tile-flags">
+            ${subject.lessonToday ? `<span class="subj-today">bugun dars</span>` : ""}
+            ${subject.pending ? `<span class="subj-badge ${subject.overdue ? "" : "is-calm"}">${subject.pending}</span>` : ""}
+          </span>
         </span>
         <b>${escapeHtml(subject.name)}</b>
-        <small>${caption}</small>
-        <span class="subj-bar"><i style="width:${Math.min(100, Math.max(0, percent))}%"></i></span>
+        <small class="subj-tile-teacher">${teacher ? `👤 ${escapeHtml(teacher)}` : "&nbsp;"}</small>
+        ${total || subject.info?.avg != null ? `<span class="subj-bar"><i style="width:${Math.min(100, Math.max(0, percent))}%"></i></span>` : ""}
+        <small class="subj-tile-foot">${caption}</small>
       </button>`;
   };
 
+  // 4) Tanlangan fan
   const subjectTaskHtml = (item) => {
     const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+    const percent = item.done && item.score !== null && item.points ? (item.score / item.points) * 100 : null;
     const state = item.done
       ? item.score === null
         ? `<span class="subj-score is-wait">⏳ tekshirilmoqda</span>`
-        : `<span class="subj-score">${item.points ? `${formatNumber(item.score)}/${item.points}` : "✓"}</span>`
+        : `<span class="subj-score ${levelOf(percent)}">${item.points ? `${formatNumber(item.score)}/${item.points}` : "✓"}</span>`
       : `<span class="subj-go">Boshlash</span>`;
     return `
       <button type="button" class="subj-task ${item.done ? "is-done" : ""}" data-pupil-assignment="${item.id}">
         <span class="subj-task-icon kind-${kind.id}">${kind.icon}</span>
         <span class="subj-task-text">
           <b>${escapeHtml(item.title)}</b>
-          <small>${escapeHtml(kind.label)}${item.done ? " · bajarildi" : ""} ${dueChip(item)}</small>
+          <small>${escapeHtml(kind.label)}${item.points && !item.done ? ` · ${item.points} ball` : ""}${item.done ? " · bajarildi" : ""} ${dueChip(item)}</small>
         </span>
         ${state}
       </button>`;
   };
+  const taskGroupHtml = (label, items) =>
+    items.length ? `<p class="section-label">${label} (${items.length})</p><div class="subj-tasks">${items.slice(0, 30).map(subjectTaskHtml).join("")}</div>` : "";
 
   const subjectDetailHtml = (subject) => {
     if (!subject) return "";
@@ -6417,39 +6554,98 @@ async function renderPupilHome() {
         ].filter(Boolean)
       : [];
     const stats = [
-      info && info.avg !== null ? [`${info.avg}%`, `o'rtacha (${info.tests} ta)`] : null,
+      info && info.avg !== null ? [`${info.avg}%`, `o'rtacha · ${info.tests} ta`] : null,
       info && info.attendance.rate !== null ? [`${info.attendance.rate}%`, "davomat"] : null,
       subject.tasks.length ? [`${subject.done}/${subject.tasks.length}`, "bajarildi"] : null,
     ].filter(Boolean);
-    const pendingTasks = subject.tasks.filter((item) => !item.done);
-    const doneTasks = subject.tasks.filter((item) => item.done);
+
+    const pending = subject.tasks.filter((item) => !item.done);
+    const done = subject.tasks.filter((item) => item.done);
+    // Filtr: tanlangani bo'sh bo'lsa ham saqlanadi (bo'sh holat xabari chiqadi)
+    const filter = ["todo", "done", "all"].includes(pupilSubjectFilter) ? pupilSubjectFilter : "todo";
+    const byDue = (test) => pending.filter((item) => test(item.due_on ? daysUntil(item.due_on) : null));
+    const pendingGroups = [
+      taskGroupHtml("MUDDATI O'TGAN", byDue((days) => days !== null && days < 0)),
+      taskGroupHtml("7 KUN ICHIDA", byDue((days) => days !== null && days >= 0 && days <= 7)),
+      taskGroupHtml("KEYINROQ", byDue((days) => days !== null && days > 7)),
+      taskGroupHtml("MUDDATSIZ", byDue((days) => days === null)),
+    ].join("");
+    const doneGroup = taskGroupHtml("BAJARILGAN", done);
+    const emptyText = {
+      todo: done.length ? "Barcha topshiriqlar bajarilgan — barakalla! 🎉" : "Bu fandan hozircha topshiriq yo'q.",
+      done: "Hali bajarilgan topshiriq yo'q.",
+      all: "Bu fandan hozircha topshiriq yo'q.",
+    }[filter];
+    // «Bajarish kerak» bo'sh, lekin bajarilgani bor — tabrik va pastda bajarilganlar (ballarini ko'rsin)
+    const tasksHtml =
+      filter === "todo" && !pending.length && done.length
+        ? `<p class="subj-none">${emptyText}</p>${doneGroup}`
+        : (filter === "todo" ? pendingGroups : filter === "done" ? doneGroup : pendingGroups + doneGroup) ||
+          `<p class="subj-none">${emptyText}</p>`;
+
+    const recent = subject.results.slice(0, 5);
+    const resultsHtml = recent.length
+      ? `<div class="row-between" style="margin:18px 2px 8px">
+           <p class="section-label" style="margin:0">SO'NGGI NATIJALAR</p>
+           ${subject.results.length > recent.length ? `<button type="button" class="subj-link" data-pupil-goto="results">Barchasi (${subject.results.length}) →</button>` : ""}
+         </div>
+         <div class="subj-results">
+           ${recent
+             .map(
+               (item) => `
+                 <div class="subj-result">
+                   <span class="subj-task-text">
+                     <b>${escapeHtml(item.title)}</b>
+                     <small>${plainDate(item.date)} · ${formatNumber(item.score)}/${formatNumber(item.max_score)}</small>
+                   </span>
+                   ${item.percent !== null ? `<span class="subj-result-bar ${levelOf(item.percent)}"><i style="width:${Math.min(100, item.percent)}%"></i></span><b class="subj-result-pct ${levelOf(item.percent)}">${Math.round(item.percent)}%</b>` : ""}
+                 </div>`
+             )
+             .join("")}
+         </div>`
+      : "";
+
     return `
       <div class="subj-hero subj-c${subject.color}">
         <div class="subj-hero-head">
-          <span class="subj-mark">${escapeHtml(subject.name.slice(0, 2))}</span>
+          ${markHtml(subject)}
           <div style="min-width:0">
             <h3>${escapeHtml(subject.name)}</h3>
             ${about.length ? `<small>${about.join(" · ")}</small>` : ""}
           </div>
         </div>
+        ${subject.next ? `<div class="subj-hero-next">🕘 Keyingi dars: <b>${escapeHtml(subject.next.when)}</b></div>` : ""}
         ${stats.length ? `<div class="subj-hero-stats">${stats.map(([value, label]) => `<div><b>${value}</b><small>${label}</small></div>`).join("")}</div>` : ""}
       </div>
       ${
         subject.tasks.length
-          ? `${pendingTasks.length ? `<p class="section-label">BAJARISH KERAK (${pendingTasks.length})</p><div class="subj-tasks">${pendingTasks.slice(0, 30).map(subjectTaskHtml).join("")}</div>` : ""}
-             ${doneTasks.length ? `<p class="section-label">BAJARILGAN (${doneTasks.length})</p><div class="subj-tasks">${doneTasks.slice(0, 30).map(subjectTaskHtml).join("")}</div>` : ""}`
-          : `<p class="subtitle" style="margin:12px 2px 0">Bu fandan hozircha topshiriq yo'q.</p>`
-      }`;
+          ? `<div class="subj-filter" role="tablist">
+               ${[
+                 ["todo", "Bajarish kerak", pending.length],
+                 ["done", "Bajarilgan", done.length],
+                 ["all", "Hammasi", subject.tasks.length],
+               ]
+                 .map(([id, label, count]) => `<button type="button" class="${id === filter ? "active" : ""}" data-subj-filter="${id}">${label} <i>${count}</i></button>`)
+                 .join("")}
+             </div>
+             ${tasksHtml}`
+          : `<p class="subj-none">Bu fandan hozircha topshiriq yo'q.</p>`
+      }
+      ${resultsHtml}`;
   };
 
-  const totalPending = subjectList.reduce((sum, item) => sum + item.pending, 0);
   const subjectsTabHtml = subjectList.length
-    ? `<div class="row-between" style="margin:0 2px 8px">
-         <p class="section-label" style="margin:0">MENING FANLARIM (${subjectList.length})</p>
-         ${totalPending ? `<span class="subj-due is-soon">${totalPending} ta bajarilmagan</span>` : ""}
-       </div>
-       <div class="subj-grid">${subjectList.map(subjectTileHtml).join("")}</div>
-       <div id="pupil-subject-detail">${subjectDetailHtml(subjectList.find((item) => item.key === pupilSubjectKey))}</div>`
+    ? `${focusHtml}
+       ${lessonsHtml}
+       ${
+         subjectList.length > 1
+           ? `<div class="row-between" style="margin:16px 2px 8px">
+                <p class="section-label" style="margin:0">MENING FANLARIM (${subjectList.length})</p>
+              </div>
+              <div class="subj-grid">${subjectList.map(subjectTileHtml).join("")}</div>`
+           : ""
+       }
+       <div id="pupil-subject-detail">${subjectDetailHtml(subjectByKey.get(pupilSubjectKey))}</div>`
     : `<div class="subj-empty">
          <span style="font-size:26px">📚</span>
          <b>Fanlaringiz hali belgilanmagan</b>
@@ -6527,14 +6723,35 @@ async function renderPupilHome() {
       button.addEventListener("click", guarded(() => renderPupilAssignment(Number(button.dataset.pupilAssignment))))
     );
   bindPupilAssignments(document);
-  // Fan plitkasi bosilsa — pastdagi bo'lim o'sha fanga almashadi (sahifa qayta yuklanmaydi)
-  document.querySelectorAll("[data-pupil-subject]").forEach((tile) =>
-    tile.addEventListener("click", () => {
-      pupilSubjectKey = tile.dataset.pupilSubject;
-      document.querySelectorAll("[data-pupil-subject]").forEach((item) => item.classList.toggle("active", item === tile));
-      const detail = document.getElementById("pupil-subject-detail");
-      detail.innerHTML = subjectDetailHtml(subjectList.find((item) => item.key === pupilSubjectKey));
-      bindPupilAssignments(detail);
+  // Fan tanlash (plitka yoki darslar lentasi) va filtr — faqat pastdagi bo'lim qayta chiziladi (sahifa yuklanmaydi)
+  const subjectDetail = document.getElementById("pupil-subject-detail");
+  const bindSubjectDetail = () => {
+    subjectDetail.querySelectorAll("[data-subj-filter]").forEach((button) =>
+      button.addEventListener("click", () => {
+        pupilSubjectFilter = button.dataset.subjFilter;
+        drawSubjectDetail();
+      })
+    );
+    subjectDetail.querySelector("[data-pupil-goto]")?.addEventListener("click", () => document.querySelector('[data-pupil-tab="results"]')?.click());
+  };
+  const drawSubjectDetail = () => {
+    subjectDetail.innerHTML = subjectDetailHtml(subjectByKey.get(pupilSubjectKey));
+    bindPupilAssignments(subjectDetail);
+    bindSubjectDetail();
+  };
+  if (subjectDetail) bindSubjectDetail();
+  // Darslar lentasi o'tgan darslardan emas, hozirgi/keyingi darsdan boshlab ko'rinadi
+  const lessonStrip = document.querySelector(".subj-lessons");
+  const firstLesson = lessonStrip?.querySelector(".subj-lesson:not(.is-past)");
+  if (lessonStrip && firstLesson) lessonStrip.scrollLeft = firstLesson.offsetLeft; // lenta — offsetParent (position: relative)
+  document.querySelectorAll("[data-pupil-subject]").forEach((button) =>
+    button.addEventListener("click", () => {
+      if (pupilSubjectKey !== button.dataset.pupilSubject) pupilSubjectFilter = "todo";
+      pupilSubjectKey = button.dataset.pupilSubject;
+      document.querySelectorAll(".subj-tile").forEach((item) => item.classList.toggle("active", item.dataset.pupilSubject === pupilSubjectKey));
+      drawSubjectDetail();
+      // Darslar lentasidan tanlansa — fan bo'limiga suriladi (plitkalar uning tepasida turadi)
+      if (button.classList.contains("subj-lesson")) subjectDetail.scrollIntoView({ behavior: "smooth", block: "start" });
     })
   );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
