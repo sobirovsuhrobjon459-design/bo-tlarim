@@ -5313,6 +5313,30 @@ html.guide-open body {
   overflow: auto;
 }
 .rq-answer-count { display: block; margin-top: 4px; text-align: right; font-size: 12px; color: var(--color-text-muted); }
+.fee-reminder-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px dashed var(--color-border, #dfe7e2);
+  border-radius: 16px;
+  background: var(--color-surface, #fff);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fee-reminder-card.is-on { border-style: solid; border-color: #bfe6cd; background: #f1fbf4; }
+.fee-reminder-icon { font-size: 22px; }
+.fee-reminder-text { flex: 1; min-width: 0; }
+.fee-reminder-text b { display: block; font-size: 15px; }
+.fee-reminder-text small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--color-text-muted); }
+.fee-reminder-arrow { font-size: 22px; color: var(--color-text-muted); }
+.fee-reminder-preview { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: #eef4f8; }
+.fee-reminder-preview small { font-size: 12px; color: var(--color-text-muted); }
+.fee-reminder-preview p { margin: 6px 0 0; padding: 10px 12px; border-radius: 12px 12px 12px 4px; background: #fff; font-size: 14px; line-height: 1.45; }
 .rq-ai-ask {
   display: flex;
   align-items: center;

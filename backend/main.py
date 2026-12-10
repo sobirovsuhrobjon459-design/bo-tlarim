@@ -139,6 +139,7 @@ from .database import (
     DormRoomIn,
     FeeChange,
     FeeIn,
+    FeeReminderIn,
     PaymentCancelIn,
     PaymentIn,
     PaymentSettingsIn,
@@ -323,7 +324,7 @@ def _add_missing_columns() -> None:
             "media_name": "VARCHAR(200)", "media_size": "INTEGER",
         },
         "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
-        "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "kind": "VARCHAR(10) DEFAULT 'school'",
+        "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "fee_due_day": "INTEGER", "kind": "VARCHAR(10) DEFAULT 'school'",
                             "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP"},
         "class_students": {"discount_percent": "INTEGER DEFAULT 0", "student_code": "INTEGER", "added_by_user_id": "INTEGER",
                            "source_student_id": "INTEGER", "removed_reason": "TEXT", "removed_by_user_id": "INTEGER",
@@ -13247,6 +13248,7 @@ def _school_view(db: Session, member: SchoolMember, user: User) -> dict:
             select(SchoolClass.id).where(SchoolClass.school_id == school.id, SchoolClass.deleted_at.is_(None),
                                          SchoolClass.curator_user_id == user.id).limit(1)) else None,
         "can_see_all_payments": _sees_all_finance(member),
+        "fee_due_day": school.fee_due_day,
         # Yotoqxona: rahbariyat va tarbiyachilar ochadi (to'garakda yo'q)
         "dorm": (school.kind or "school") != "club" and (
             _can_manage_dorm(member)
@@ -16224,6 +16226,7 @@ def student_payments(class_id: int, student_id: int, user: User = Depends(get_cu
         "months": month_rows,
         "total_debt": sum(row["remaining"] for row in month_rows),
         "payments": [_payment_view(db, payment) for payment in payments],
+        "telegram": _student_telegram_roles(db, student),
     }
 
 
@@ -16415,6 +16418,101 @@ def payment_reminder(class_id: int, student_id: int, user: User = Depends(get_cu
     return {"text": "\n".join(lines)}
 
 
+def _student_telegram_roles(db: Session, student: ClassStudent) -> dict:
+    """O'quvchining akkauntiga ulangan Telegram'lar soni: ota-ona va o'quvchining o'zi."""
+    rows = db.execute(
+        select(PupilTelegram.role, func.count()).join(PupilAccount, PupilAccount.id == PupilTelegram.account_id)
+        .where(PupilAccount.student_id == _pupil_origin_id(student)).group_by(PupilTelegram.role)
+    ).all()
+    counts = dict(rows)
+    return {"parents": int(counts.get("parent", 0)), "pupils": int(counts.get("pupil", 0))}
+
+
+@app.post("/api/classes/{class_id}/students/{student_id}/reminder/telegram")
+def payment_reminder_telegram(class_id: int, student_id: int, user: User = Depends(get_current_user),
+                              db: Session = Depends(get_db)):
+    """
+    Qarz eslatmasini ota-onaning Telegram'iga bot orqali yuboradi (ota-ona ulamagan bo'lsa — o'quvchiga).
+    Bitta o'quvchiga kuniga bir marta; eslatmalarni o'chirib qo'ygan bo'lsa — yuborilmaydi.
+    """
+
+    _, _, school, student = _payments_student(db, user, class_id, student_id)
+    roles = _student_telegram_roles(db, student)
+    if not roles["parents"] and not roles["pupils"]:
+        raise HTTPException(status_code=409, detail="Ota-ona hali Telegram'ni ulamagan — matnni nusxalab yuboring")
+    info = student_payments(class_id, student_id, user, db)
+    debts = [row for row in info["months"] if row["remaining"] > 0]
+    if not debts:
+        raise HTTPException(status_code=409, detail="Bu o'quvchining qarzi yo'q")
+    account = db.scalar(select(PupilAccount).where(PupilAccount.student_id == _pupil_origin_id(student)))
+    if "fee" in _pupil_notice_off(account):
+        raise HTTPException(status_code=409, detail="Ota-ona to'lov eslatmalarini o'chirib qo'ygan — matnni nusxalab yuboring")
+    today = (utcnow() + TASHKENT_OFFSET).date().isoformat()
+    lines = ["💳 O'qish to'lovi bo'yicha eslatma", ""]
+    lines += [f"• {row['label']}: {_money(row['remaining'])}" for row in reversed(debts)]
+    if len(debts) > 1:
+        lines += ["", f"Jami: {_money(info['total_debt'])}"]
+    lines += ["", f"«{school.name}» ma'muriyati", "To'lagan bo'lsangiz — e'tibor bermang, maktab hali kiritmagan bo'lishi mumkin."]
+    messages = _pupil_notify(db, [(_pupil_origin_id(student), "fee", f"fm{today}", "\n".join(lines))])
+    if not messages:
+        raise HTTPException(status_code=409, detail="Bugun bu o'quvchiga eslatma yuborilgan — ertaga yana yuborsa bo'ladi")
+    _pupil_dispatch(messages)
+    return {"ok": True, "sent": len(messages), "to": "parent" if roles["parents"] else "pupil"}
+
+
+@app.put("/api/schools/fee-reminder")
+def set_fee_reminder(body: FeeReminderIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """To'lov muddati (har oyning N-kuni) — ota-onalarga Telegram eslatmalari. Bo'sh — o'chiriladi."""
+    member = _require_school_member(db, user)
+    if not _can_set_fees(member):
+        raise HTTPException(status_code=403, detail="To'lov eslatmalarini admin, direktor yoki moliyachi sozlaydi")
+    member.school.fee_due_day = body.due_day
+    db.commit()
+    return {"fee_due_day": member.school.fee_due_day}
+
+
+FEE_NOTICE_STAGES = {-3: "a", 0: "b", 5: "c"}  # muddatga nisbatan kun: 3 kun oldin, o'sha kun, 5 kun o'tib
+
+
+def _fee_due_dates(today: date, due_day: int) -> list[tuple[str, str, date]]:
+    """Bugun qaysi oyning to'lovi bo'yicha qaysi bosqich eslatmasi: [(oy "2026-03", bosqich, muddat sanasi)]."""
+    result = []
+    for delta in (0, 1):  # muddat 1–3-kunlarda bo'lsa, «3 kun oldin» o'tgan oyga to'g'ri keladi
+        month = _shift_month(today.strftime("%Y-%m"), delta)
+        due_date = date(int(month[:4]), int(month[5:]), due_day)
+        stage = FEE_NOTICE_STAGES.get((today - due_date).days)
+        if stage:
+            result.append((month, stage, due_date))
+    return result
+
+
+def _fee_notice(db: Session, school: PrivateSchool, student: ClassStudent, month: str, stage: str,
+                due_date: date) -> str | None:
+    """Oylik to'lov eslatmasi matni; shu oy to'langan (yoki narx yo'q) bo'lsa — None."""
+    due = _student_due(school, student, month)
+    months = [item for item in _student_months(student) if item < month]
+    if month < (student.created_at + TASHKENT_OFFSET).strftime("%Y-%m"):
+        return None
+    paid = _paid_sums(db, [student.id], [month, *months])
+    remaining = max(due - paid.get((student.id, month), 0), 0)
+    if not remaining:
+        return None
+    earlier = sum(max(_student_due(school, student, item) - paid.get((student.id, item), 0), 0) for item in months)
+    deadline = f"{due_date.day}-{MONTH_NAMES[due_date.month - 1].lower()}"
+    head = {
+        "a": f"💳 O'qish to'lovi · {_month_label(month)}\nMuddat: {deadline} (3 kun qoldi)",
+        "b": f"💳 Bugun — o'qish to'lovi muddati\n{_month_label(month)} · {deadline}",
+        "c": f"⚠️ O'qish to'lovi muddati o'tdi\n{_month_label(month)} · muddat {deadline} edi",
+    }[stage]
+    lines = [head, "", f"To'lanishi kerak: {_money(remaining)}"]
+    if remaining < due:
+        lines[-1] += f" (qisman to'langan: {_money(due - remaining)})"
+    if earlier:
+        lines += [f"Oldingi oylardan qarz: {_money(earlier)}", f"Jami: {_money(remaining + earlier)}"]
+    lines += ["", f"«{school.name}»", "To'lagan bo'lsangiz — e'tibor bermang, maktab hali kiritmagan bo'lishi mumkin."]
+    return "\n".join(lines)
+
+
 @app.get("/api/classes/{class_id}/debtors")
 def class_debtors_text(class_id: int, month: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Sinf qarzdorlari ro'yxati (matn) — rahbariyatga yoki guruhga yuborish uchun."""
@@ -16447,10 +16545,19 @@ def payments_summary(month: str | None = None, user: User = Depends(get_current_
         info = class_payments(school_class.id, month, user, db)
         rows.append({"id": school_class.id, "name": school_class.name, "students": len(info["students"]),
                      "monthly_fee": info["monthly_fee"], "own_fee": school_class.monthly_fee is not None, **info["totals"]})
+    class_ids = [school_class.id for school_class in classes if not school_class.subject]
+    linked = db.scalar(
+        select(func.count(func.distinct(PupilAccount.id)))
+        .join(PupilTelegram, PupilTelegram.account_id == PupilAccount.id)
+        .join(ClassStudent, ClassStudent.id == PupilAccount.student_id)
+        .where(ClassStudent.class_id.in_(class_ids), ClassStudent.removed_at.is_(None))
+    ) if class_ids else 0
     return {
         "month": month,
         "month_label": _month_label(month),
         "monthly_fee": member.school.monthly_fee,
+        "fee_due_day": member.school.fee_due_day,
+        "telegram_linked": int(linked or 0),
         "classes": rows,
         "totals": {key: sum(row[key] for row in rows) for key in ("due", "paid", "remaining", "debtors")},
     }
@@ -17946,7 +18053,9 @@ PUPIL_NOTICE_KINDS = {
     "attendance": "Davomat (kelmadi / kechikdi)",
     "weekly": "Haftalik hisobot (yakshanba 19:00)",
     "schedule": "Ertangi darslar (20:00)",
+    "fee": "O'qish to'lovi eslatmasi",
 }
+PUPIL_PARENT_KINDS = {"fee"}  # bu turlar ota-onaga boradi (ota-ona ulamagan bo'lsa — o'quvchining o'ziga)
 
 
 def _pupil_notice_off(account: PupilAccount) -> set[str]:
@@ -18080,7 +18189,10 @@ def _pupil_notify(db: Session, items: list[tuple[int, str, str, str]]) -> list[t
         sent.add(key)
         db.add(PupilNotice(account_id=account.id, kind=kind, ref=ref[:60]))
         student = db.get(ClassStudent, student_id)
-        for link in links[account.id]:
+        targets = links[account.id]
+        if kind in PUPIL_PARENT_KINDS:
+            targets = [link for link in targets if link.role == "parent"] or targets
+        for link in targets:
             prefix = f"👤 {_pupil_first_name(student.full_name)}\n" if link.role == "parent" and student else ""
             messages.append((link.tg_id, prefix + text, markup))
     try:
@@ -18252,8 +18364,10 @@ def _pupil_reminders_once(now: datetime | None = None) -> None:
     tomorrow = today + timedelta(days=1)
     schedule = 20 <= local.hour < 22
     weekly = today.weekday() == 6 and 19 <= local.hour < 22  # yakshanba kechqurun
-    if not due and not schedule and not weekly:
+    fee = 10 <= local.hour < 13  # o'qish to'lovi eslatmalari — kunduzi
+    if not due and not schedule and not weekly and not fee:
         return
+    fee_stages: dict[int, list] = {}  # maktab id → bugungi bosqichlar
     with SessionLocal() as db:
         accounts = db.scalars(select(PupilAccount).where(
             PupilAccount.id.in_(select(PupilTelegram.account_id).distinct()))).all()
@@ -18290,7 +18404,31 @@ def _pupil_reminders_once(now: datetime | None = None) -> None:
                              for index, slot in enumerate(slots, start=1)]
                     items.append((student.id, "schedule", f"s{tomorrow.isoformat()}",
                                   f"🗓 Ertangi darslar · {WEEKDAYS[tomorrow.weekday()]}\n" + "\n".join(lines)))
+            if fee and "fee" not in _pupil_notice_off(account):
+                items += _fee_items(db, account, student, today, fee_stages)
         _pupil_dispatch(_pupil_notify(db, items))
+
+
+def _fee_items(db: Session, account: PupilAccount, student: ClassStudent, today: date, cache: dict) -> list:
+    """Shu o'quvchi uchun bugungi to'lov eslatmalari (maktab muddat kunini belgilagan bo'lsa)."""
+    school_class = db.get(SchoolClass, student.class_id)
+    if not school_class or school_class.deleted_at or school_class.subject:
+        return []
+    school = db.get(PrivateSchool, school_class.school_id)
+    if not school or school.deleted_at or not school.fee_due_day:
+        return []
+    if school.id not in cache:
+        cache[school.id] = _fee_due_dates(today, school.fee_due_day)
+    items = []
+    for month, stage, due_date in cache[school.id]:
+        ref = f"f{month}{stage}"
+        if db.scalar(select(PupilNotice.id).where(PupilNotice.account_id == account.id, PupilNotice.kind == "fee",
+                                                  PupilNotice.ref == ref)):
+            continue
+        text = _fee_notice(db, school, student, month, stage, due_date)
+        if text:
+            items.append((student.id, "fee", ref, text))
+    return items
 
 
 def _pupil_subjects(

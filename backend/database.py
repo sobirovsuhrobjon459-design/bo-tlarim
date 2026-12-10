@@ -768,6 +768,9 @@ class PrivateSchool(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     # Oylik o'qish to'lovi (so'm) — barcha o'quvchilar uchun bitta summa
     monthly_fee: Mapped[int] = mapped_column(default=0)
+    # To'lov muddati — har oyning shu kuni (1–28). Belgilansa, Telegram ulagan ota-onaga eslatma boradi:
+    # 3 kun oldin, muddat kuni va 5 kun o'tib (hali to'lanmagan bo'lsa). Bo'sh — eslatmalar o'chiq
+    fee_due_day: Mapped[int | None] = mapped_column(default=None)
     # Muassasa turi: school (xususiy maktab) | course (o'quv markazi) | club (to'garak).
     # Hammasi bir xil tizimda ishlaydi; o'qituvchi har turdan bittasiga a'zo bo'la oladi
     kind: Mapped[str] = mapped_column(String(10), default="school", index=True)
@@ -2364,6 +2367,10 @@ class SectionsIn(BaseModel):
     """Bo'limlar matni: har qatorda "Nomi: 1-20, 31-35" (bo'sh — bo'limsiz)."""
 
     text: str = Field(default="", max_length=2000)
+
+
+class FeeReminderIn(BaseModel):
+    due_day: int | None = Field(default=None, ge=1, le=28)  # bo'sh — eslatmalar o'chiriladi
 
 
 class FeeIn(BaseModel):

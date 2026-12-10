@@ -9163,6 +9163,62 @@ async function openPaymentsEntry() {
   await pickClassThen("To'lovlar — sinfni tanlang", paymentClassChoices(), (id) => renderClassPayments(id));
 }
 
+// To'lov eslatmalari kartasi (rahbariyat): muddat kuni va nechta oila Telegram ulagan
+function feeReminderCardHtml(summary) {
+  const day = summary.fee_due_day;
+  const students = summary.classes.reduce((sum, row) => sum + (row.students || 0), 0);
+  return `
+    <button type="button" class="fee-reminder-card${day ? " is-on" : ""}" id="fee-reminder-button">
+      <span class="fee-reminder-icon">🔔</span>
+      <span class="fee-reminder-text">
+        <b>Telegram eslatmalari: ${day ? `har oyning ${day}-kuni` : "o'chiq"}</b>
+        <small>${
+          day
+            ? `3 kun oldin, muddat kuni va 5 kun o'tib — faqat to'lamaganlarga`
+            : "Muddatni belgilang — bot to'lamagan ota-onalarga o'zi eslatadi"
+        } · Telegram ulagan: ${formatNumber(summary.telegram_linked || 0)} / ${formatNumber(students)}</small>
+      </span>
+      <span class="fee-reminder-arrow">›</span>
+    </button>`;
+}
+
+function openFeeReminderSheet(summary, onSaved) {
+  const current = summary.fee_due_day || 0;
+  const days = Array.from({ length: 28 }, (_, index) => index + 1);
+  const previewMonth = (FEE_MONTH_NAMES[Number(summary.month.slice(5)) - 1] || "").toLowerCase();
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">🔔 To'lov eslatmalari</h3>
+    <p class="subtitle" style="margin:0 0 12px">Ota-ona Telegram'ni ulagan bo'lsa (o'quvchi kabineti → «Ma'lumotlar»), bot oylik to'lovni o'zi eslatadi: muddatdan 3 kun oldin, muddat kuni va 5 kun o'tib. To'laganlarga xabar bormaydi.</p>
+    <label class="field-label" for="fee-due-day">To'lov muddati</label>
+    <select class="input" id="fee-due-day">
+      <option value="0"${current ? "" : " selected"}>Eslatmalar o'chiq</option>
+      ${days.map((day) => `<option value="${day}"${day === current ? " selected" : ""}>Har oyning ${day}-kuni</option>`).join("")}
+    </select>
+    <div class="fee-reminder-preview">
+      <small>Ota-ona ko'radigan xabar:</small>
+      <p>💳 O'qish to'lovi · ${escapeHtml(feeMonthName(summary.month))}<br>Muddat: <span id="fee-preview-day">${current || 5}</span>-${previewMonth} (3 kun qoldi)<br><br>To'lanishi kerak: ${money(summary.monthly_fee || 450000)}<br><br>«${escapeHtml(currentSchool?.name || "")}»</p>
+    </div>
+    <p class="subtitle" style="margin:8px 0 0">Telegram ulagan: <b>${formatNumber(summary.telegram_linked || 0)}</b> ta o'quvchi oilasi. Ulamaganlarga «✉️ Eslatma» matnini qo'lda yuborasiz.</p>
+    <button class="btn" id="fee-reminder-save" style="margin-top:12px">💾 Saqlash</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  const select = sheet.querySelector("#fee-due-day");
+  select.addEventListener("change", () => {
+    sheet.querySelector("#fee-preview-day").textContent = select.value === "0" ? 5 : select.value;
+  });
+  sheet.querySelector("#fee-reminder-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const day = Number(select.value) || null;
+      await api("/api/schools/fee-reminder", { method: "PUT", body: { due_day: day } });
+      if (currentSchool) currentSchool.fee_due_day = day;
+      close();
+      showToast(day ? `✅ Eslatmalar yoqildi: har oyning ${day}-kuni` : "Eslatmalar o'chirildi");
+      await onSaved();
+    })
+  );
+}
+
 function openFeeSheet(onSaved = null) {
   const { sheet, close } = openSheet(`
     <h3 style="margin:0 0 6px">💰 Oylik to'lov summasi</h3>
@@ -9275,7 +9331,8 @@ async function renderPaymentsSummary(month = null) {
           ? `<button type="button" class="btn btn-ghost" data-action="set-fee" style="margin:0 0 4px">⚙️ Umumiy oylik summa: ${
               summary.monthly_fee ? money(summary.monthly_fee) : "belgilanmagan"
             }</button>
-            <p class="subtitle" style="margin:0 0 14px">Sinfning o'z narxi bo'lsa — sinf sozlamalarida (⚙️) belgilanadi.</p>`
+            <p class="subtitle" style="margin:0 0 14px">Sinfning o'z narxi bo'lsa — sinf sozlamalarida (⚙️) belgilanadi.</p>
+            ${feeReminderCardHtml(summary)}`
           : `<p class="subtitle" style="margin:0 0 14px">Umumiy oylik summa: <b>${
               summary.monthly_fee ? money(summary.monthly_fee) : "belgilanmagan"
             }</b></p>`
@@ -9288,6 +9345,9 @@ async function renderPaymentsSummary(month = null) {
   wireSchoolSubPage();
   document.querySelectorAll('[data-action="set-fee"]').forEach((button) =>
     button.addEventListener("click", () => openFeeSheet(() => renderPaymentsSummary(summary.month)))
+  );
+  document.getElementById("fee-reminder-button")?.addEventListener("click", () =>
+    openFeeReminderSheet(summary, () => renderPaymentsSummary(summary.month))
   );
   document.querySelectorAll("[data-month]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderPaymentsSummary(button.dataset.month)))
@@ -9468,18 +9528,51 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
   );
   document.getElementById("accept-payment-button")?.addEventListener("click", () => openPaymentSheet(classId, info, reload));
   document.getElementById("discount-button").addEventListener("click", () => openDiscountSheet(classId, info, reload));
-  document.getElementById("reminder-button")?.addEventListener(
-    "click",
-    guarded(async () => {
-      const { text } = await api(`/api/classes/${classId}/students/${studentId}/reminder`);
-      shareText(text, "📋 Eslatma matni nusxalandi — ota-onaga yuboring");
-    })
+  document.getElementById("reminder-button")?.addEventListener("click", () =>
+    openReminderSheet(classId, studentId, info)
   );
   document.querySelectorAll("[data-receipt]").forEach((button) =>
     button.addEventListener("click", guarded(() => sendReceipt(Number(button.dataset.receipt))))
   );
   document.querySelectorAll("[data-cancel-payment]").forEach((button) =>
     button.addEventListener("click", () => openCancelPaymentSheet(Number(button.dataset.cancelPayment), reload))
+  );
+}
+
+// Qarz eslatmasi: ota-ona Telegram ulagan bo'lsa — bot orqali bir bosishda, aks holda matnni ulashish
+function openReminderSheet(classId, studentId, info) {
+  const tg = info.telegram || { parents: 0, pupils: 0 };
+  const linked = tg.parents || tg.pupils;
+  const who = tg.parents ? "ota-onasiga" : "o'quvchining o'ziga (ota-ona ulamagan)";
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">✉️ Qarz eslatmasi</h3>
+    <p class="subtitle" style="margin:0 0 12px">${escapeHtml(info.student.name)} · qarz ${money(info.total_debt)}</p>
+    ${
+      linked
+        ? `<button class="btn" id="reminder-telegram">📲 Telegram'ga yuborish</button>
+           <p class="subtitle" style="margin:6px 0 12px">Bot ${who} yuboradi. Kuniga bir marta.</p>`
+        : `<div class="card" style="margin:0 0 12px"><div class="card-icon">📵</div><div class="card-body">
+             <p class="subtitle" style="margin:0">Ota-ona hali Telegram'ni ulamagan. U o'quvchi kabinetidagi «Ma'lumotlar» bo'limida ulaydi — shundan keyin eslatmalar o'zi boradi.</p>
+           </div></div>`
+    }
+    <button class="btn ${linked ? "btn-ghost" : ""}" id="reminder-text">📋 Matnni ${telegram?.openTelegramLink ? "ulashish" : "nusxalash"}</button>
+    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
+  `);
+  sheet.querySelector("#reminder-telegram")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const result = await api(`/api/classes/${classId}/students/${studentId}/reminder/telegram`, { method: "POST" });
+      close();
+      showToast(result.to === "parent" ? "✅ Eslatma ota-onaga yuborildi" : "✅ Eslatma o'quvchiga yuborildi");
+    })
+  );
+  sheet.querySelector("#reminder-text").addEventListener(
+    "click",
+    guarded(async () => {
+      const { text } = await api(`/api/classes/${classId}/students/${studentId}/reminder`);
+      close();
+      shareText(text, "📋 Eslatma matni nusxalandi — ota-onaga yuboring");
+    })
   );
 }
 
