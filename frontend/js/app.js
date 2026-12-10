@@ -6320,6 +6320,7 @@ let pupilAttDay = ""; // taqvimda tanlangan kun ("YYYY-MM-DD")
 let pupilAttFilter = ""; // darslar tarixi filtri: "" / absent / late / excused
 let pupilAttLimit = 40; // darslar tarixida ko'rsatiladigan darslar soni («Yana ko'rsatish» oshiradi)
 let pupilInfoDay = -1; // «Ma'lumotlar» tabidagi dars jadvalida tanlangan kun (0 — dushanba)
+let pupilSubjectColors = new Map(); // fan kaliti → rang raqami (Fanlarim plitkalaridagidek)
 
 async function renderPupilHome() {
   let me;
@@ -6393,6 +6394,7 @@ async function renderPupilHome() {
   // Bajarilmagani bor fanlar oldinda (tartib saqlanadi)
   subjectList.sort((a, b) => (b.pending > 0) - (a.pending > 0));
   const subjectByKey = new Map(subjectList.map((item) => [item.key, item]));
+  pupilSubjectColors = new Map(subjectList.map((item) => [item.key, item.color])); // topshiriq sahifasi ham shu rangda
   if (!subjectByKey.has(pupilSubjectKey)) pupilSubjectKey = (subjectList.find((item) => item.pending) || subjectList[0] || {}).key || "";
 
   // Muddat yorlig'i: o'tgan / bugun — qizil, ertaga va 3 kungacha — sariq, keyin sana
@@ -7386,6 +7388,9 @@ function shuffled(list) {
 }
 
 async function renderPupilAssignment(assignmentId, mode = "") {
+  // G'oyalar: Google Forms / Khan Academy (savol kartalari, pastdagi progress va «Topshirish»), Duolingo (natija
+  // halqasi va baho so'zi), Quizlet (aylanadigan kartochkalar). To'g'ri javoblar ko'rsatilmaydi — faqat qaysi
+  // savol to'g'ri/xato bo'lgani (qayta urinish mumkin, eng yaxshi ball qoladi).
   let data;
   try {
     data = await pupilApi(`/api/pupil/assignments/${assignmentId}`);
@@ -7398,101 +7403,202 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   const mine = data.mine;
   const marks = mine?.marks || [];
   const graded = data.kind === "task" && mine && mine.score !== null;
+  const color = pupilSubjectColors.get(String(data.subject || "").trim().toLowerCase() || "_boshqa") ?? 0;
+  const LETTERS = "ABCDEFGH";
 
+  // Sarlavha kartasi: fan rangida, muddat / ball / savollar soni
+  const daysLeft = data.due_on ? Math.round((Date.parse(String(data.due_on).slice(0, 10)) - Date.parse(todayIsoDate())) / 86400000) : null;
+  const dueChip =
+    daysLeft === null
+      ? ""
+      : daysLeft < 0
+        ? `<span class="asg-chip is-late">⏰ muddati o'tgan (${plainDate(data.due_on)})</span>`
+        : daysLeft === 0
+          ? `<span class="asg-chip is-late">⏰ bugun topshiriladi</span>`
+          : `<span class="asg-chip">📅 ${daysLeft === 1 ? "ertaga" : `${plainDate(data.due_on)} gacha`}</span>`;
+  const count = data.kind === "vocab" ? data.words.length : data.questions.length;
+  const heroHtml = `
+    <div class="subj-hero subj-c${color} asg-hero">
+      <div class="subj-hero-head">
+        <span class="subj-mark asg-kind">${kind.icon}</span>
+        <div style="min-width:0">
+          <small>${[data.subject || "Boshqa", kind.label].map(escapeHtml).join(" · ")}</small>
+          <h3>${escapeHtml(data.title)}</h3>
+          ${data.teacher_name ? `<small>👤 ${escapeHtml(data.teacher_name)}</small>` : ""}
+        </div>
+      </div>
+      <div class="asg-chips">
+        ${dueChip}
+        ${data.points ? `<span class="asg-chip">⭐ ${data.points} ball</span>` : ""}
+        ${count ? `<span class="asg-chip">${data.kind === "vocab" ? `🔤 ${count} ta so'z` : `❓ ${count} ta savol`}</span>` : ""}
+        ${mine?.tries > 1 ? `<span class="asg-chip">🔁 ${mine.tries} marta urindingiz</span>` : ""}
+      </div>
+    </div>`;
+
+  // Natija kartasi
   let resultHtml = "";
   if (mine) {
-    const score =
-      data.kind === "task"
-        ? mine.score === null
-          ? "⏳ Javobingiz yuborildi — o'qituvchi tekshiradi"
-          : `Baho: <b>${formatNumber(mine.score)}/${data.points}</b>`
-        : data.points
-        ? `Natija: <b>${formatNumber(mine.score ?? 0)}/${data.points}</b>${mine.tries > 1 ? ` (eng yaxshisi, ${mine.tries} marta urindingiz)` : ""}`
-        : "✅ Bajarildi";
+    const right = marks.filter(Boolean).length;
+    const percent = mine.score !== null && data.points ? Math.round((Math.min(mine.score, data.points) / data.points) * 100) : null;
+    const word = percent === null ? "" : percent >= 90 ? "A'lo natija! 🎉" : percent >= 70 ? "Yaxshi natija 👍" : percent >= 50 ? "Yomon emas — yana urinib ko'ring" : "Yana bir bor urinib ko'ring 💪";
+    const waiting = data.kind === "task" && mine.score === null;
     resultHtml = `
-      <div class="card" style="cursor:default;display:block;margin:0 0 12px">
-        <p style="margin:0">${score}${mine.late ? " · <span class=\"danger-text\">kechikib topshirilgan</span>" : ""}</p>
-        ${mine.comment ? `<p class="subtitle" style="margin:6px 0 0">💬 O'qituvchi: ${escapeHtml(mine.comment)}</p>` : ""}
-      </div>`;
+      <div class="asg-result ${waiting ? "is-wait" : percent === null ? "" : percent >= 70 ? "is-good" : percent >= 50 ? "is-mid" : "is-low"}">
+        ${
+          waiting
+            ? `<span class="asg-result-icon">⏳</span>
+               <div><b>Javobingiz yuborildi</b><small>O'qituvchi tekshirgach, bahosi shu yerda chiqadi. Hozircha javobni o'zgartirish mumkin.</small></div>`
+            : percent !== null
+              ? `<span class="att-ring">${(() => {
+                    const value = Math.max(0, Math.min(100, percent));
+                    return `<span class="subj-ring" style="width:64px;height:64px">
+                              <svg viewBox="0 0 36 36" aria-hidden="true">
+                                <circle cx="18" cy="18" r="15.9155" class="subj-ring-bg"></circle>
+                                <circle cx="18" cy="18" r="15.9155" class="subj-ring-fg" stroke-dasharray="${value} 100"></circle>
+                              </svg><b>${value}%</b></span>`;
+                  })()}</span>
+                 <div>
+                   <b>${word}</b>
+                   <small>${formatNumber(mine.score)}/${data.points} ball${marks.length ? ` · ${right}/${marks.length} to'g'ri` : ""}${
+                     data.kind !== "task" && mine.tries > 1 ? " · eng yaxshi natija saqlanadi" : ""
+                   }</small>
+                 </div>`
+              : `<span class="asg-result-icon">✅</span><div><b>Bajarildi</b><small>Barakalla!</small></div>`
+        }
+      </div>
+      ${mine.late ? `<p class="asg-note is-late">⏰ Muddatidan kechikib topshirilgan</p>` : ""}
+      ${mine.comment ? `<div class="asg-comment"><small>💬 ${escapeHtml(data.teacher_name || "O'qituvchi")}</small><p>${escapeHtml(mine.comment)}</p></div>` : ""}`;
   }
 
+  // Savollar: katta bosiladigan javob kartalari (A, B, C …); oldingi urinishdagi to'g'ri/xato belgisi
   const questionsHtml = data.questions
     .map((question, index) => {
       const given = mine?.answers?.[index];
-      const mark = marks.length ? (marks[index] ? " ✅" : " ❌") : "";
+      const state = marks.length ? (marks[index] ? "is-right" : "is-wrong") : "";
       const input = question.options.length
-        ? `<div style="display:grid;gap:6px;margin-top:8px">${question.options
+        ? `<div class="asg-options">${question.options
             .map(
               (option, optionIndex) => `
-                <label class="att-row" style="cursor:pointer;margin:0;border:1px solid var(--color-border);border-radius:12px">
-                  <span class="att-name"><input type="radio" name="answer-${index}" value="${optionIndex}" ${
-                    String(given) === String(optionIndex) ? "checked" : ""
-                  } style="margin-right:8px" />${escapeHtml(option)}</span>
+                <label class="asg-option">
+                  <input type="radio" name="answer-${index}" value="${optionIndex}" ${String(given) === String(optionIndex) ? "checked" : ""} />
+                  <span class="asg-letter">${LETTERS[optionIndex] || optionIndex + 1}</span>
+                  <span class="asg-option-text">${escapeHtml(option)}</span>
                 </label>`
             )
             .join("")}</div>`
-        : `<input class="input" data-short-answer="${index}" maxlength="300" placeholder="Javobingiz" value="${escapeHtml(given ?? "")}" style="margin-top:8px" />`;
+        : `<input class="input asg-short" data-short-answer="${index}" maxlength="300" placeholder="Javobingizni yozing" value="${escapeHtml(given ?? "")}" />`;
       return `
-        <div class="panel" style="padding:12px;margin-top:10px">
-          <b>${index + 1}. ${escapeHtml(question.text)}${mark}</b>
+        <div class="asg-question ${state}" data-question="${index}">
+          <div class="asg-question-head">
+            <span class="asg-no">${index + 1}</span>
+            <b>${escapeHtml(question.text)}</b>
+            ${state ? `<span class="asg-mark">${marks[index] ? "✓ to'g'ri edi" : "✕ xato edi"}</span>` : ""}
+          </div>
           ${input}
         </div>`;
     })
     .join("");
 
+  // Pastdagi doimiy panel: progress va «Topshirish»
+  const barHtml = (label) => `
+    <div class="asg-bar">
+      <div class="asg-bar-info">
+        <small id="asg-progress-text"></small>
+        <span class="asg-bar-track"><i id="asg-progress-fill"></i></span>
+      </div>
+      <button class="btn" id="assignment-submit" style="margin:0">${label}</button>
+    </div>`;
+
   let mainHtml = "";
   if (data.kind === "task") {
     mainHtml = `
-      <div class="card" style="cursor:default;display:block;white-space:pre-wrap">${escapeHtml(data.body)}</div>
-      <label class="field-label" for="task-answer" style="margin-top:12px">Javobingiz</label>
-      <textarea class="input" id="task-answer" rows="6" maxlength="5000" ${graded ? "disabled" : ""}>${escapeHtml(mine?.text || "")}</textarea>
-      ${graded ? "" : `<button class="btn" id="assignment-submit" style="margin-top:12px">📤 ${mine ? "Javobni yangilash" : "Topshirish"}</button>`}`;
+      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">VAZIFA</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
+      <div class="row-between" style="margin:16px 2px 8px">
+        <p class="section-label" style="margin:0">JAVOBINGIZ</p>
+        <small class="subtitle" style="margin:0" id="task-count"></small>
+      </div>
+      <textarea class="input asg-answer" id="task-answer" rows="7" maxlength="5000" placeholder="Javobingizni shu yerga yozing…" ${graded ? "disabled" : ""}>${escapeHtml(mine?.text || "")}</textarea>
+      ${graded ? `<p class="asg-note">🔒 Baholangan — javobni endi o'zgartirib bo'lmaydi.</p>` : barHtml(mine ? "📤 Yangilash" : "📤 Topshirish")}`;
   } else if (data.kind === "vocab") {
     mainHtml = `
-      <div class="choice-toggle" style="margin:0 0 12px">
+      <div class="subj-filter" style="margin:16px 0 12px">
         <button type="button" class="${mode !== "quiz" ? "active" : ""}" data-vocab-mode="cards">🃏 Kartochkalar</button>
         <button type="button" class="${mode === "quiz" ? "active" : ""}" data-vocab-mode="quiz">✍️ Sinov</button>
       </div>
       <div id="vocab-area"></div>`;
   } else {
     const videoId = data.kind === "video" && !data.media ? youtubeId(data.video_url) : "";
+    const media = data.media
+      ? `${assignmentMediaHtml(data.media)}${data.kind === "listening" ? `<p class="asg-note">🎧 Diqqat bilan tinglang, keyin savollarga javob bering.</p>` : ""}`
+      : data.kind === "video"
+        ? videoId
+          ? `<div class="asg-video">
+               <iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="${escapeHtml(data.title)}" allowfullscreen
+                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
+             </div>`
+          : `<button class="btn btn-ghost" id="assignment-video-open" style="margin:0">🎬 Videoni ochish</button>`
+        : "";
     mainHtml = `
+      ${media ? `<div style="margin-top:16px">${media}</div>` : ""}
+      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">${data.kind === "reading" ? "MATN" : "IZOH"}</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
       ${
-        data.media
-          ? `${assignmentMediaHtml(data.media)}${
-              data.kind === "listening" ? `<p class="subtitle" style="margin:6px 0 0">🎧 Tinglang, keyin savollarga javob bering.</p>` : ""
-            }`
-          : data.kind === "video"
-          ? videoId
-            ? `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000">
-                 <iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="${escapeHtml(data.title)}" allowfullscreen
-                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                   style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
-               </div>`
-            : `<button class="btn btn-ghost" id="assignment-video-open" style="margin:0">🎬 Videoni ochish</button>`
+        data.questions.length
+          ? `<p class="section-label" style="margin:18px 2px 8px">SAVOLLAR (${data.questions.length})${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
           : ""
       }
-      ${data.body ? `<div class="card" style="cursor:default;display:block;white-space:pre-wrap;margin-top:12px;line-height:1.55">${escapeHtml(data.body)}</div>` : ""}
-      ${data.questions.length ? `<p class="section-label" style="margin-top:14px">SAVOLLAR</p>${questionsHtml}` : ""}
-      <button class="btn" id="assignment-submit" style="margin-top:14px">${
-        data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : "✅ Ko'rdim"
-      }</button>`;
+      ${barHtml(data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : "✅ Ko'rdim")}`;
   }
 
   showPage(`
     <div class="page-header">
       <button class="back-button" type="button" data-action="assignment-back" style="margin:0">←</button>
-      <h2 style="margin:0;flex:1">${escapeHtml(data.title)}</h2>
+      <h2 style="margin:0;flex:1">${escapeHtml(kind.label)}</h2>
     </div>
-    <p class="subtitle" style="margin:0 0 12px">${kind.icon} ${[data.subject, kind.label, data.teacher_name, assignmentDueText(data)]
-      .filter(Boolean)
-      .map(escapeHtml)
-      .join(" · ")}</p>
+    ${heroHtml}
     ${resultHtml}
     ${mainHtml}
   `);
   document.querySelector('[data-action="assignment-back"]').addEventListener("click", guarded(renderPupilHome));
   document.getElementById("assignment-video-open")?.addEventListener("click", () => openExternalLink(data.video_url));
+
+  // Progress: nechta savolga javob berildi (yoki yozilgan belgi soni)
+  const progressText = document.getElementById("asg-progress-text");
+  const progressFill = document.getElementById("asg-progress-fill");
+  const answeredCount = () =>
+    data.questions.filter((question, index) =>
+      question.options.length
+        ? document.querySelector(`input[name="answer-${index}"]:checked`)
+        : document.querySelector(`[data-short-answer="${index}"]`)?.value.trim()
+    ).length;
+  const updateProgress = () => {
+    if (!progressText) return;
+    if (data.kind === "task") {
+      const length = document.getElementById("task-answer").value.trim().length;
+      document.getElementById("task-count").textContent = `${length}/5000`;
+      progressText.textContent = length ? "Javob yozildi" : "Javob hali yozilmagan";
+      progressFill.style.width = length ? "100%" : "0%";
+      return;
+    }
+    if (!data.questions.length) {
+      progressText.textContent = "Ko'rib chiqing va belgilang";
+      progressFill.style.width = "100%";
+      return;
+    }
+    const done = answeredCount();
+    progressText.textContent = `${done}/${data.questions.length} javob berildi`;
+    progressFill.style.width = `${Math.round((done / data.questions.length) * 100)}%`;
+    document.querySelectorAll("[data-question]").forEach((card) => {
+      const index = Number(card.dataset.question);
+      const question = data.questions[index];
+      const answered = question.options.length
+        ? card.querySelector("input:checked")
+        : card.querySelector("[data-short-answer]")?.value.trim();
+      card.classList.toggle("is-answered", Boolean(answered));
+    });
+  };
+  document.querySelectorAll('[name^="answer-"], [data-short-answer], #task-answer').forEach((input) => input.addEventListener("input", updateProgress));
+  document.querySelectorAll('[name^="answer-"]').forEach((input) => input.addEventListener("change", updateProgress));
+  updateProgress();
 
   const submit = async (body) => {
     await pupilApi(`/api/pupil/assignments/${data.id}/submit`, { method: "POST", body });
@@ -7517,13 +7623,17 @@ async function renderPupilAssignment(assignmentId, mode = "") {
           : document.querySelector(`[data-short-answer="${index}"]`).value.trim() || null
       );
       const empty = answers.filter((item) => item === null).length;
-      if (empty && !(await askConfirm(`${empty} ta savolga javob bermadingiz. Shunday topshirasizmi?`))) return;
+      if (empty) {
+        // Javobsiz birinchi savolga olib boradi
+        document.querySelector(`[data-question="${answers.indexOf(null)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!(await askConfirm(`${empty} ta savolga javob bermadingiz. Shunday topshirasizmi?`))) return;
+      }
       return submit({ text: "", answers });
     })
   );
 
   if (data.kind !== "vocab") return;
-  // 🔤 Vocabulary: kartochkalar (bosilsa tarjimasi) va sinov (har so'zga 4 ta variant)
+  // 🔤 Vocabulary: kartochkalar (bosilsa aylanadi — tarjimasi) va sinov (har so'zga 4 ta variant)
   const area = document.getElementById("vocab-area");
   const words = data.words;
   const showCards = () => {
@@ -7532,10 +7642,12 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     const draw = () => {
       const word = words[index];
       area.innerHTML = `
-        <button type="button" class="card" id="vocab-card"
-                style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:180px;text-align:center;font:inherit;color:inherit">
-          <span style="font-size:26px;font-weight:800">${escapeHtml(flipped ? word.translation : word.word)}</span>
-          <small class="subtitle" style="margin-top:8px">${flipped ? "tarjimasi" : "bosing — tarjimasini ko'rish"}</small>
+        <div class="asg-bar-track asg-cards-track"><i style="width:${Math.round(((index + 1) / words.length) * 100)}%"></i></div>
+        <button type="button" class="asg-flip ${flipped ? "is-flipped" : ""}" id="vocab-card" aria-label="Kartochkani aylantirish">
+          <span class="asg-flip-inner">
+            <span class="asg-flip-face"><b>${escapeHtml(word.word)}</b><small>bosing — tarjimasini ko'rish</small></span>
+            <span class="asg-flip-face is-back"><b>${escapeHtml(word.translation)}</b><small>tarjimasi</small></span>
+          </span>
         </button>
         <div class="row-between" style="gap:8px;margin-top:12px">
           <button class="btn btn-ghost" id="vocab-prev" style="margin:0" ${index === 0 ? "disabled" : ""}>‹ Oldingi</button>
@@ -7545,7 +7657,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
         <button class="btn" id="vocab-to-quiz" style="margin-top:12px">✍️ Yodladim — sinovni boshlash</button>`;
       area.querySelector("#vocab-card").addEventListener("click", () => {
         flipped = !flipped;
-        draw();
+        area.querySelector("#vocab-card").classList.toggle("is-flipped", flipped);
       });
       area.querySelector("#vocab-prev").addEventListener("click", () => {
         index -= 1;
@@ -7566,28 +7678,43 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     const order = shuffled(words.map((_, index) => index));
     const answers = words.map(() => null);
     area.innerHTML = `
-      <p class="subtitle" style="margin:0 0 4px">Har bir so'zning tarjimasini tanlang.</p>
+      <p class="subtitle" style="margin:0 2px 4px">Har bir so'zning tarjimasini tanlang.</p>
       ${order
         .map((wordIndex, position) => {
           const word = words[wordIndex];
           const options = shuffled([word.translation, ...shuffled(translations.filter((item) => item !== word.translation)).slice(0, 3)]);
           return `
-            <div class="panel" style="padding:12px;margin-top:10px">
-              <b>${position + 1}. ${escapeHtml(word.word)}</b>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+            <div class="asg-question" data-vocab-question="${wordIndex}">
+              <div class="asg-question-head"><span class="asg-no">${position + 1}</span><b>${escapeHtml(word.word)}</b></div>
+              <div class="asg-options">
                 ${options
-                  .map((option) => `<button type="button" class="filter-chip" data-word="${wordIndex}" data-value="${escapeHtml(option)}">${escapeHtml(option)}</button>`)
+                  .map(
+                    (option, optionIndex) => `
+                      <button type="button" class="asg-option" data-word="${wordIndex}" data-value="${escapeHtml(option)}">
+                        <span class="asg-letter">${LETTERS[optionIndex]}</span><span class="asg-option-text">${escapeHtml(option)}</span>
+                      </button>`
+                  )
                   .join("")}
               </div>
             </div>`;
         })
         .join("")}
-      <button class="btn" id="vocab-submit" style="margin-top:14px">📤 Topshirish</button>`;
+      <div class="asg-bar">
+        <div class="asg-bar-info">
+          <small id="vocab-progress-text">0/${words.length} javob berildi</small>
+          <span class="asg-bar-track"><i id="vocab-progress-fill"></i></span>
+        </div>
+        <button class="btn" id="vocab-submit" style="margin:0">📤 Topshirish</button>
+      </div>`;
     area.querySelectorAll("[data-word]").forEach((button) =>
       button.addEventListener("click", () => {
         const wordIndex = Number(button.dataset.word);
         answers[wordIndex] = button.dataset.value;
         area.querySelectorAll(`[data-word="${wordIndex}"]`).forEach((item) => item.classList.toggle("active", item === button));
+        area.querySelector(`[data-vocab-question="${wordIndex}"]`).classList.add("is-answered");
+        const done = answers.filter((item) => item !== null).length;
+        area.querySelector("#vocab-progress-text").textContent = `${done}/${words.length} javob berildi`;
+        area.querySelector("#vocab-progress-fill").style.width = `${Math.round((done / words.length) * 100)}%`;
       })
     );
     area.querySelector("#vocab-submit").addEventListener(
@@ -7602,17 +7729,19 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     if (marks.length) {
       area.insertAdjacentHTML(
         "afterbegin",
-        `<div class="panel" style="padding:4px 0;margin-bottom:12px">${words
-          .map(
-            (word, index) => `
-              <div class="att-row" style="cursor:default">
-                <span class="att-name">${escapeHtml(word.word)}<small class="subtitle" style="display:block;margin:0">${
-                  marks[index] ? escapeHtml(word.translation) : `javobingiz: ${escapeHtml(mine.answers?.[index] ?? "—")}`
-                }</small></span>
-                <span>${marks[index] ? "✅" : "❌"}</span>
-              </div>`
-          )
-          .join("")}</div><p class="section-label" style="margin:0">YANA BIR BOR URINISH</p>`
+        `<p class="section-label" style="margin:0 2px 8px">OLDINGI URINISH · ${marks.filter(Boolean).length}/${words.length} TO'G'RI</p>
+         <div class="res-list" style="margin-bottom:16px">${words
+           .map(
+             (word, index) => `
+               <div class="res-row">
+                 <span class="subj-task-text"><b>${escapeHtml(word.word)}</b><small>${
+                   marks[index] ? escapeHtml(word.translation) : `javobingiz: ${escapeHtml(mine.answers?.[index] ?? "—")}`
+                 }</small></span>
+                 <span class="att-pill ${marks[index] ? "is-present" : "is-absent"}">${marks[index] ? "✓ to'g'ri" : "✕ xato"}</span>
+               </div>`
+           )
+           .join("")}</div>
+         <p class="section-label" style="margin:0 2px">YANA BIR BOR URINISH</p>`
       );
     }
   };
