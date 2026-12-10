@@ -24,6 +24,7 @@ from aiogram.types import (
     BotCommand,
     CallbackQuery,
     CopyTextButton,
+    ForceReply,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -487,6 +488,59 @@ async def handle_teacher_digest(callback: CallbackQuery) -> None:
     except Exception:
         pass
     await callback.answer(text, show_alert=True)
+
+
+@dispatcher.callback_query(F.data.startswith("preply:"))
+async def handle_parent_reply_button(callback: CallbackQuery) -> None:
+    """Maktab xabaridagi «✍️ Javob yozish»: ota-onaga javob yozish ko'rsatmasi (ForceReply)."""
+    from backend.database import SessionLocal
+    from backend.main import parent_reply_prompt
+
+    raw = callback.data.split(":", 1)[1]
+    user_id = callback.from_user.id
+
+    def prompt() -> str | None:
+        with SessionLocal() as session:
+            return parent_reply_prompt(session, user_id, int(raw)) if raw.isdigit() else None
+
+    text = await asyncio.to_thread(prompt)
+    if not text:
+        await callback.answer("Bu xabarga javob yozib bo'lmaydi", show_alert=True)
+        return
+    await callback.message.answer(text, reply_markup=ForceReply(input_field_placeholder="Javobingiz..."))
+    await callback.answer()
+
+
+@dispatcher.message(F.reply_to_message & F.text)
+async def handle_parent_reply(message: Message) -> None:
+    """Ota-ona maktab xabariga (yoki «Javob #N» ko'rsatmasiga) reply qildi — javob maktabga yuboriladi."""
+    from backend.database import SessionLocal
+    from backend.main import PARENT_REPLY_PREFIX, save_parent_reply
+
+    original = message.reply_to_message
+    source = (original.text or "") if original and original.from_user and original.from_user.is_bot else ""
+    if source.startswith(PARENT_REPLY_PREFIX):
+        number = source[len(PARENT_REPLY_PREFIX):].split(" ", 1)[0]
+        thread_id = int(number) if number.isdigit() else None
+        if thread_id is None:
+            return await handle_unknown(message)
+    elif source.startswith("🏫"):
+        thread_id = None
+    else:
+        return await handle_unknown(message)
+    user = message.from_user
+
+    def save() -> tuple[str, list[tuple[int, str]]]:
+        with SessionLocal() as session:
+            return save_parent_reply(session, user.id, user.full_name, message.text, thread_id)
+
+    answer, notify = await asyncio.to_thread(save)
+    await message.answer(answer)
+    for chat_id, text in notify:
+        try:
+            await bot.send_message(chat_id, text)
+        except Exception:
+            logging.getLogger(__name__).warning("Ota-ona javobini xodimga yuborib bo'lmadi", exc_info=True)
 
 
 @dispatcher.callback_query(F.data.startswith("applogin:"))

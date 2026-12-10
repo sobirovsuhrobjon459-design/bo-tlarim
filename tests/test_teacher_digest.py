@@ -5,7 +5,7 @@ from datetime import datetime, time, timedelta
 from test_api import SessionLocal, as_user, client, main, utcnow
 from test_review_queue import _setup
 
-from backend.database import LessonSlot, PrivateSchool, User
+from backend.database import Attendance, LessonSlot, PrivateSchool, User
 
 
 def _morning(day, hour=7):
@@ -48,3 +48,42 @@ def test_har_tongi_xabar(monkeypatch):
         assert "yoqildi" in main.set_teacher_digest(db, 702, True)
     later = {chat: text for chat, text, _ in main._teacher_digests_once(_morning(today + timedelta(days=2)))}
     assert "Tekshirilmagan javoblar: 1 ta" in later[702] and "Kecha davomat" not in later[702]
+
+
+def test_haftalik_hisobot(monkeypatch):
+    cid, _ = _setup()
+    monkeypatch.setattr(main, "_pupil_dispatch", lambda messages: None)
+    main._at_risk_cache.clear()
+    today = (utcnow() + timedelta(hours=5)).date()
+    monday = today + timedelta(days=(7 - today.weekday()) % 7 or 7)
+    assert main._weekly_reports_once(_morning(monday + timedelta(days=1), 8)) == []  # dushanba emas
+    messages = {chat: text for chat, text, _ in main._weekly_reports_once(_morning(monday, 8))}
+    assert list(messages) == [701]  # faqat rahbariyat
+    assert "Haftalik hisobot · «Ilm maktabi»" in messages[701] and "O'quvchilar: 2" in messages[701]
+    assert main._weekly_reports_once(_morning(monday, 9)) == []  # bir marta
+
+
+def test_davomat_eslatmasi(monkeypatch):
+    cid, _ = _setup()
+    monkeypatch.setattr(main, "_pupil_dispatch", lambda messages: None)
+    today = (utcnow() + timedelta(hours=5)).date()
+    now = datetime.combine(today, time(10, 0)) - timedelta(hours=5)
+    with SessionLocal() as db:
+        bobur = db.query(User).filter(User.tg_id == 702).one()
+        aziza = db.query(User).filter(User.tg_id == 701).one()
+        school = db.query(PrivateSchool).one()
+        for teacher, subject in ((bobur, "Ingliz tili"), (aziza, "Matematika")):
+            db.add(LessonSlot(school_id=school.id, class_id=cid, weekday=today.weekday(), start_time="09:40",
+                              end_time="10:25", subject=subject, teacher_user_id=teacher.id, created_by=teacher.id))
+        db.commit()
+    assert main._attendance_reminders_once(now) == []  # sinf davomatdan foydalanmaydi
+    with SessionLocal() as db:
+        aziza_id = db.query(User).filter(User.tg_id == 701).one().id
+        db.add(Attendance(class_id=cid, teacher_user_id=aziza_id, subject="Matematika",
+                          taken_at=now - timedelta(days=3)))
+        db.add(Attendance(class_id=cid, teacher_user_id=aziza_id, subject="Matematika",
+                          taken_at=now - timedelta(minutes=10)))  # bugungi darsda olingan
+        db.commit()
+    messages = main._attendance_reminders_once(now)
+    assert [chat for chat, *_ in messages] == [702] and "09:40–10:25 · 7-A · Ingliz tili" in messages[0][1]
+    assert main._attendance_reminders_once(now + timedelta(minutes=5)) == []  # bir marta

@@ -835,6 +835,7 @@ class SchoolMember(Base):
     # digest_off — o'zi o'chirgan; digest_on — oxirgi yuborilgan kun (bir kunda ikki marta ketmasin)
     digest_off: Mapped[bool] = mapped_column(default=False)
     digest_on: Mapped[date | None] = mapped_column(default=None)
+    weekly_on: Mapped[date | None] = mapped_column(default=None)  # rahbariyatga haftalik hisobot yuborilgan dushanba
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
     left_at: Mapped[datetime | None] = mapped_column(default=None)
 
@@ -1164,6 +1165,45 @@ class TuitionPayment(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
     cancelled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     cancel_reason: Mapped[str] = mapped_column(String(300), default="")
+
+
+class ParentMessage(Base):
+    """Rahbariyat ota-onaga yozgan xabar (bot orqali) — ota-ona javobi shunga bog'lanadi."""
+
+    __tablename__ = "parent_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    sender_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ParentReply(Base):
+    """Ota-onaning botdagi javobi: maktabga (yozgan xodimga Telegram'da va ilovada) yetib boradi."""
+
+    __tablename__ = "parent_replies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("parent_messages.id"), index=True)
+    tg_id: Mapped[int] = mapped_column(BigInteger)
+    from_name: Mapped[str] = mapped_column(String(200), default="")
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class TeacherNotice(Base):
+    """Xodimga yuborilgan bir martalik eslatma (masalan, davomat olinmagan dars) — takror yuborilmasin."""
+
+    __tablename__ = "teacher_notices"
+    __table_args__ = (UniqueConstraint("user_id", "ref"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    ref: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class SchoolCashbox(Base):

@@ -3,13 +3,17 @@
 from datetime import date, datetime, timedelta
 
 from test_api import SessionLocal, as_user, client, main, utcnow
+from test_pupil_telegram import _connect
 from test_review_queue import _setup
 
 from backend.database import Assignment, Attendance, AttendanceMark, ClassTest, ClassTestScore, User
 
 
-def test_chorak_baholari():
+def test_chorak_baholari(monkeypatch):
+    sent = []
+    monkeypatch.setattr(main, "_pupil_dispatch", lambda messages: sent.extend(messages))
     cid, pupils = _setup()
+    _connect(pupils[0], 9201, "Vali", "pupil")
     today = (utcnow() + timedelta(hours=5)).date()
     year, quarter = main._current_quarter(today)
     start, end = main._quarter_range(year, quarter)
@@ -55,11 +59,19 @@ def test_chorak_baholari():
         "subject": "Matematika", "year": year, "quarter": quarter, "grades": {str(vali): 5}})
     assert denied.status_code == 403
 
+    sent.clear()  # oldingi (vazifa, baho) xabarlari
     saved = client.put(f"/api/classes/{cid}/quarter-grades", headers=as_user(701), json={
         "subject": "Matematika", "year": year, "quarter": quarter, "grades": {str(vali): 5, str(sardor): 3}}).json()
     rows = {row["name"]: row for row in saved["students"]}
     assert rows["Aliyev Vali"]["grade"] == 5 and rows["Karimov Sardor"]["grade"] == 3
     assert all(row["confirmed"] for row in saved["students"])
+    # O'quvchiga Telegram'da va kabinetda; bir xil baho qayta yuborilmaydi
+    assert [chat for chat, *_ in sent] == [9201] and "bahosi · Matematika" in sent[0][1] and "5 (a'lo)" in sent[0][1]
+    client.put(f"/api/classes/{cid}/quarter-grades", headers=as_user(701), json={
+        "subject": "Matematika", "year": year, "quarter": quarter, "grades": {str(vali): 5}})
+    assert len(sent) == 1
+    mine = client.get("/api/pupil/me", headers=pupils[0]).json()["quarter_grades"]
+    assert mine["year"] == year and mine["rows"] == [{"subject": "Matematika", "quarters": {str(quarter): 5}, "yearly": None}]
     assert client.put(f"/api/classes/{cid}/quarter-grades", headers=as_user(701), json={
         "subject": "Matematika", "year": year, "quarter": quarter, "grades": {str(vali): 6}}).status_code == 422
 

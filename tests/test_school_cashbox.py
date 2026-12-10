@@ -63,7 +63,8 @@ def test_maktab_kassasi(monkeypatch):
     # Payme: ikki oy uchun buyurtma → Check → Create → Perform
     order = client.post("/api/pupil/pay", headers=pupils[0], json={"provider": "payme", "months": months[:2]}).json()
     assert order["amount"] == 800_000 and order["url"].startswith("https://checkout.test.paycom.uz/")
-    assert base64.b64decode(order["url"].rsplit("/", 1)[1]).decode().startswith(f"m=m-123;ac.order_id={order['order']};a=80000000")
+    decoded = base64.b64decode(order["url"].split("paycom.uz/", 1)[1]).decode()
+    assert decoded.startswith(f"m=m-123;ac.order_id={order['order']};a=80000000") and f"?paid={order['order']}" in decoded
     account = {"order_id": order["order"]}
     assert _payme(school_id, "CheckPerformTransaction", {"amount": 80_000_000, "account": account}, secret="xato")["error"]["code"] == -32504
     assert _payme(school_id + 1, "CheckPerformTransaction", {"amount": 80_000_000, "account": account})["error"]["code"] == -32504
@@ -73,6 +74,14 @@ def test_maktab_kassasi(monkeypatch):
     assert created["result"]["state"] == 1
     assert _payme(school_id, "PerformTransaction", {"id": "pm-1"})["result"]["state"] == 2
     assert _payme(school_id, "PerformTransaction", {"id": "pm-1"})["result"]["state"] == 2  # takror — ikki marta yozilmaydi
+    assert client.get(f"/api/pupil/pay/{order['order']}", headers=pupils[0]).json()["status"] == "paid"
+    assert client.get(f"/api/pupil/pay/{order['order']}", headers=pupils[1]).status_code == 404  # boshqa o'quvchiniki
+
+    # Online to'lovlar hisoboti — rahbariyat va moliyachi
+    report = client.get("/api/schools/payments/online", headers=as_user(701)).json()
+    assert report["totals"]["payme"] == 800_000 and report["totals"]["count"] == 2
+    assert client.get("/api/schools/payments/online", headers=as_user(702)).status_code == 403
+    assert client.get("/api/schools/payments/online/excel", headers=as_user(701)).content[:2] == b"PK"
 
     pays = client.get(f"/api/classes/{cid}/students/{vali}/payments", headers=as_user(701)).json()
     online = [item for item in pays["payments"] if item["method"] == "payme"]

@@ -90,3 +90,16 @@ def test_xavf_ostidagi_oquvchilar(monkeypatch):
     assert [chat for chat, *_ in sent] == [9102]
     assert "«Ilm maktabi» ma'muriyatidan" in sent[0][1] and "Iltimos, bog'laning" in sent[0][1]
     assert client.post(url, headers=as_user(701), json={"text": "Yana"}).status_code == 409
+
+    # Xabarda «✍️ Javob yozish»; ota-ona botda javob yozadi → yozgan xodimga Telegram'da va ilovaga
+    thread_id = int(sent[0][2]["inline_keyboard"][0][0]["callback_data"].split(":")[1])
+    with SessionLocal() as db:
+        assert main.parent_reply_prompt(db, 9102, thread_id).startswith(f"✍️ Javob #{thread_id}")
+        assert main.parent_reply_prompt(db, 5555, thread_id) is None  # begona odam
+        answer, notify = main.save_parent_reply(db, 9102, "Aliyev Botir", "Ertaga boraman", thread_id)
+        assert answer.startswith("✅") and [chat for chat, _ in notify] == [701] and "Ertaga boraman" in notify[0][1]
+        assert main.save_parent_reply(db, 5555, "X", "salom", None)[1] == []
+    assert client.get("/api/schools/overview", headers=as_user(701)).json()["parent_replies"] == 1
+    threads = client.get("/api/schools/parent-replies", headers=as_user(701)).json()["items"]
+    assert threads[0]["replies"][0]["text"] == "Ertaga boraman" and threads[0]["unread"] == 1
+    assert client.get("/api/schools/overview", headers=as_user(701)).json()["parent_replies"] == 0  # o'qildi

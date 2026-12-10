@@ -4359,6 +4359,11 @@ async function renderAtRisk(filter = "all") {
   showPage(`
     <div data-school-tab="at-risk">
       ${schoolPageHeader("E'tibor kerak", "back-at-risk")}
+      <button type="button" class="quarter-entry" id="parent-replies-button" style="margin:0 0 12px">
+        <span>💬</span>
+        <span><b>Ota-onalar bilan yozishmalar</b><small>Yuborilgan xabarlar va ota-onalarning botdagi javoblari</small></span>
+        <span class="fee-reminder-arrow">›</span>
+      </button>
       <p class="subtitle" style="margin:-4px 0 12px">Ketma-ket ${rules.absent}+ kun kelmagan, natijasi ${rules.drop}%+ tushgan, ${rules.tasks}+ vazifani topshirmagan yoki ${rules.debt}+ oy qarzi bor o'quvchilar.</p>
       ${items.length ? `<div class="subject-filter risk-filters">${chips}</div>` : ""}
       ${
@@ -4369,6 +4374,7 @@ async function renderAtRisk(filter = "all") {
     </div>`);
   hideSchoolNavs();
   document.querySelector('[data-action="back-at-risk"]').addEventListener("click", guarded(() => renderMySchool(currentSchool)));
+  document.getElementById("parent-replies-button").addEventListener("click", guarded(() => renderParentReplies(() => renderAtRisk(filter))));
   document.querySelectorAll("[data-risk-filter]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderAtRisk(button.dataset.riskFilter)))
   );
@@ -4386,6 +4392,37 @@ async function renderAtRisk(filter = "all") {
       const item = items.find((row) => row.student_id === Number(button.dataset.riskMessage));
       openParentMessageSheet(item);
     })
+  );
+}
+
+// 💬 Ota-onalar bilan yozishmalar (rahbariyat): yuborilgan xabar va botdan kelgan javoblar
+async function renderParentReplies(back = null) {
+  const { items } = await api("/api/schools/parent-replies");
+  const cards = items
+    .map(
+      (item) => `
+      <div class="panel pr-thread${item.unread ? " is-new" : ""}">
+        <div class="pr-head">
+          <b>${escapeHtml(item.student_name)}</b>
+          <small>${escapeHtml(item.class_name)}${item.unread ? ` · <span class="pr-new">${item.unread} yangi</span>` : ""}</small>
+        </div>
+        <div class="pr-bubble is-out"><p>${escapeHtml(item.text)}</p><small>${escapeHtml(item.sender)} · ${formatDateTime(item.sent_at)}</small></div>
+        ${item.replies
+          .map((reply) => `<div class="pr-bubble is-in"><p>${escapeHtml(reply.text)}</p><small>${escapeHtml(reply.from_name || "Ota-ona")} · ${formatDateTime(reply.at)}</small></div>`)
+          .join("")}
+        ${item.replies.length ? "" : `<p class="subtitle pr-wait">Hali javob yo'q</p>`}
+      </div>`
+    )
+    .join("");
+  showPage(`
+    ${schoolPageHeader("Ota-onalar bilan yozishmalar", "back-parent-replies")}
+    <p class="subtitle" style="margin:-4px 0 12px">Ota-ona maktab xabari ostidagi «✍️ Javob yozish» tugmasi orqali javob beradi. Javob xabarni yozgan xodimga Telegram'da ham keladi.</p>
+    ${cards || `<div class="empty-state"><div style="font-size:42px">💬</div><p>Hali ota-onalarga xabar yozilmagan. «E'tibor kerak» bo'limidan yozish mumkin.</p></div>`}
+  `);
+  hideSchoolNavs();
+  document.querySelector('[data-action="back-parent-replies"]').addEventListener(
+    "click",
+    guarded(() => (back ? back() : renderMySchool(currentSchool)))
   );
 }
 
@@ -6567,6 +6604,7 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "new-announcement") await openAnnouncementSheet(null, loadSchoolOverview);
   else if (target === "review-queue") await renderReviewQueue({ back: () => renderMySchool(currentSchool) });
   else if (target === "at-risk") await renderAtRisk();
+  else if (target === "parent-replies") await renderParentReplies();
   else openSchoolTab(target);
 }
 
@@ -6633,6 +6671,27 @@ function setPupilSession(value) {
 
 /* --- 💳 Online to'lov (ota-ona): oylarni tanlaydi → maktabning o'z Payme/Click kassasi sahifasi --- */
 const PAY_PROVIDER_LABELS = { payme: "Payme", click: "Click" };
+
+// Payme/Click'dan qaytdi (?paid=s12): to'lov holati bir marta ko'rsatiladi
+function checkPupilPaidReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const ref = (params.get("paid") || "").trim();
+  if (!/^s\d{1,12}$/.test(ref)) return;
+  params.delete("paid");
+  const rest = params.toString();
+  history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+  pupilApi(`/api/pupil/pay/${ref}`)
+    .then((order) =>
+      showToast(
+        order.status === "paid"
+          ? `✅ To'lov qabul qilindi: ${money(order.amount)}`
+          : order.status === "cancelled"
+            ? "To'lov bekor qilindi — pul yechilmagan"
+            : "⏳ To'lov hali tasdiqlanmadi. Bir necha daqiqadan so'ng kabinetni yangilang."
+      )
+    )
+    .catch(() => {});
+}
 
 function openPupilPaySheet(pay) {
   const months = pay.open_months || [];
@@ -7042,6 +7101,7 @@ async function renderPupilHome() {
     throw error;
   }
   rememberPupilChild(pupilSession, { name: me.name, class_name: me.class_name, school_name: me.school_name || "" });
+  checkPupilPaidReturn();
   const children = pupilChildren();
   const childrenHtml = `
     <div class="pupil-children">
@@ -7497,7 +7557,27 @@ async function renderPupilHome() {
             .join(" · "),
           pay.total_debt > 0 ? "is-bad" : "is-ok"
         );
-  const schoolHtml = `
+  // Chorak baholari (o'qituvchi tasdiqlagan): fanlar × I–IV chorak va yillik
+  const quarter = me.quarter_grades;
+  const gradeCell = (value) => (value ? `<b class="qg-cell g${value}">${value}</b>` : `<span class="qg-cell">—</span>`);
+  const quarterHtml = quarter?.rows?.length
+    ? `
+    <p class="section-label" style="margin:18px 2px 8px">CHORAK BAHOLARI · ${escapeHtml(quarter.label)}</p>
+    <div class="panel qg-table">
+      <div class="qg-table-row is-head"><span>Fan</span><span>I</span><span>II</span><span>III</span><span>IV</span><span>Yil</span></div>
+      ${quarter.rows
+        .map(
+          (row) => `
+        <div class="qg-table-row">
+          <span>${escapeHtml(row.subject)}</span>
+          ${[1, 2, 3, 4].map((number) => gradeCell(row.quarters[number])).join("")}
+          ${gradeCell(row.yearly)}
+        </div>`
+        )
+        .join("")}
+    </div>`
+    : "";
+  const schoolHtml = `${quarterHtml}
     <p class="section-label" style="margin:18px 2px 8px">MAKTABIM${me.school_name ? ` · ${escapeHtml(me.school_name).toUpperCase()}` : ""}</p>
     <div class="info-tiles">
       ${infoTile("📚", "SINF", escapeHtml(me.class_name), me.curator ? `Kurator: ${escapeHtml(me.curator)}` : "Kurator tayinlanmagan")}
@@ -9344,6 +9424,15 @@ function schoolAttentionHtml(school, overview) {
       note: "Bosing — birin-ketin baholab chiqasiz",
     });
   }
+  if (overview.parent_replies) {
+    items.push({
+      target: "parent-replies",
+      icon: svgIcon("users"),
+      tone: "warning",
+      title: `Ota-onalardan ${overview.parent_replies} ta yangi javob`,
+      note: "Siz yozgan xabarlarga botda javob berishdi",
+    });
+  }
   if (overview.at_risk) {
     items.push({
       target: "at-risk",
@@ -9821,6 +9910,58 @@ function monthSwitchHtml(month, label) {
 }
 
 // Rahbariyat uchun: maktab bo'yicha oylik hisobot
+// 💳 Online to'lovlar (rahbariyat, moliyachi): oy bo'yicha Payme/Click orqali kelgan to'lovlar
+async function renderOnlinePayments(month) {
+  const data = await api(`/api/schools/payments/online?month=${month}`);
+  const shift = (delta) => {
+    const [year, number] = data.month.split("-").map(Number);
+    const index = year * 12 + number - 1 + delta;
+    return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+  };
+  const rows = data.items.length
+    ? data.items
+        .map(
+          (item) => `
+        <div class="online-pay-row${item.cancelled ? " is-cancelled" : ""}">
+          <span class="online-pay-badge is-${item.provider}">${item.provider === "payme" ? "Payme" : "Click"}</span>
+          <span class="online-pay-text">
+            <b>${escapeHtml(item.student_name)}</b>
+            <small>${escapeHtml(item.class_name)} · ${escapeHtml(item.month_label)} uchun · ${plainDate(item.paid_on)} · chek №${item.receipt_no}${
+              item.cancelled ? ` · bekor: ${escapeHtml(item.cancel_reason || "")}` : ""
+            }</small>
+          </span>
+          <b class="online-pay-sum">${formatNumber(item.amount)}</b>
+        </div>`
+        )
+        .join("")
+    : `<div class="empty-state"><div style="font-size:42px">💳</div><p>Bu oyda online to'lov bo'lmagan.</p></div>`;
+  showPage(`
+    ${schoolPageHeader("Online to'lovlar", "back-online-pay")}
+    <div class="subject-filter">
+      <button type="button" class="filter-chip" data-online-month="${shift(-1)}">‹ Oldingi</button>
+      <button type="button" class="filter-chip active">${escapeHtml(data.month_label)}</button>
+      <button type="button" class="filter-chip" data-online-month="${shift(1)}">Keyingi ›</button>
+    </div>
+    <div class="online-pay-totals">
+      <div><small>Jami</small><b>${money(data.totals.total)}</b></div>
+      <div><small>Payme</small><b>${formatNumber(data.totals.payme)}</b></div>
+      <div><small>Click</small><b>${formatNumber(data.totals.click)}</b></div>
+    </div>
+    <p class="subtitle" style="margin:8px 2px">${data.totals.count} ta to'lov${data.totals.cancelled ? ` · ${data.totals.cancelled} tasi bekor qilingan` : ""} · to'langan sana bo'yicha</p>
+    <div class="panel" style="padding:0">${rows}</div>
+    ${data.items.length ? `<button class="btn btn-ghost" id="online-pay-excel" style="margin-top:12px">📊 Excel'ga yuklab olish</button>` : ""}
+  `);
+  hideSchoolNavs();
+  document.querySelector('[data-action="back-online-pay"]').addEventListener("click", guarded(() => renderPaymentsSummary(month)));
+  document.querySelectorAll("[data-online-month]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderOnlinePayments(button.dataset.onlineMonth)))
+  );
+  document.getElementById("online-pay-excel")?.addEventListener(
+    "click",
+    guarded(() => downloadFile(`/api/schools/payments/online/excel?month=${data.month}`, `online_tolovlar_${data.month}.xlsx`))
+  );
+}
+
 async function renderPaymentsSummary(month = null) {
   const summary = await api(`/api/schools/payments/summary${month ? `?month=${month}` : ""}`);
   const canSetFee = Boolean(currentSchool?.can_set_fee);
@@ -9871,12 +10012,22 @@ async function renderPaymentsSummary(month = null) {
               summary.monthly_fee ? money(summary.monthly_fee) : "belgilanmagan"
             }</b></p>`
       }
+      ${
+        summary.online_pay?.length || summary.online_paid
+          ? `<button type="button" class="quarter-entry" id="online-payments-button" style="margin:0 0 14px">
+               <span>💳</span>
+               <span><b>Online to'lovlar · ${money(summary.online_paid || 0)}</b><small>Payme va Click orqali kelganlar — ro'yxat va Excel</small></span>
+               <span class="fee-reminder-arrow">›</span>
+             </button>`
+          : ""
+      }
       <p class="section-label">SINFLAR BO'YICHA</p>
       <div class="student-list">${rows}</div>
     </div>
   `);
 
   wireSchoolSubPage();
+  document.getElementById("online-payments-button")?.addEventListener("click", guarded(() => renderOnlinePayments(summary.month)));
   document.querySelectorAll('[data-action="set-fee"]').forEach((button) =>
     button.addEventListener("click", () => openFeeSheet(() => renderPaymentsSummary(summary.month)))
   );
@@ -11964,8 +12115,10 @@ function renderSchoolProfile(school) {
 
       <label class="panel digest-toggle">
         <span>
-          <b>☀️ Har tongi Telegram xabari</b>
-          <small>Soat 7–9 da: bugungi darslaringiz, tekshirilmagan javoblar va kecha olinmagan davomat</small>
+          <b>☀️ Telegram'dagi ish xabarlari</b>
+          <small>Har tong 7–9 da: bugungi darslar, tekshirilmagan javoblar, kecha olinmagan davomat. Dars boshlanib 15 daqiqada davomat olinmasa — eslatma.${
+            school.is_leader ? " Dushanba ertalab — maktab bo'yicha haftalik hisobot." : ""
+          }</small>
         </span>
         <input type="checkbox" class="tg-switch" id="digest-switch" ${school.my_digest === false ? "" : "checked"}>
       </label>

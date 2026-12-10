@@ -238,6 +238,9 @@ from .database import (
     PupilNotice,
     QuarterGrade,
     SchoolCashbox,
+    TeacherNotice,
+    ParentMessage,
+    ParentReply,
     TuitionOrder,
     PupilNotifyPrefsIn,
     PupilSession,
@@ -347,7 +350,7 @@ def _add_missing_columns() -> None:
         "school_members": {
             "position": "VARCHAR(20)", "phone": "VARCHAR(20)", "birth_date": "DATE", "passport": "VARCHAR(20)",
             "weekly_hours": "INTEGER", "work_days": "TEXT", "work_start": "VARCHAR(5)", "work_end": "VARCHAR(5)",
-            "work_hours": "TEXT", "digest_off": "BOOLEAN DEFAULT FALSE", "digest_on": "DATE",
+            "work_hours": "TEXT", "digest_off": "BOOLEAN DEFAULT FALSE", "digest_on": "DATE", "weekly_on": "DATE",
         },
         "lesson_slots": {"period": "INTEGER"},
         "dorm_rooms": {"building_id": "INTEGER"},
@@ -1176,6 +1179,14 @@ async def _finish_expired_tests_loop() -> None:
             await asyncio.to_thread(_teacher_digests_once)
         except Exception:
             logging.getLogger("backend").warning("O'qituvchilarga kunlik xabar yuborilmadi", exc_info=True)
+        try:
+            await asyncio.to_thread(_weekly_reports_once)
+        except Exception:
+            logging.getLogger("backend").warning("Rahbariyatga haftalik hisobot yuborilmadi", exc_info=True)
+        try:
+            await asyncio.to_thread(_attendance_reminders_once)
+        except Exception:
+            logging.getLogger("backend").warning("Davomat eslatmalari yuborilmadi", exc_info=True)
         try:
             await asyncio.to_thread(_auto_cleanup_tests_once)
         except Exception:
@@ -14019,6 +14030,146 @@ def _teacher_digests_once(now: datetime | None = None) -> list[tuple[int, str, d
     return messages
 
 
+# ---------- Rahbariyatga haftalik hisobot (dushanba 08:00–10:00) ----------
+# Admin, direktor va zamdirektorga: o'tgan haftaning davomati, e'tibor kerak bo'lgan o'quvchilar,
+# shu oyning to'lovlari va tekshirilmagan ishlar. Har tongi xabar o'chirilgan bo'lsa — bu ham bormaydi.
+
+
+def _weekly_report_text(db: Session, member: SchoolMember, today: date) -> str | None:
+    school = member.school
+    user = db.get(User, member.user_id)
+    if not school or not user:
+        return None
+    start = today - timedelta(days=7)
+    start_dt = datetime.combine(start, datetime.min.time()) - TASHKENT_OFFSET
+    end_dt = datetime.combine(today, datetime.min.time()) - TASHKENT_OFFSET
+    class_ids = list(db.scalars(select(SchoolClass.id).where(SchoolClass.school_id == school.id,
+                                                             SchoolClass.deleted_at.is_(None))))
+    if not class_ids:
+        return None
+    pupils = db.scalar(select(func.count(ClassStudent.id)).join(SchoolClass, SchoolClass.id == ClassStudent.class_id).where(
+        ClassStudent.class_id.in_(class_ids), ClassStudent.removed_at.is_(None), SchoolClass.subject.is_(None))) or 0
+    marks = dict(db.execute(
+        select(AttendanceMark.status, func.count(AttendanceMark.id))
+        .join(Attendance, Attendance.id == AttendanceMark.attendance_id)
+        .where(Attendance.class_id.in_(class_ids), Attendance.deleted_at.is_(None),
+               Attendance.taken_at >= start_dt, Attendance.taken_at < end_dt)
+        .group_by(AttendanceMark.status)).all())
+    counted = sum(count for status, count in marks.items() if status != "excused")
+    lines = [f"📊 Haftalik hisobot · «{school.name}»",
+             f"{start.strftime('%d.%m')}–{(today - timedelta(days=1)).strftime('%d.%m')}", "",
+             f"👥 O'quvchilar: {pupils}"]
+    if counted:
+        rate = round((marks.get("present", 0) + marks.get("late", 0)) / counted * 100)
+        lines.append(f"✅ Davomat: {rate}% · kelmagan: {marks.get('absent', 0)}, kechikkan: {marks.get('late', 0)}")
+    else:
+        lines.append("✅ Davomat: o'tgan hafta olinmagan")
+    risk = _at_risk_count(db, school)
+    lines.append(f"⚠️ E'tibor kerak: {risk} o'quvchi" if risk else "⚠️ E'tibor kerak: yo'q 👍")
+    try:
+        money_info = payments_summary(None, user, db)
+        totals = money_info["totals"]
+        if totals["due"]:
+            line = (f"💰 {money_info['month_label']}: tushdi {_money(totals['paid'])} / {_money(totals['due'])}"
+                    f" · qarzdor: {totals['debtors']}")
+            if money_info.get("online_paid"):
+                line += f" (online: {_money(money_info['online_paid'])})"
+            lines.append(line)
+    except HTTPException:
+        pass
+    waiting = len(_review_queue_rows(db, user, member))
+    if waiting:
+        lines.append(f"📝 Tekshirilmagan ishlar: {waiting}")
+    lines += ["", "Batafsil: Chittak → Maktab"]
+    return "\n".join(lines)
+
+
+def _weekly_reports_once(now: datetime | None = None) -> list[tuple[int, str, dict]]:
+    """Fon jarayoni: dushanba 08:00–10:00 da har rahbarga bir marta."""
+    local = (now or utcnow()) + TASHKENT_OFFSET
+    if local.weekday() != 0 or not 8 <= local.hour < 10:
+        return []
+    today = local.date()
+    messages = []
+    with SessionLocal() as db:
+        members = db.scalars(
+            select(SchoolMember).join(PrivateSchool, PrivateSchool.id == SchoolMember.school_id)
+            .where(SchoolMember.left_at.is_(None), SchoolMember.digest_off.is_(False), PrivateSchool.deleted_at.is_(None),
+                   or_(SchoolMember.role == "owner", SchoolMember.position.in_(list(POSITION_LABELS))),
+                   or_(SchoolMember.weekly_on.is_(None), SchoolMember.weekly_on != today))
+        ).all()
+        for member in members:
+            if not _is_director(member):
+                continue
+            claimed = db.execute(update(SchoolMember).where(
+                SchoolMember.id == member.id, or_(SchoolMember.weekly_on.is_(None), SchoolMember.weekly_on != today)
+            ).values(weekly_on=today)).rowcount
+            db.commit()
+            if not claimed:
+                continue
+            user = db.get(User, member.user_id)
+            text = _weekly_report_text(db, member, today) if user and user.tg_id > 0 else None
+            if text:
+                messages.append((user.tg_id, text, _teacher_digest_markup()))
+    _pupil_dispatch(messages)
+    return messages
+
+
+# ---------- Davomat olinmagan dars: o'qituvchiga eslatma ----------
+# Dars boshlanib 15 daqiqa o'tdi, dars hali tugamagan va shu sinfda davomat olinmagan — o'qituvchiga
+# bitta xabar. Faqat davomatdan foydalanayotgan sinflarda (so'nggi 14 kunda olingan bo'lsa).
+# Har tongi xabar o'chirilgan bo'lsa — bu ham bormaydi.
+
+ATTENDANCE_REMIND_AFTER = 15  # daqiqa
+
+
+def _attendance_reminders_once(now: datetime | None = None) -> list[tuple[int, str, dict]]:
+    local = (now or utcnow()) + TASHKENT_OFFSET
+    today, clock = local.date(), local.strftime("%H:%M")
+    day_start = datetime.combine(today, datetime.min.time()) - TASHKENT_OFFSET
+    messages = []
+    with SessionLocal() as db:
+        slots = db.scalars(select(LessonSlot).join(PrivateSchool, PrivateSchool.id == LessonSlot.school_id).where(
+            LessonSlot.deleted_at.is_(None), LessonSlot.weekday == today.weekday(), LessonSlot.teacher_user_id.is_not(None),
+            LessonSlot.start_time <= (local - timedelta(minutes=ATTENDANCE_REMIND_AFTER)).strftime("%H:%M"),
+            LessonSlot.end_time > clock, PrivateSchool.deleted_at.is_(None))).all()
+        if not slots:
+            return []
+        class_ids = {slot.class_id for slot in slots}
+        recent = set(db.scalars(select(Attendance.class_id).where(
+            Attendance.class_id.in_(class_ids), Attendance.deleted_at.is_(None),
+            Attendance.taken_at >= day_start - timedelta(days=14)).distinct()))
+        taken = db.execute(select(Attendance.class_id, Attendance.subject, Attendance.teacher_user_id, Attendance.taken_at).where(
+            Attendance.class_id.in_(class_ids), Attendance.deleted_at.is_(None), Attendance.taken_at >= day_start)).all()
+        for slot in slots:
+            if slot.class_id not in recent:
+                continue
+            slot_start = datetime.combine(today, datetime.strptime(slot.start_time, "%H:%M").time()) - TASHKENT_OFFSET
+            if any(class_id == slot.class_id and taken_at >= slot_start - timedelta(minutes=20)
+                   and (teacher == slot.teacher_user_id or (subject or "") == (slot.subject or ""))
+                   for class_id, subject, teacher, taken_at in taken):
+                continue
+            member = db.scalar(select(SchoolMember).where(
+                SchoolMember.school_id == slot.school_id, SchoolMember.user_id == slot.teacher_user_id,
+                SchoolMember.left_at.is_(None)))
+            user = db.get(User, slot.teacher_user_id)
+            school_class = db.get(SchoolClass, slot.class_id)
+            if not member or member.digest_off or not user or user.tg_id <= 0 or not school_class or school_class.deleted_at:
+                continue
+            db.add(TeacherNotice(user_id=user.id, ref=f"att{slot.id}:{today.isoformat()}"))
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                continue  # allaqachon eslatilgan
+            text = (f"📋 Davomat hali olinmadi\n\n{slot.start_time}–{slot.end_time} · {school_class.name}"
+                    + (f" · {slot.subject}" if slot.subject else "")
+                    + f"\nDars boshlanganiga {ATTENDANCE_REMIND_AFTER} daqiqadan oshdi.")
+            messages.append((user.tg_id, text, _teacher_digest_markup()))
+    _pupil_dispatch(messages)
+    return messages
+
+
 def set_teacher_digest(db: Session, tg_id: int, on: bool) -> str:
     """Bot tugmasi: shu Telegram foydalanuvchisining barcha maktablarida har tongi xabarni yoqadi/o'chiradi."""
     user = db.scalar(select(User).where(User.tg_id == tg_id))
@@ -16806,6 +16957,9 @@ def payments_summary(month: str | None = None, user: User = Depends(get_current_
         "fee_due_day": member.school.fee_due_day,
         "telegram_linked": int(linked or 0),
         "online_pay": _cashbox_providers(_cashbox(db, member.school.id)),
+        "online_paid": int(db.scalar(select(func.coalesce(func.sum(TuitionPayment.amount), 0)).where(
+            TuitionPayment.school_id == member.school_id, TuitionPayment.method.in_(["payme", "click"]),
+            TuitionPayment.month == month, TuitionPayment.cancelled_at.is_(None))) or 0),
         "classes": rows,
         "totals": {key: sum(row[key] for row in rows) for key in ("due", "paid", "remaining", "debtors")},
     }
@@ -17067,9 +17221,110 @@ def parent_message(student_id: int, body: ParentMessageIn, user: User = Depends(
     messages = _pupil_notify(db, [(student_id, "school", f"x{today}", text)])
     if not messages:
         raise HTTPException(status_code=409, detail="Bugun bu oilaga xabar yuborilgan — ertaga yana yozsa bo'ladi")
+    thread = ParentMessage(school_id=member.school_id, student_id=student_id, sender_user_id=user.id, text=body.text.strip())
+    db.add(thread)
+    db.commit()
+    # Ota-ona shu xabarga botda javob yoza oladi — javob yozgan xodimga va ilovaga keladi
+    reply_row = [{"text": "✍️ Javob yozish", "callback_data": f"preply:{thread.id}"}]
+    messages = [(tg_id, message_text, {"inline_keyboard": [reply_row, *((markup or {}).get("inline_keyboard") or [])]})
+                for tg_id, message_text, markup in messages]
     _pupil_dispatch(messages)
     logging.getLogger("backend").info("Ota-onaga xabar: school=%s student=%s user=%s", member.school_id, student_id, user.id)
     return {"ok": True, "to": "parent" if roles["parents"] else "pupil"}
+
+
+# ---------- Ota-ona javoblari (botdan) ----------
+
+PARENT_REPLY_PREFIX = "✍️ Javob #"
+PARENT_REPLIES_PER_DAY = 5
+
+
+def _parent_threads_for_tg(db: Session, tg_id: int) -> list[ParentMessage]:
+    """Shu Telegram foydalanuvchisi ulangan farzandlarga yozilgan xabarlar (yangisi birinchi)."""
+    student_ids = list(db.scalars(select(PupilAccount.student_id).join(
+        PupilTelegram, PupilTelegram.account_id == PupilAccount.id).where(PupilTelegram.tg_id == tg_id)))
+    if not student_ids:
+        return []
+    return db.scalars(select(ParentMessage).where(ParentMessage.student_id.in_(student_ids))
+                      .order_by(ParentMessage.id.desc()).limit(20)).all()
+
+
+def parent_reply_prompt(db: Session, tg_id: int, thread_id: int) -> str | None:
+    """Bot: «Javob yozish» bosildi — javob yozish uchun ko'rsatma (raqami bilan); ruxsat yo'q bo'lsa None."""
+    thread = next((item for item in _parent_threads_for_tg(db, tg_id) if item.id == thread_id), None)
+    if not thread:
+        return None
+    school = db.get(PrivateSchool, thread.school_id)
+    return (f"{PARENT_REPLY_PREFIX}{thread.id} · «{school.name if school else ''}»\n\n"
+            "Javobingizni shu xabarga javob (reply) qilib yozing — maktabga yetib boradi.")
+
+
+def save_parent_reply(db: Session, tg_id: int, name: str, text: str, thread_id: int | None) -> tuple[str, list[tuple[int, str]]]:
+    """
+    Bot: ota-onaning javobi. thread_id bo'lmasa (to'g'ridan-to'g'ri maktab xabariga reply) — oxirgi xabarga.
+    Qaytadi: ota-onaga javob matni va xodimlarga yuboriladigan (tg_id, matn) lar.
+    """
+    threads = _parent_threads_for_tg(db, tg_id)
+    thread = next((item for item in threads if item.id == thread_id), None) if thread_id else (threads[0] if threads else None)
+    if not thread:
+        return "Bu xabarga javob yozib bo'lmaydi.", []
+    text = (text or "").strip()[:1000]
+    if not text:
+        return "Javob bo'sh.", []
+    since = utcnow() - timedelta(days=1)
+    count = db.scalar(select(func.count(ParentReply.id)).where(
+        ParentReply.message_id == thread.id, ParentReply.tg_id == tg_id, ParentReply.created_at >= since)) or 0
+    if count >= PARENT_REPLIES_PER_DAY:
+        return "Bugun yetarlicha javob yozdingiz — maktab bilan telefon orqali bog'laning.", []
+    db.add(ParentReply(message_id=thread.id, tg_id=tg_id, from_name=(name or "")[:200], text=text))
+    db.commit()
+    student = db.get(ClassStudent, thread.student_id)
+    school_class = db.get(SchoolClass, student.class_id) if student else None
+    sender = db.get(User, thread.sender_user_id)
+    notify = []
+    if sender and sender.tg_id > 0:
+        notify.append((sender.tg_id, f"💬 Ota-ona javobi · {student.full_name if student else ''}"
+                                     f"{f' ({school_class.name})' if school_class else ''}\n\n{text}\n\n"
+                                     f"Sizning xabaringiz: «{thread.text[:200]}»"))
+    return "✅ Javobingiz maktabga yuborildi.", notify
+
+
+def _parent_replies_unread(db: Session, school_id: int) -> int:
+    return db.scalar(select(func.count(ParentReply.id)).join(ParentMessage, ParentMessage.id == ParentReply.message_id)
+                     .where(ParentMessage.school_id == school_id, ParentReply.read_at.is_(None))) or 0
+
+
+@app.get("/api/schools/parent-replies")
+def parent_replies(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Rahbariyat: ota-onalarga yozilgan xabarlar va ularning javoblari (ochilganda o'qilgan bo'ladi)."""
+    member = _require_school_member(db, user)
+    if not _is_director(member):
+        raise HTTPException(status_code=403, detail="Ota-onalar javoblarini rahbariyat ko'radi")
+    threads = db.scalars(select(ParentMessage).where(ParentMessage.school_id == member.school_id)
+                         .order_by(ParentMessage.id.desc()).limit(50)).all()
+    replies: dict[int, list[ParentReply]] = {}
+    for reply in db.scalars(select(ParentReply).where(ParentReply.message_id.in_([item.id for item in threads] or [-1]))
+                            .order_by(ParentReply.id)):
+        replies.setdefault(reply.message_id, []).append(reply)
+    items = []
+    for thread in threads:
+        student = db.get(ClassStudent, thread.student_id)
+        school_class = db.get(SchoolClass, student.class_id) if student else None
+        sender = db.get(User, thread.sender_user_id)
+        rows = replies.get(thread.id, [])
+        items.append({
+            "id": thread.id, "student_id": thread.student_id, "class_id": school_class.id if school_class else None,
+            "student_name": student.full_name if student else "", "class_name": school_class.name if school_class else "",
+            "text": thread.text, "sent_at": thread.created_at, "sender": sender.full_name if sender else "",
+            "unread": sum(1 for reply in rows if reply.read_at is None),
+            "replies": [{"text": reply.text, "from_name": reply.from_name, "at": reply.created_at} for reply in rows],
+        })
+    unread_ids = [reply.id for rows in replies.values() for reply in rows if reply.read_at is None]
+    if unread_ids:
+        db.execute(update(ParentReply).where(ParentReply.id.in_(unread_ids)).values(read_at=utcnow()))
+        db.commit()
+    items.sort(key=lambda item: (item["replies"][-1]["at"] if item["replies"] else item["sent_at"]), reverse=True)
+    return {"items": items}
 
 
 @app.get("/api/schools/overview")
@@ -17200,6 +17455,7 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
         "missing_attendance": missing_attendance,
         "to_review": len(_review_queue_rows(db, user, member)),
         "at_risk": _at_risk_count(db, school) if leader else None,
+        "parent_replies": _parent_replies_unread(db, school.id) if leader else None,
         "classes_without_curator": sum(1 for item in real_classes if item.curator_user_id is None) if head else 0,
         "needs_fee": head and bool(real_classes) and all(_class_fee(school, item) <= 0 for item in real_classes),
         "chart": chart,
@@ -19013,7 +19269,25 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
             "test_count": test_count,
         },
         "schedule": slots,
+        "quarter_grades": _pupil_quarter_grades(db, ids),
     }
+
+
+def _pupil_quarter_grades(db: Session, student_ids: list[int]) -> dict:
+    """Joriy o'quv yilining tasdiqlangan chorak baholari; 4 chorak to'lsa — yillik baho (o'rtachasi)."""
+    year, _ = _current_quarter((utcnow() + TASHKENT_OFFSET).date())
+    subjects: dict[str, dict] = {}
+    for record in db.scalars(select(QuarterGrade).where(QuarterGrade.student_id.in_(student_ids),
+                                                        QuarterGrade.year == year).order_by(QuarterGrade.subject)):
+        row = subjects.setdefault(record.subject.casefold(), {"subject": record.subject, "quarters": {}})
+        row["quarters"][record.quarter] = record.grade
+    rows = []
+    for row in subjects.values():
+        grades = row["quarters"]
+        yearly = int(sum(grades.values()) / 4 + 0.5) if len(grades) == 4 else None
+        rows.append({"subject": row["subject"], "quarters": {str(key): value for key, value in sorted(grades.items())},
+                     "yearly": yearly})
+    return {"year": year, "label": f"{year}–{year + 1}", "rows": rows}
 
 
 # ---------- Online topshiriqlar: o'qituvchi beradi, o'quvchi kabinetida bajaradi ----------
@@ -19554,6 +19828,7 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
 # qaysi biri bo'lmasa — qolganlari bo'yicha. 86+ → 5, 71+ → 4, 56+ → 3, aks holda 2.
 
 QUARTER_NAMES = {1: "I chorak", 2: "II chorak", 3: "III chorak", 4: "IV chorak"}
+GRADE_WORDS = {5: "a'lo", 4: "yaxshi", 3: "qoniqarli", 2: "qoniqarsiz"}
 QUARTER_WEIGHTS = {"tests": 0.5, "tasks": 0.3, "attendance": 0.2}
 
 
@@ -19728,6 +20003,7 @@ def save_quarter_grades(class_id: int, body: QuarterGradesIn, user: User = Depen
     if subject.casefold() != body.subject.casefold():
         raise HTTPException(status_code=403, detail="Bu fandan baho qo'ya olmaysiz")
     rows = {row["id"]: row for row in _quarter_rows(db, school_class, subject, body.year, body.quarter)}
+    notices = []
     for student_id, grade in body.grades.items():
         if student_id not in rows:
             raise HTTPException(status_code=404, detail="O'quvchi bu sinfda emas")
@@ -19740,6 +20016,12 @@ def save_quarter_grades(class_id: int, body: QuarterGradesIn, user: User = Depen
             if record:
                 db.delete(record)
             continue
+        if not record or record.grade != grade:
+            # O'quvchi va ota-onaga: yangi yoki o'zgargan chorak bahosi (bir xil baho qayta yuborilmaydi)
+            notices.append((_pupil_origin_id(db.get(ClassStudent, student_id)), "grade",
+                            f"q{body.year}-{body.quarter}-{subject.casefold()}-{grade}",
+                            f"🎓 {QUARTER_NAMES[body.quarter]} bahosi · {subject}\n\n"
+                            f"{rows[student_id]['name']}: {grade} ({GRADE_WORDS[grade]})"))
         if not record:
             record = QuarterGrade(class_id=school_class.id, student_id=student_id, subject=subject,
                                   year=body.year, quarter=body.quarter, grade=grade, confirmed_by=user.id)
@@ -19747,6 +20029,9 @@ def save_quarter_grades(class_id: int, body: QuarterGradesIn, user: User = Depen
         record.grade, record.suggested = grade, rows[student_id]["suggested"]
         record.confirmed_by, record.confirmed_at = user.id, utcnow()
     db.commit()
+    if notices:
+        _pupil_notify_safely(db, notices)
+        db.commit()
     return quarter_grades(class_id, subject, body.year, body.quarter, user, db)
 
 
@@ -21742,11 +22027,13 @@ def _tuition_order_ref(order: TuitionOrder) -> str:
 def _tuition_checkout_url(box: SchoolCashbox, order: TuitionOrder) -> str:
     from urllib.parse import urlencode
 
+    # To'lovdan so'ng ota-ona kabinetga qaytadi va to'lov holatini ko'radi (?paid=s12)
+    back = f"{WEBAPP_URL.rstrip('/')}/?paid={_tuition_order_ref(order)}"
     if order.provider == "click":
         return "https://my.click.uz/services/pay?" + urlencode({
             "service_id": box.click_service_id, "merchant_id": box.click_merchant_id,
-            "amount": str(order.amount), "transaction_param": _tuition_order_ref(order)})
-    params = f"m={box.payme_merchant_id};ac.order_id={_tuition_order_ref(order)};a={order.amount * 100};l=uz"
+            "amount": str(order.amount), "transaction_param": _tuition_order_ref(order), "return_url": back})
+    params = f"m={box.payme_merchant_id};ac.order_id={_tuition_order_ref(order)};a={order.amount * 100};l=uz;c={back}"
     base = "https://checkout.test.paycom.uz" if box.payme_test else "https://checkout.paycom.uz"
     return f"{base}/{base64.b64encode(params.encode()).decode()}"
 
@@ -21776,6 +22063,82 @@ def pupil_pay(body: TuitionPayIn, pupil=Depends(get_current_pupil), db: Session 
     db.add(order)
     db.commit()
     return {"order": _tuition_order_ref(order), "amount": order.amount, "url": _tuition_checkout_url(box, order)}
+
+
+@app.get("/api/pupil/pay/{ref}")
+def pupil_pay_status(ref: str, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    """Payme/Click'dan qaytgan ota-ona: buyurtma holati (faqat o'z farzandiniki)."""
+    ref = ref.strip().lower()
+    order = db.get(TuitionOrder, int(ref[1:])) if ref.startswith("s") and ref[1:].isdigit() else None
+    if not order or order.student_id != pupil.student.id:
+        raise HTTPException(status_code=404, detail="To'lov topilmadi")
+    return {"order": _tuition_order_ref(order), "status": order.status, "amount": order.amount,
+            "provider": order.provider, "months": [_month_label(item["month"]) for item in json.loads(order.months or "[]")]}
+
+
+# ---------- Online to'lovlar hisoboti (rahbariyat, moliyachi) ----------
+
+def _online_payments(db: Session, user: User, month: str | None) -> dict:
+    member = _require_school_member(db, user)
+    if not _sees_all_finance(member):
+        raise HTTPException(status_code=403, detail="Online to'lovlar hisobotini rahbariyat va moliyachi ko'radi")
+    month = month if month and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) else _current_month()
+    first = date(int(month[:4]), int(month[5:]), 1)
+    after = date.fromisoformat(f"{_shift_month(month, 1)}-01")
+    rows = db.scalars(select(TuitionPayment).where(
+        TuitionPayment.school_id == member.school_id, TuitionPayment.method.in_(["payme", "click"]),
+        TuitionPayment.paid_on >= first, TuitionPayment.paid_on < after,
+    ).order_by(TuitionPayment.paid_on.desc(), TuitionPayment.id.desc())).all()
+    class_names = {item.id: item.name for item in db.scalars(select(SchoolClass).where(
+        SchoolClass.id.in_({row.class_id for row in rows} or {-1})))}
+    items = [{
+        "id": row.id, "receipt_no": row.receipt_no, "paid_on": row.paid_on, "student_id": row.student_id,
+        "class_id": row.class_id, "student_name": row.student_name, "class_name": class_names.get(row.class_id, ""),
+        "month": row.month, "month_label": _month_label(row.month), "amount": row.amount, "provider": row.method,
+        "cancelled": row.cancelled_at is not None, "cancel_reason": row.cancel_reason,
+    } for row in rows]
+    live = [item for item in items if not item["cancelled"]]
+    return {
+        "month": month, "month_label": _month_label(month), "items": items,
+        "totals": {"count": len(live), "total": sum(item["amount"] for item in live),
+                   "payme": sum(item["amount"] for item in live if item["provider"] == "payme"),
+                   "click": sum(item["amount"] for item in live if item["provider"] == "click"),
+                   "cancelled": len(items) - len(live)},
+    }
+
+
+@app.get("/api/schools/payments/online")
+def online_payments(month: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _online_payments(db, user, month)
+
+
+@app.get("/api/schools/payments/online/excel")
+def online_payments_excel(month: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    data = _online_payments(db, user, month)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Online to'lovlar"
+    sheet.append([f"Online to'lovlar — {data['month_label']}"])
+    sheet["A1"].font = Font(bold=True, size=13)
+    sheet.append([f"Jami: {data['totals']['total']} so'm · Payme: {data['totals']['payme']} · Click: {data['totals']['click']}"])
+    sheet.append([])
+    sheet.append(["Chek №", "Sana", "O'quvchi", "Sinf", "Qaysi oy uchun", "Summa", "Usul", "Holati"])
+    for cell in sheet[4]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="E6F4EC")
+    for item in data["items"]:
+        sheet.append([item["receipt_no"], item["paid_on"].strftime("%d.%m.%Y"), item["student_name"], item["class_name"],
+                      item["month_label"], item["amount"], "Payme" if item["provider"] == "payme" else "Click",
+                      f"bekor: {item['cancel_reason']}" if item["cancelled"] else "qabul qilingan"])
+    for column, width in zip("ABCDEFGH", (8, 12, 30, 10, 16, 12, 9, 30)):
+        sheet.column_dimensions[column].width = width
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return StreamingResponse(io.BytesIO(buffer.getvalue()), media_type=XLSX_MIME, headers={
+        "Content-Disposition": f'attachment; filename="online_tolovlar_{data["month"]}.xlsx"'})
 
 
 def _tuition_still_due(db: Session, order: TuitionOrder) -> bool:
