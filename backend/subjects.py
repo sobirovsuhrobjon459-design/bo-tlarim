@@ -73,6 +73,7 @@ SUBJECTS: dict[str, dict] = {
         "tests": 35, "options": MATCHING, "written": 8, "parts": 1, "duration": 180, "keyboard": "text",
         # Spetsifikatsiya (2025): 41 — 4–6 band, 42 — 5–7 band, 43 — 3–5 band
         "part_overrides": {41: 4, 42: 5, 43: 3},
+        "optional_work": 3,  # yozma ishsiz test ham bo'ladi (Kimyodagidek): 41–43 tushib qoladi
         "sections": [
             ("Hujayra va genetika", "1-11"),
             ("O'simlik va hayvonlar", "12-19"),

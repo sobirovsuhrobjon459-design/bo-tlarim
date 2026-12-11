@@ -5166,8 +5166,8 @@ def _ms15_plan(test: Test, all_items: list, variants: list[str] | None) -> dict 
         if [item[0] for item in short] != [str(number) for number in range(36, 41)]:
             return None
         groups = []
-        # Kimyo yozma ishsiz ham bo'ladi (o'qituvchi tanlaydi) — unda titul 2 betli
-        for number in (41, 42, 43) if works or subject != "kimyo" else ():
+        # Kimyo, Biologiya yozma ishsiz ham bo'ladi (o'qituvchi tanlaydi) — unda titul 2 betli
+        for number in (41, 42, 43) if works else ():
             group = [item for item in works if item[0].split(".")[0] == str(number)]
             if not 1 <= len(group) <= MS15_WORK_BANDS or [item[0] for item in group] != [
                     f"{number}.{band}" for band in range(1, len(group) + 1)]:

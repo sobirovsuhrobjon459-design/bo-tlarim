@@ -474,17 +474,18 @@ def test_mos_kelmaydigan_test_eski_titulda():
 
 
 def test_kimyo_yozma_ishsiz_titul_ikki_betli():
-    """Kimyo: o'qituvchi yozma ishsiz (1–40) test tuzsa — titul 2 betli, bo'limlarda 41–43 yo'q."""
+    """Kimyo, Biologiya: o'qituvchi yozma ishsiz (1–40) test tuzsa — titul 2 betli, bo'limlarda 41–43 yo'q."""
 
     from backend.subjects import default_sections
     from test_api import _subject_key
 
     reset_database()
     register_teacher()
-    key = [item for item in _subject_key("Kimyo") if int(item.get("label", "0").rstrip("abcdefg") or 0) <= 40]
-    assert len(key) == 40
-    _, bubbles = _sheet(_ms_test(subject="Kimyo", key_questions=key))
-    assert max(b["page"] for b in bubbles) == 2
-    assert [b["label"] for b in bubbles if b["kind"] == "write"] == ["36", "37", "38", "39", "40"]
-    sections = default_sections("Kimyo", 40)
-    assert sections and max(number for section in sections for number in section["numbers"]) == 40
+    for subject in ("Kimyo", "Biologiya"):
+        key = [item for item in _subject_key(subject) if int(item.get("label", "0").rstrip("abcdefg") or 0) <= 40]
+        assert len(key) == 40
+        _, bubbles = _sheet(_ms_test(subject=subject, key_questions=key))
+        assert max(b["page"] for b in bubbles) == 2, subject
+        assert [b["label"] for b in bubbles if b["kind"] == "write"] == ["36", "37", "38", "39", "40"]
+        sections = default_sections(subject, 40)
+        assert sections and max(number for section in sections for number in section["numbers"]) == 40
