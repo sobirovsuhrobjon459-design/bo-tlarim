@@ -8079,10 +8079,13 @@ async function renderPupilHome() {
   showPage(`
     ${
       pupilIsRoot()
-        ? `<div class="page-header"><h2 style="margin:0;flex:1">Kabinetim</h2></div>`
+        ? `<div class="page-header"><h2 style="margin:0;flex:1">Kabinetim</h2>
+             <button class="back-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar" style="margin:0">⚙️</button>
+           </div>`
         : `<div class="page-header">
              <button class="back-button" type="button" data-action="pupil-back" style="margin:0">←</button>
              <h2 style="margin:0;flex:1">Kabinetim</h2>
+             <button class="back-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar" style="margin:0">⚙️</button>
            </div>`
     }
     ${childrenHtml}
@@ -8101,9 +8104,8 @@ async function renderPupilHome() {
     <div data-pupil-panel="results" ${tab === "results" ? "" : "hidden"}>${resultsPanelHtml}</div>
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
 
-    <div class="row-between" style="gap:8px;margin-top:20px">
-      <button class="btn btn-ghost" id="pupil-settings" style="margin:0">⚙️ Sozlamalar</button>
-      <button class="btn btn-ghost" id="pupil-logout" style="margin:0">🚪 Chiqish</button>
+    <div style="margin-top:20px">
+      <button class="btn btn-ghost" id="pupil-logout" style="margin:0;width:100%">🚪 Chiqish</button>
     </div>
     <p class="subtitle" style="text-align:center;margin-top:10px;font-size:13px">Login: ${escapeHtml(me.login)}</p>
   `, { exitRoot: pupilIsRoot() });
