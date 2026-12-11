@@ -4561,8 +4561,12 @@ def _draw_dtm13_card(sheet, test: Test, plan: dict, page: int, with_answers: boo
                     room=box_right - box_left - 8)
         _dtm13_text(sheet, (box_left + box_right) / 2, top(box_top + 26), "Заполняется абитуриентом!", 8,
                     room=box_right - box_left - 8)
-        for distance, caption in zip(layout["name_lines"], ["(Familiyasi / Фамилия)", "(Ismi / Имя)",
-                                                            "(Otasining ismi / Отчество)"]):
+        parts = _split_full_name(student[1]) if student else ["", "", ""]
+        for distance, caption, part in zip(layout["name_lines"], ["(Familiyasi / Фамилия)", "(Ismi / Имя)",
+                                                                  "(Otasining ismi / Отчество)"], parts):
+            if part:
+                _dtm13_text(sheet, (box_left + box_right) / 2, top(distance - 4), part, 10, REPORT_FONT_BOLD,
+                            color=colors.black, room=box_right - box_left - 20)
             sheet.setStrokeColor(DTM13_RED)
             sheet.line(box_left + 8, top(distance), box_right - 8, top(distance))
             _dtm13_text(sheet, (box_left + box_right) / 2, top(distance + 9), caption, 6.3)
@@ -5091,7 +5095,10 @@ MS15_READY_SUBJECTS = {"matematika", "fizika", "tarix", "huquq", "geografiya", M
 MS15_WORK_BANDS = 7          # yozma ishdagi bandlar soni — ko'pi bilan
 MS15_SCIENCE_NOTE = ("Talabgorlar diqqatiga! O‘zgartirilgan javoblar hisobga olinmaydi. Sharikli ko‘k ruchkadan "
                      "foydalaning. Bosh harflarda yozing. Har bir belgi alohida katakchaga yoziladi.")
-MS15_SCIENCE_SAMPLE = ["0", "1", "2", "3", ".", ":", "‘", "", "C", "a", "₃", "(", "P", "O", "₄", ")", "₂", "",
+MS15_CHEM_NOTE = ("Talabgorlar diqqatiga! O‘zgartirilgan javoblar hisobga olinmaydi. Sharikli ko‘k ruchkadan foydalaning. "
+                  "Har bir belgi alohida katakchaning YUQORI qismiga yoziladi, PASTKI qismiga esa FAQAT INDEKS.")
+MS15_INDEX_SHARE = 0.4       # Kimyo katagi: pastki 40% — indeks, yuqori 60% — belgi
+MS15_SCIENCE_SAMPLE = ["0","1", "2", "3", ".", ":", "‘", "", "C", "a", "₃", "(", "P", "O", "₄", ")", "₂", "",
                        "A", "B", "C", "D", "E", "F", "I", "J"]
 # Ona tili: 36–39 — bitta javob, 40–44 — a va b; 45 — esse (3-bet)
 MS15_NATIVE_WRITTEN = ["36", "37", "38", "39"] + [f"{number}{part}" for number in range(40, 45) for part in "ab"]
@@ -5159,7 +5166,8 @@ def _ms15_plan(test: Test, all_items: list, variants: list[str] | None) -> dict 
         if [item[0] for item in short] != [str(number) for number in range(36, 41)]:
             return None
         groups = []
-        for number in (41, 42, 43):
+        # Kimyo yozma ishsiz ham bo'ladi (o'qituvchi tanlaydi) — unda titul 2 betli
+        for number in (41, 42, 43) if works or subject != "kimyo" else ():
             group = [item for item in works if item[0].split(".")[0] == str(number)]
             if not 1 <= len(group) <= MS15_WORK_BANDS or [item[0] for item in group] != [
                     f"{number}.{band}" for band in range(1, len(group) + 1)]:
@@ -5182,7 +5190,7 @@ def _ms15_plan(test: Test, all_items: list, variants: list[str] | None) -> dict 
             # 2-bet ko'rinishi: Ona tili — 36–44 katakchalari; Kimyo/Biologiya — 36–40 qatorlari (3–5-bet — yozma ish);
             # Tarix — harfma-harf qatorlar; qolganlari — erkin katak
             "native": native, "science": science, "cells": subject in MS15_CELL_SUBJECTS, "geo": subject == "geografiya",
-            "rus": subject == MS15_RUS_SUBJECT}
+            "rus": subject == MS15_RUS_SUBJECT, "chem": subject == "kimyo"}
 
 
 class BlankCopy(NamedTuple):
@@ -5260,11 +5268,11 @@ def _draw_ms15_card(sheet, test: Test, plan: dict, page: int, with_answers: bool
         sheet.restoreState()
 
     def name_lines(x1: float, x2: float, first: float, gap: float, captions: list[str]) -> None:
-        if student:
-            text((x1 + x2) / 2, first + 6, student[1][:60], 12, REPORT_FONT_BOLD, color=colors.black,
-                 room=x2 - x1 - 24)
+        parts = _split_full_name(student[1]) if student else ["", "", ""]
         for index, caption in enumerate(captions):
             y = first - index * gap
+            if parts[index]:
+                text((x1 + x2) / 2, y + 6, parts[index], 12, REPORT_FONT_BOLD, color=colors.black, room=x2 - x1 - 24)
             rule(x1 + 12, y, x2 - 12, y)
             text((x1 + x2) / 2, y - 10, caption, 7.5)
 
@@ -5664,8 +5672,10 @@ def _draw_ms15_native(sheet, plan: dict, layout: dict, text, frame, rule, note) 
         y += inner - gap
 
 
-def _ms15_cell_strip(sheet, frame, x1: float, x2: float, bottom: float, height: float, cell: float = 15.5) -> None:
-    """Bir qator katakcha (bitta katakka bitta belgi): oraliq chiziqlari och (skaner uchun "qog'oz"), ramka to'q."""
+def _ms15_cell_strip(sheet, frame, x1: float, x2: float, bottom: float, height: float, cell: float = 15.5,
+                     split: bool = False) -> None:
+    """Bir qator katakcha (bitta katakka bitta belgi): oraliq chiziqlari och (skaner uchun "qog'oz"), ramka to'q.
+    split — katakchalar punktir bilan bo'linadi: yuqori 60% — belgi, pastki 40% — indeks (Kimyo)."""
 
     count = max(1, round((x2 - x1) / cell))
     size = (x2 - x1) / count
@@ -5673,6 +5683,11 @@ def _ms15_cell_strip(sheet, frame, x1: float, x2: float, bottom: float, height: 
     sheet.setLineWidth(0.6)
     for step in range(1, count):
         sheet.line(x1 + step * size, bottom, x1 + step * size, bottom + height)
+    if split:
+        sheet.saveState()
+        sheet.setDash(1.5, 1.5)
+        sheet.line(x1, bottom + height * MS15_INDEX_SHARE, x2, bottom + height * MS15_INDEX_SHARE)
+        sheet.restoreState()
     frame(x1, bottom, x2 - x1, height, radius=3, line=0.8)
 
 
@@ -5696,16 +5711,31 @@ def _draw_ms15_short(sheet, plan: dict, layout: dict, text, frame, rule, note) -
     note_top = layout["page2_top"] - 8
     note_bottom = note_top - 64
     frame(left, note_bottom, right - left, note_top - note_bottom)
-    for index, line in enumerate(_ms15_wrap(MS15_SCIENCE_NOTE, right - left - 16, 7.6)[:2]):
+    chem = plan.get("chem", False)
+    for index, line in enumerate(_ms15_wrap(MS15_CHEM_NOTE if chem else MS15_SCIENCE_NOTE, right - left - 16, 7.6)[:2]):
         text(left + 8, note_top - 12 - index * 10, line, 7.6, SHEET_SANS, "left", dark)
-    text(left + 8, note_bottom + 14, "Namuna:", 8, REPORT_FONT_BOLD, "left", dark)
+    text(left + 8, note_bottom + (17 if chem else 14), "Namuna:", 8, REPORT_FONT_BOLD, "left", dark)
     cell = 15.0
     sample_left = left + 60
     for index, letter in enumerate(MS15_SCIENCE_SAMPLE):
         x = sample_left + index * cell
-        if letter:
+        if not letter:
+            continue
+        if not chem:
             frame(x, note_bottom + 8, cell, 20, line=0.6)
             text(x + cell / 2, note_bottom + 14, letter, 9, REPORT_FONT, color=colors.black)
+            continue
+        # Kimyo: bo'lingan katak — belgi yuqori qismida (60%), indeks pastki qismida (40%)
+        frame(x, note_bottom + 6, cell, 28, line=0.6)
+        divider = note_bottom + 6 + 28 * MS15_INDEX_SHARE
+        sheet.saveState()
+        sheet.setDash(1.5, 1.5)
+        sheet.setStrokeColor(MS15_CELL_DIVIDER)
+        sheet.line(x, divider, x + cell, divider)
+        sheet.restoreState()
+        is_index = letter in "₂₃₄"
+        shown = str("₂₃₄".index(letter) + 2) if is_index else letter
+        text(x + cell / 2, note_bottom + (8.5 if is_index else 22.5), shown, 9, REPORT_FONT, color=colors.black)
 
     written_top = note_bottom - 8
     frame(left, bottom, right - left, written_top - bottom)
@@ -5722,7 +5752,8 @@ def _draw_ms15_short(sheet, plan: dict, layout: dict, text, frame, rule, note) -
         strip_bottom = block_top - block / 2 - height / 2
         text(left + 22, strip_bottom + height / 2 - 5, label, 15, REPORT_FONT_BOLD)
         cells_left, cells_right = left + 44, right - 10
-        _ms15_cell_strip(sheet, frame, cells_left, cells_right, strip_bottom, height, cell=17)
+        _ms15_cell_strip(sheet, frame, cells_left, cells_right, strip_bottom, height, cell=17,
+                         split=plan.get("chem", False))
         note({"ref": ref, "label": label, "kind": "write", "letter": "",
               "x": (cells_left + cells_right) / 2, "y": strip_bottom + height / 2,
               "w": cells_right - cells_left, "h": height, "r": 0})
@@ -5748,18 +5779,20 @@ def _draw_ms15_work(sheet, plan: dict, layout: dict, page: int, student: tuple |
         text(left + 100, name_bottom + 10, student[1][:60], 11, REPORT_FONT_BOLD, "left", colors.black)
 
     # 1) Band javoblari
-    step, height = 26.0, 20.0
+    chem = plan.get("chem", False)
+    step, height = (32.0, 26.0) if chem else (26.0, 20.0)  # Kimyo: bo'lingan katak balandroq
     answers_top = name_bottom - 8
     answers_bottom = answers_top - 24 - len(items) * step
     frame(left, answers_bottom, right - left, answers_top - answers_bottom)
     text(left + 10, answers_top - 15, f"{number}", 15, REPORT_FONT_BOLD, "left")
-    text(left + 40, answers_top - 14, "Har bandning YAKUNIY javobi — o'z qatoriga (bitta katakka bitta belgi)", 7.6,
+    hint = "pastki qismiga faqat indeks" if chem else "bitta katakka bitta belgi"
+    text(left + 40, answers_top - 14, f"Har bandning YAKUNIY javobi — o'z qatoriga ({hint})", 7.6,
          SHEET_SANS, "left", dark)
     for index, (label, _, _, _, ref) in enumerate(items):
         strip_bottom = answers_top - 24 - (index + 1) * step + (step - height) / 2
         text(left + 36, strip_bottom + 6, label, 9.5, REPORT_FONT_BOLD, "right", colors.black)
         cells_left, cells_right = left + 44, right - 10
-        _ms15_cell_strip(sheet, frame, cells_left, cells_right, strip_bottom, height)
+        _ms15_cell_strip(sheet, frame, cells_left, cells_right, strip_bottom, height, split=chem)
         note({"ref": ref, "label": label, "kind": "write", "letter": "",
               "x": (cells_left + cells_right) / 2, "y": strip_bottom + height / 2,
               "w": cells_right - cells_left, "h": height, "r": 0})
@@ -18741,6 +18774,12 @@ PUPIL_PARENT_KINDS = {"fee", "school"}  # bu turlar ota-onaga boradi (ota-ona ul
 
 def _pupil_notice_off(account: PupilAccount) -> set[str]:
     return {item for item in (account.notify_off or "").split(",") if item}
+
+
+def _split_full_name(full_name: str) -> list[str]:
+    """Titul qatorlari uchun: "Familiya Ism Otasining ismi" → [familiya, ism, otasining ismi] (yo'g'i — bo'sh)."""
+    parts = str(full_name or "").split()
+    return [parts[0] if parts else "", parts[1] if len(parts) > 1 else "", " ".join(parts[2:])]
 
 
 def _pupil_first_name(full_name: str) -> str:

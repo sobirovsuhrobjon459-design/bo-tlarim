@@ -57,6 +57,7 @@ SUBJECTS: dict[str, dict] = {
         "tests": 35, "options": MATCHING, "written": 8, "parts": 1, "duration": 180, "keyboard": "math",
         # Spetsifikatsiya (2025): 41 — 3–5 band, 42 — 3, 4 yoki 7 band, 43 — 3–5 band
         "part_overrides": {41: 3, 42: 3, 43: 3},
+        "optional_work": 3,  # yozma ishsiz test ham bo'ladi: oxirgi 3 savol (41–43) tushib qoladi
         "sections": [
             ("Umumiy kimyo", "1-13, 36-37, 41"),
             ("Anorganik kimyo", "14-19, 38, 43"),
@@ -191,7 +192,10 @@ def default_sections(subject: str | None, question_count: int) -> list[dict]:
     kelsa (savollar soni bir xil). Aks holda bo'limsiz.
     """
     config = subject_config(subject)
-    if not config or question_count != config["tests"] + config["written"]:
+    if not config:
+        return []
+    full = config["tests"] + config["written"]
+    if question_count not in (full, full - config.get("optional_work", 0)):  # Kimyo: yozma ishsiz ham
         return []
     all_numbers = range(1, question_count + 1)
     explicit = {name: _numbers(ranges) for name, ranges in config["sections"] if ranges}
@@ -199,7 +203,7 @@ def default_sections(subject: str | None, question_count: int) -> list[dict]:
     sections = []
     for name, ranges in config["sections"]:
         numbers = explicit[name] if ranges else [number for number in all_numbers if number not in taken]
-        sections.append({"name": name, "numbers": sorted(set(numbers))})
+        sections.append({"name": name, "numbers": sorted(number for number in set(numbers) if number <= question_count)})
     return sections
 
 

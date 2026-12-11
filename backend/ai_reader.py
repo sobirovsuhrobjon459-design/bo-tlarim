@@ -55,6 +55,12 @@ Join the characters into words; an empty cell between characters is a space (for
 writing is illegible; set it to true only when you would bet on every character.
 Return one entry per label, in the order given, as JSON: {"answers": [{"label": "...", "text": "...", "sure": true}]}."""
 
+CHEMISTRY_RULE = """Chemistry sheet: if the cells are divided by a dashed horizontal line, the larger upper part \
+holds normal characters (element letters, coefficients, numbers) and the smaller lower part holds only subscript \
+indices. Write a digit that sits below the line as a Unicode subscript (₀₁₂₃₄₅₆₇₈₉), for example H₂SO₄ or 2H₂O; \
+write a digit above the line as a normal digit. A cell with only an index is not a space. Keep upper and lower case \
+letters as written (Co is not CO)."""
+
 OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -176,8 +182,11 @@ def _read_with_gemini(subject: str, boxes: list[tuple[str, str]]) -> list:
         parts.append({"text": f"{label}:"})
         parts.append({"inlineData": {"mimeType": media_type, "data": data}})
     parts.append({"text": "Transcribe every box."})
+    system = SYSTEM_PROMPT
+    if "kimyo" in (subject or "").lower():
+        system += "\n\n" + CHEMISTRY_RULE
     body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
             "responseMimeType": "application/json",

@@ -126,7 +126,8 @@ def test_milliy_sertifikat_tituli_ikki_betli():
     # Ismli titul: har o'quvchiga 2 bet; ID faqat 1-betda, 2-betda shtrix-kod ostida — ismi (ID'siz)
     pdf, _ = _sheet(test_id, students=[(17, "Aliyev Vali"), (18, "Karimova Zeb")])
     named = fitz.open(stream=pdf, filetype="pdf")
-    assert len(named) == 4 and "Aliyev Vali" in named[1].get_text() and "Karimova Zeb" in named[2].get_text()
+    assert len(named) == 4 and "Aliyev Vali" in named[1].get_text() and "Karimova\n" in named[2].get_text()
+    assert "Zeb\n" in named[2].get_text()  # 1-betda familiya va ism alohida qatorda
     assert "ID 0017 · 1/2-bet" in named[0].get_text() and "Aliyev Vali · 2/2-bet" in named[1].get_text()
     assert "0017" not in named[1].get_text() and "ID raqami" not in named[1].get_text()
 
@@ -470,3 +471,20 @@ def test_mos_kelmaydigan_test_eski_titulda():
     test_id = _ms_test()
     _, bubbles = _sheet(test_id, variants=["A", "B", "C", "D", "E"])
     assert max(b["page"] for b in bubbles) == 1
+
+
+def test_kimyo_yozma_ishsiz_titul_ikki_betli():
+    """Kimyo: o'qituvchi yozma ishsiz (1–40) test tuzsa — titul 2 betli, bo'limlarda 41–43 yo'q."""
+
+    from backend.subjects import default_sections
+    from test_api import _subject_key
+
+    reset_database()
+    register_teacher()
+    key = [item for item in _subject_key("Kimyo") if int(item.get("label", "0").rstrip("abcdefg") or 0) <= 40]
+    assert len(key) == 40
+    _, bubbles = _sheet(_ms_test(subject="Kimyo", key_questions=key))
+    assert max(b["page"] for b in bubbles) == 2
+    assert [b["label"] for b in bubbles if b["kind"] == "write"] == ["36", "37", "38", "39", "40"]
+    sections = default_sections("Kimyo", 40)
+    assert sections and max(number for section in sections for number in section["numbers"]) == 40

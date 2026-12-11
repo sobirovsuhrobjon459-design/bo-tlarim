@@ -16527,6 +16527,7 @@ const SUBJECT_PRESETS = Object.fromEntries(
       partOverrides: config.part_overrides || {},
       fixedParts: config.fixed_parts || {},
       essay: config.essay || 0,
+      optionalWork: config.optional_work || 0,
       duration: config.duration,
       keyboard: config.keyboard,
       sections: config.sections || [],
@@ -16553,7 +16554,9 @@ function subjectSections(subject, numbers) {
   const explicit = sections.filter((section) => section.ranges).flatMap((section) => rangesToNumbers(section.ranges));
   return sections.map((section) => ({
     name: section.name,
-    numbers: section.ranges ? rangesToNumbers(section.ranges) : numbers.filter((number) => !explicit.includes(number)),
+    numbers: section.ranges
+      ? rangesToNumbers(section.ranges).filter((number) => numbers.includes(number)) // yozma ishsiz testda 41–43 yo'q
+      : numbers.filter((number) => !explicit.includes(number)),
   }));
 }
 
@@ -16685,6 +16688,9 @@ function renderNewTestForm(testType, draft = {}) {
   // 45. Esse: "none" (essesiz mock), "teacher" yoki "ai"; "" — hali tanlanmagan (saqlashda so'raladi).
   // AI — faqat onlayn (oflaynda esse qog'ozda yoziladi)
   const essayMode = offline && draft.essayMode === "ai" ? "" : draft.essayMode || "";
+  // Yozma ish (Kimyo 41–43): "with" yoki "none"
+  const workMode = draft.workMode === "none" ? "none" : "with";
+  const droppedWork = msFormat && workMode === "none" ? SUBJECT_PRESETS[subject]?.optionalWork || 0 : 0;
   const ownRashFormat = type === "rash" && !msFormat;
   const structure = msFormat
     ? subjectStructure(subject, preset)
@@ -16786,6 +16792,23 @@ function renderNewTestForm(testType, draft = {}) {
               : `Yoqilsa — savollar soni, variantlar (masalan 33–35 — A–F), yozma savollar (a, b) va vaqt
                  fan bo'yicha avtomatik qo'yiladi. O'chiq bo'lsa — formatni o'zingiz tuzasiz. Ikkalasida ham natija Rasch bo'yicha.`
           }</p>
+        </span>
+      </label>
+    </div>
+    <div class="setting-card" id="work-card" style="margin-top:10px;${SUBJECT_PRESETS[subject]?.optionalWork && msFormat ? "" : "display:none"}">
+      <p class="field-label" style="margin:0 0 6px">41–43. Yozma ish — bittasini tanlang</p>
+      <label class="setting-row">
+        <input type="radio" name="work-mode" value="with" ${workMode === "with" ? "checked" : ""} />
+        <span>
+          <b>🧪 Yozma ishli</b>
+          <p class="subtitle" style="margin:4px 0 0">To'liq format: 1–40 savollar va 41–43 yozma ish.</p>
+        </span>
+      </label>
+      <label class="setting-row" style="margin-top:10px">
+        <input type="radio" name="work-mode" value="none" ${workMode === "none" ? "checked" : ""} />
+        <span>
+          <b>🚫 Yozma ishsiz</b>
+          <p class="subtitle" style="margin:4px 0 0">Faqat 1–40 savollar${offline ? " — titul 2 betli bo'ladi" : ""}.</p>
         </span>
       </label>
     </div>
@@ -16915,7 +16938,7 @@ function renderNewTestForm(testType, draft = {}) {
   const testCount = draft.testCount ?? structure.testCount;
   // Oflayn testda ham variantlar soni o'zgaradi: 2–6 (titul ustuniga 6 ta doiracha — A–F sig'adi)
   const optionCount = offline ? Math.min(OFFLINE_MAX_OPTIONS, Number(draft.optionCount) || 4) : draft.optionCount ?? preset.optionCount;
-  const textCount = offline && !msFormat ? 0 : draft.textCount ?? structure.textCount;
+  const textCount = offline && !msFormat ? 0 : droppedWork ? structure.textCount - droppedWork : draft.textCount ?? structure.textCount;
 
   // Milliy sertifikat formatida savollar soni fan bo'yicha qat'iy — sonlar kartasi kerak emas (maydonlar yashirin qoladi)
   const questionsSection = `
@@ -16998,7 +17021,23 @@ function renderNewTestForm(testType, draft = {}) {
     })
   );
 
+  // Yozma ishli / ishsiz: yozma savollar soni o'zgaradi, kiritilgan javoblar saqlanadi
+  const writtenCountFor = (name, count) =>
+    document.querySelector('input[name="work-mode"]:checked')?.value === "none"
+      ? count - (SUBJECT_PRESETS[name]?.optionalWork || 0)
+      : count;
+  document.querySelectorAll('input[name="work-mode"]').forEach((radio) =>
+    radio.addEventListener("change", () => {
+      const preset = SUBJECT_PRESETS[subjectSelect.value];
+      document.getElementById("field-text-count").value = writtenCountFor(subjectSelect.value, preset.textCount);
+      updateTotalHint();
+      buildKeyQuestionRows();
+    })
+  );
+
   subjectSelect.addEventListener("change", () => {
+    document.getElementById("work-card").style.display =
+      SUBJECT_PRESETS[subjectSelect.value]?.optionalWork && msFormat ? "" : "none";
     document.getElementById("essay-card").style.display =
       SUBJECT_PRESETS[subjectSelect.value]?.essay && msFormat ? "" : "none";
     // DTM testi — oflayn (titulli) testda ham savollar soni darhol 90 ta (titul shunga moslashadi)
@@ -17024,7 +17063,7 @@ function renderNewTestForm(testType, draft = {}) {
     answerKeyboard = next.keyboard;
     if (next.duration) document.getElementById("field-duration").value = next.duration;
     document.getElementById("field-test-count").value = next.testCount;
-    document.getElementById("field-text-count").value = next.textCount;
+    document.getElementById("field-text-count").value = writtenCountFor(subjectSelect.value, next.textCount);
     container.dataset.defaultParts = next.textParts;
     container.dataset.partOverrides = JSON.stringify(next.partOverrides);
     container.dataset.fixedParts = JSON.stringify(next.fixedParts);
@@ -17298,6 +17337,7 @@ function collectTestFormDraft() {
     textCount: document.getElementById("field-text-count").value,
     msFormat: Boolean(document.getElementById("field-ms-format")?.checked),
     essayMode: document.querySelector('input[name="essay-mode"]:checked')?.value || "",
+    workMode: document.querySelector('input[name="work-mode"]:checked')?.value || "with",
     essayTopic: document.getElementById("field-essay-topic")?.value || "",
     essayFee: document.querySelector('input[name="essay-fee"]:checked')?.value || "teacher",
     answers,
