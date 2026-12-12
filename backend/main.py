@@ -9131,9 +9131,12 @@ _advisor_photo_uses: dict[tuple[int, date], int] = {}
 
 
 class AiReviewIn(BaseModel):
-    subject: str = Field(min_length=1, max_length=100)
-    task: str = Field(default="", max_length=1000)
-    text: str = Field(min_length=1, max_length=AI_ADVISOR_TEXT_MAX)
+    # Rejim: general — umumiy; qolganlari Milliy sertifikat mezonlari bilan (backend/ai_advisor.py: MODES)
+    mode: Literal["general", "ona_tili_esse", "english_writing", "kimyo_yozma", "biologiya_yozma"] = "general"
+    subject: str = Field(default="", max_length=100)
+    task: str = Field(default="", max_length=3000)
+    text: str = Field(default="", max_length=AI_ADVISOR_TEXT_MAX)
+    parts: list[str] = Field(default_factory=list, max_length=3)  # Ingliz tili: Task 1.1, Task 1.2, Part 2
     max_score: int = Field(default=10, ge=1, le=100)
 
 
@@ -9195,29 +9198,67 @@ def ai_advisor_review(review_id: int, user: User = Depends(get_current_user), db
     return _ai_review_view(review)
 
 
-@app.post("/api/ai-advisor")
-def ai_advisor_check(body: AiReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    from .ai_advisor import review_work
-    from .ai_reader import AIReadError
+def _advisor_work(body: AiReviewIn) -> str:
+    """Tekshiriladigan matn (Ingliz tilida — qismlar sarlavhasi bilan); qisqa bo'lsa — 422."""
 
-    work = body.text.strip()
+    from .ai_advisor import ENGLISH_PARTS
+
+    if body.mode == "english_writing":
+        if any(len(part) > AI_ADVISOR_TEXT_MAX // 2 for part in body.parts):
+            raise HTTPException(status_code=422, detail="Javob juda uzun")
+        work = "\n\n".join(f"{name}:\n{part.strip()}"
+                            for (name, _), part in zip(ENGLISH_PARTS, body.parts) if part.strip())
+    else:
+        work = body.text.strip()
     if len(work) < 20:
         raise HTTPException(status_code=422, detail="Ish matni juda qisqa — kamida 20 belgi yozing")
+    return work
+
+
+def _advisor_run(body: AiReviewIn, work: str) -> tuple[str, int, dict]:
+    """Tanlangan rejimda AI tekshiruvi: (fan nomi, maksimal ball, natija)."""
+
+    from . import ai_advisor
+
+    mode = ai_advisor.MODES[body.mode]
+    task = body.task.strip()
+    if body.mode == "ona_tili_esse":
+        return mode["subject"], 24, ai_advisor.review_native_essay(task, work)
+    if body.mode == "english_writing":
+        result = ai_advisor.review_english_writing(task, body.parts)
+        return mode["subject"], result.pop("max_score"), result
+    if body.mode in ("kimyo_yozma", "biologiya_yozma"):
+        subject = "Kimyo" if body.mode == "kimyo_yozma" else "Biologiya"
+        return mode["subject"], 25, ai_advisor.review_science(subject, task, work)
+    subject = body.subject.strip()
+    if not subject:
+        raise HTTPException(status_code=422, detail="Fanni tanlang")
+    return subject, body.max_score, ai_advisor.review_work(subject, task, work, body.max_score)
+
+
+@app.post("/api/ai-advisor")
+def ai_advisor_check(body: AiReviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from .ai_reader import AIReadError
+
+    work = _advisor_work(body)
+    if body.mode == "general" and not body.subject.strip():
+        raise HTTPException(status_code=422, detail="Fanni tanlang")
     teacher = _advisor_teacher(db, user)
     if not withdraw_balance(teacher, AI_ADVISOR_PRICE):
         raise HTTPException(status_code=402, detail="Balansingizda mablag' yetarli emas")
     user_id = user.id
     db.commit()  # pul yechildi — AI javobini kutayotganda baza band bo'lib turmasin
     try:
-        result = review_work(body.subject.strip(), body.task.strip(), work, body.max_score)
+        subject, max_score, result = _advisor_run(body, work)
     except Exception as error:  # nima bo'lsa ham natija yo'q — pul qaytariladi
         add_balance(teacher, AI_ADVISOR_PRICE)
         db.commit()
         if not isinstance(error, AIReadError):
             raise
         raise HTTPException(status_code=502, detail=f"AI tekshira olmadi: {error}. Pul qaytarildi") from error
-    review = AiReview(user_id=user_id, subject=body.subject.strip(), task=body.task.strip(), text=work,
-                      max_score=body.max_score, result=json.dumps(result, ensure_ascii=False))
+    result["mode"] = body.mode
+    review = AiReview(user_id=user_id, subject=subject, task=body.task.strip(), text=work,
+                      max_score=max_score, result=json.dumps(result, ensure_ascii=False))
     db.add(review)
     db.commit()
     return {**_ai_review_view(review), "charged": AI_ADVISOR_PRICE}

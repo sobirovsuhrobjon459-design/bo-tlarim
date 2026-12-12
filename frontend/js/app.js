@@ -13998,31 +13998,129 @@ async function fetchProtectedImage(path) {
 /* ---------- AI maslahatchi: esse va yozma ishlarni tekshirish ----------
   O'qituvchi ish matnini yozadi (yoki qo'lyozma rasmidan o'qitadi) — AI ball, xulosa, yutuqlar, xatolar va
   maslahat beradi. Chittak Pro, har tekshiruv pullik. Yozilgan matn sahifadan chiqib qaytganda saqlanib turadi.
+  Rejimlar: Ona tili esse, Ingliz tili Writing, Kimyo va Biologiya yozma ishi — Milliy sertifikat mezonlari
+  bilan (mezonlar bo'yicha ball); «Boshqa fan» — umumiy tekshiruv.
 */
-const advisorDraft = { subject: "Ona tili va adabiyot", maxScore: 10, task: "", text: "" };
+const ADVISOR_ICON = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const ADVISOR_MODES = [
+  {
+    id: "ona_tili_esse", tone: "native", title: "Ona tili esse", hint: "12 mezon · 24 ball",
+    icon: ADVISOR_ICON('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/><path d="M9 8h7M9 11.5h5"/>'),
+    rules: "Bilimni baholash agentligi mezoni: 12 band, har biri 0–2 ball (0,5 qadam bilan).",
+    chips: ["Jami 24 ball", "Publitsistik uslub", "Ikki qarash + shaxsiy fikr", "100 so'zdan kam → 2 ball", "Kirill yozuv → 0"],
+  },
+  {
+    id: "english_writing", tone: "english", title: "Ingliz tili Writing", hint: "3 qism · 75 ball",
+    icon: ADVISOR_ICON('<path d="M3 5h8M7 3v2M5 5c0 4 2.5 7 5 8M9.5 5C9 8.5 6.5 11.5 3.5 13"/><path d="m12 21 4.5-10L21 21M13.5 17.5h6"/>'),
+    rules: "Multilevel Writing mezoni. Uchala qism yuborilsa, ekspert bali (0–16) 0–75 standart ballga o'tkaziladi.",
+    chips: ["Task 1.1 · 0–5", "Task 1.2 · 0–5", "Part 2 · 0–6", "CEFR daraja"],
+  },
+  {
+    id: "kimyo_yozma", tone: "chem", title: "Kimyo yozma ish", hint: "41–43 · 25 ball",
+    icon: ADVISOR_ICON('<path d="M9 3h6M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3"/><path d="M7.2 14h9.6"/>'),
+    rules: "Har topshiriq 25 ball. Yechim bosqichlari baholanadi — yechimsiz yozilgan javobga ball berilmaydi.",
+    chips: ["25 ball", "Bandlar bo'yicha", "Reaksiya tenglamasi", "Birliklar"],
+  },
+  {
+    id: "biologiya_yozma", tone: "bio", title: "Biologiya yozma ish", hint: "41–43 · 25 ball",
+    icon: ADVISOR_ICON('<path d="M7 3c0 6 10 6 10 12s-4 6-4 6M17 3c0 6-10 6-10 12s4 6 4 6"/><path d="M8.5 7h7M8.5 17h7M10 12h4"/>'),
+    rules: "Har topshiriq 25 ball. Yechim bosqichlari baholanadi — yechimsiz yozilgan javobga ball berilmaydi.",
+    chips: ["25 ball", "Bandlar bo'yicha", "Genetika masalalari", "Atamalar"],
+  },
+  {
+    id: "general", tone: "other", title: "Boshqa fan", hint: "Umumiy tekshiruv",
+    icon: ADVISOR_ICON('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>'),
+    rules: "O'zingiz tanlagan maksimal ball bo'yicha umumiy baho: mazmun, to'g'rilik, tuzilish va savodxonlik.",
+    chips: [],
+  },
+];
+const ADVISOR_ENGLISH_PARTS = [
+  ["Task 1.1 — norasmiy xat", "taxminan 50 so'z", 40, 70],
+  ["Task 1.2 — rasmiy xat", "120–150 so'z", 120, 150],
+  ["Part 2 — esse / blog post", "180–200 so'z", 180, 200],
+];
+const advisorDraft = {
+  mode: "ona_tili_esse", subject: "Ona tili va adabiyot", maxScore: 10, task: "", text: "", parts: ["", "", ""],
+};
+
+function advisorWords(text) {
+  return (text.match(/[\p{L}\p{N}]+(?:['ʻʼ‘’`][\p{L}\p{N}]+)*/gu) || []).length;
+}
+
+function formatBall(value) {
+  return String(value).replace(".", ",");
+}
+
+// Ball ulushiga qarab rang: yaxshi / o'rtacha / past
+function advisorTone(score, max) {
+  const ratio = max ? score / max : 0;
+  return ratio >= 0.75 ? "is-good" : ratio >= 0.45 ? "is-mid" : "is-low";
+}
+
+function advisorRing(score, max) {
+  const ratio = Math.max(0, Math.min(1, max ? score / max : 0));
+  const length = 2 * Math.PI * 42;
+  return `
+    <div class="adv-ring ${advisorTone(score, max)}">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="42" class="adv-ring-track"/>
+        <circle cx="50" cy="50" r="42" class="adv-ring-value" stroke-dasharray="${(ratio * length).toFixed(1)} ${length.toFixed(1)}"/>
+      </svg>
+      <span><b>${formatBall(score)}</b><small>/ ${max} · ${Math.round(ratio * 100)}%</small></span>
+    </div>`;
+}
 
 async function renderAiAdvisor() {
-  const data = await api("/api/ai-advisor");
+  drawAiAdvisor(await api("/api/ai-advisor"));
+}
+
+function drawAiAdvisor(data) {
   let notice = "";
   if (!data.enabled) notice = "AI hali ulanmagan — administrator API kalitini sozlashi kerak.";
   else if (!data.is_teacher) notice = "AI maslahatchi o'qituvchilar uchun. Avval «O'qituvchi» bo'limida ro'yxatdan o'ting.";
   else if (!data.pro) notice = "AI maslahatchi — Chittak Pro imkoniyati. «O'qituvchi» bo'limidagi «Chittak Pro» kartasidan Pro oling.";
   else if (data.balance < data.price) notice = `Balansda mablag' yetarli emas. «O'qituvchi» bo'limida «Pul hisobi» → «To'ldirish».`;
 
-  const history = data.history.map((item) => `
-    <button type="button" class="adv-history" data-review="${item.id}">
-      <span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.subject)}</small></span>
-      <strong>${item.score} / ${item.max_score}</strong>
-    </button>`).join("");
+  const modeOf = (subject) =>
+    ADVISOR_MODES.find((item) => item.id !== "general" && subject.startsWith(item.title.split(" ")[0])) || ADVISOR_MODES[4];
+  const history = data.history.map((item) => {
+    const itemMode = modeOf(item.subject);
+    return `
+      <button type="button" class="adv-history" data-review="${item.id}">
+        <span class="adv-icon tone-${itemMode.tone}">${itemMode.icon}</span>
+        <span class="adv-history-text"><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.subject)}</small></span>
+        <strong class="adv-pill ${advisorTone(item.score, item.max_score)}">${formatBall(item.score)} / ${item.max_score}</strong>
+      </button>`;
+  }).join("");
 
-  showPage(`
-    ${pageHeader("AI maslahatchi")}
-    <p class="adv-intro">Esse yoki yozma ishni yuboring — AI ball qo'yadi, xatolarini ko'rsatadi va maslahat beradi.</p>
-    ${notice ? `
-      <div class="adv-notice">
-        <p>${notice}</p>
-        ${data.enabled ? `<button type="button" class="btn btn-ghost" id="adv-teacher">O'qituvchi bo'limiga o'tish</button>` : ""}
-      </div>` : `
+  const mode = ADVISOR_MODES.find((item) => item.id === advisorDraft.mode) || ADVISOR_MODES[0];
+  const step = (number, label, forId) => `
+    <label class="adv-step" for="${forId}"><span>${number}</span>${label}</label>`;
+  const counter = (id, text, hint, min = 0, max = 0) => `
+    <small class="adv-count" id="${id}-count" data-min="${min}" data-max="${max}" data-hint="${hint}"></small>`;
+  const workField = (number, label, placeholder, hint, min = 0) => `
+    ${step(number, label, "adv-text")}
+    <textarea class="input adv-field" id="adv-text" rows="10" maxlength="${data.text_max}" placeholder="${placeholder}">${escapeHtml(advisorDraft.text)}</textarea>
+    ${counter("adv-text", advisorDraft.text, hint, min)}`;
+  const taskField = (label, placeholder, rows) => `
+    ${step(1, label, "adv-task")}
+    <textarea class="input" id="adv-task" rows="${rows}" maxlength="3000" placeholder="${placeholder}">${escapeHtml(advisorDraft.task)}</textarea>`;
+
+  let form = "";
+  if (mode.id === "ona_tili_esse") {
+    form = `
+      ${taskField("Esse topshirig'i — vaziyat va ikki qarash", "Topshiriqdagi vaziyat matnini shu yerga yozing", 3)}
+      ${workField(2, "O'quvchining essesi", "Esse matnini shu yerga yozing yoki rasmidan o'qiting", "kamida 100 so'z", 100)}`;
+  } else if (mode.id === "english_writing") {
+    form = `
+      ${taskField("Topshiriq — berilgan xat va Part 2 mavzusi", "Masalan: sayohat klubidan kelgan xat va blog post mavzusi", 4)}
+      ${ADVISOR_ENGLISH_PARTS.map(([label, hint, min, max], index) => `
+        ${step(index + 2, label, `adv-part-${index}`)}
+        <textarea class="input adv-field" id="adv-part-${index}" data-part="${index}" rows="${index ? 8 : 4}" maxlength="${Math.floor(data.text_max / 2)}" placeholder="Javob matni (bo'sh qoldirilsa — tekshirilmaydi)">${escapeHtml(advisorDraft.parts[index])}</textarea>
+        ${counter(`adv-part-${index}`, advisorDraft.parts[index], hint, min, max)}`).join("")}`;
+  } else if (mode.id === "general") {
+    form = `
       <div class="adv-row">
         <label><span class="field-label">Fan</span>
           <select class="input" id="adv-subject">
@@ -14035,17 +14133,64 @@ async function renderAiAdvisor() {
           </select>
         </label>
       </div>
-      <label class="field-label" for="adv-task">Mavzu yoki topshiriq sharti</label>
-      <input class="input" id="adv-task" maxlength="1000" placeholder="Masalan: Ona yurt" value="${escapeHtml(advisorDraft.task)}">
-      <label class="field-label" for="adv-text">O'quvchining ishi</label>
-      <textarea class="input" id="adv-text" rows="10" maxlength="${data.text_max}" placeholder="Matnni shu yerga yozing yoki qo'ying">${escapeHtml(advisorDraft.text)}</textarea>
-      <label class="btn btn-ghost adv-photo">
-        <span id="adv-photo-label">📷 Qo'lyozma rasmidan o'qish</span>
-        <input type="file" id="adv-photo" accept="image/*" hidden>
-      </label>
-      <button type="button" class="btn" id="adv-check">Tekshirish · ${formatNumber(data.price)} so'm</button>
-      <p class="adv-balance">Balans: ${formatNumber(data.balance)} so'm</p>`}
-    ${history ? `<p class="section-label">OLDINGI TEKSHIRUVLAR</p>${history}` : ""}
+      ${step(1, "Mavzu yoki topshiriq sharti", "adv-task")}
+      <input class="input" id="adv-task" maxlength="3000" placeholder="Masalan: Ona yurt" value="${escapeHtml(advisorDraft.task)}">
+      ${workField(2, "O'quvchining ishi", "Matnni shu yerga yozing yoki rasmidan o'qiting", "")}`;
+  } else {
+    form = `
+      ${taskField("Topshiriq sharti — bandlari bilan", "Masalaning to'liq sharti va bandlari (1, 2, 3 …). Har gal bitta topshiriq", 5)}
+      ${workField(2, "O'quvchining yechimi", "Yechimni bosqichma-bosqich yozing yoki rasmidan o'qiting", "")}`;
+  }
+
+  showPage(`
+    ${pageHeader("AI maslahatchi")}
+    <section class="adv-hero">
+      <div class="adv-hero-top">
+        <span class="adv-hero-icon">${ROLE_ICONS.advisor}</span>
+        <div>
+          <small>MILLIY SERTIFIKAT MEZONLARI</small>
+          <h2>Yozma ishni AI tekshiradi</h2>
+        </div>
+      </div>
+      <p>Mezonlar bo'yicha ball, xatolar to'g'risi bilan va o'quvchiga aniq maslahatlar — bir daqiqada.</p>
+      ${data.is_teacher ? `
+        <div class="adv-hero-chips">
+          <span>Balans: <b>${formatNumber(data.balance)} so'm</b></span>
+          <span class="is-sun">1 tekshiruv — ${formatNumber(data.price)} so'm</span>
+        </div>` : ""}
+    </section>
+    ${notice ? `
+      <div class="adv-notice">
+        <span class="adv-notice-icon">🔒</span>
+        <p>${notice}</p>
+        ${data.enabled ? `<button type="button" class="btn" id="adv-teacher">O'qituvchi bo'limiga o'tish</button>` : ""}
+      </div>` : `
+      <p class="section-label">NIMANI TEKSHIRAMIZ?</p>
+      <div class="adv-modes" role="tablist">
+        ${ADVISOR_MODES.map((item) => `
+          <button type="button" role="tab" aria-selected="${item.id === mode.id}" class="adv-mode tone-${item.tone} ${item.id === mode.id ? "active" : ""}" data-mode="${item.id}">
+            <span class="adv-icon">${item.icon}</span>
+            <span class="adv-mode-text"><b>${item.title}</b><small>${item.hint}</small></span>
+          </button>`).join("")}
+      </div>
+      <div class="adv-card tone-${mode.tone}">
+        <div class="adv-card-head">
+          <span class="adv-icon">${mode.icon}</span>
+          <div><b>${mode.title}</b><small>${mode.rules}</small></div>
+        </div>
+        ${mode.chips.length ? `<div class="adv-chips">${mode.chips.map((chip) => `<span>${chip}</span>`).join("")}</div>` : ""}
+        ${form}
+        <label class="adv-photo">
+          <span class="adv-photo-icon">📷</span>
+          <span><b id="adv-photo-label">Qo'lyozma rasmidan o'qish</b><small>Rasmdagi matn tanlangan maydonga qo'shiladi</small></span>
+          <input type="file" id="adv-photo" accept="image/*" hidden>
+        </label>
+      </div>
+      <button type="button" class="btn adv-submit" id="adv-check">
+        ${ROLE_ICONS.advisor}<span>Tekshirish · ${formatNumber(data.price)} so'm</span>
+      </button>
+      <p class="adv-balance">Bu AI taxmini — yakuniy bahoni o'qituvchi qo'yadi.</p>`}
+    ${history ? `<p class="section-label">OLDINGI TEKSHIRUVLAR</p><div class="adv-history-list">${history}</div>` : ""}
   `);
 
   document.querySelector('[data-action="back"]').addEventListener("click", guarded(loadHome));
@@ -14055,16 +14200,48 @@ async function renderAiAdvisor() {
   );
   if (notice) return;
 
-  const textField = document.getElementById("adv-text");
-  const remember = () => {
-    advisorDraft.subject = document.getElementById("adv-subject").value;
-    advisorDraft.maxScore = Number(document.getElementById("adv-max").value);
-    advisorDraft.task = document.getElementById("adv-task").value;
-    advisorDraft.text = textField.value;
-  };
-  ["adv-subject", "adv-max", "adv-task", "adv-text"].forEach((id) =>
-    document.getElementById(id).addEventListener("input", remember)
+  document.querySelectorAll("[data-mode]").forEach((button) =>
+    button.addEventListener("click", () => {
+      if (button.dataset.mode === advisorDraft.mode) return;
+      advisorDraft.mode = button.dataset.mode;
+      drawAiAdvisor(data);
+    })
   );
+
+  const remember = () => {
+    const subject = document.getElementById("adv-subject");
+    if (subject) {
+      advisorDraft.subject = subject.value;
+      advisorDraft.maxScore = Number(document.getElementById("adv-max").value);
+    }
+    advisorDraft.task = document.getElementById("adv-task").value;
+    const textField = document.getElementById("adv-text");
+    if (textField) advisorDraft.text = textField.value;
+    document.querySelectorAll("[data-part]").forEach((field) => { advisorDraft.parts[Number(field.dataset.part)] = field.value; });
+  };
+  const fields = [...document.querySelectorAll(".adv-field")];
+  // So'z hisoblagichi: talab etilgan hajmga yetganda yashil, yetmasa — sariq
+  const updateCount = (field) => {
+    const count = document.getElementById(`${field.id}-count`);
+    if (!count) return;
+    const words = advisorWords(field.value);
+    const min = Number(count.dataset.min);
+    const max = Number(count.dataset.max);
+    count.textContent = `${words} so'z${count.dataset.hint ? ` · ${count.dataset.hint}` : ""}`;
+    count.classList.toggle("is-ok", Boolean(min) && words >= min && (!max || words <= max));
+    count.classList.toggle("is-low", Boolean(min) && words > 0 && (words < min || (max && words > max)));
+  };
+  fields.forEach(updateCount);
+  document.querySelectorAll("#adv-subject, #adv-max, #adv-task, .adv-field").forEach((field) =>
+    field.addEventListener("input", () => {
+      remember();
+      if (field.classList.contains("adv-field")) updateCount(field);
+    })
+  );
+
+  // Rasmdan o'qilgan matn oxirgi tanlangan maydonga (Ingliz tilida — birinchi bo'sh qismga) qo'shiladi
+  let photoTarget = fields.find((field) => !field.value.trim()) || fields[fields.length - 1];
+  fields.forEach((field) => field.addEventListener("focus", () => { photoTarget = field; }));
 
   document.getElementById("adv-photo").addEventListener("change", guarded(async (event) => {
     const input = event.target;
@@ -14075,16 +14252,17 @@ async function renderAiAdvisor() {
     input.disabled = true;
     try {
       const result = await api("/api/ai-advisor/photo", { method: "POST", body: { image: await compressImage(file) } });
-      if (!textField.isConnected) return;
+      if (!photoTarget.isConnected) return;
       if (!result.text) {
         showToast("Rasmda qo'lyozma matn topilmadi");
         return;
       }
-      textField.value = [textField.value.trim(), result.text].filter(Boolean).join("\n\n").slice(0, data.text_max);
+      photoTarget.value = [photoTarget.value.trim(), result.text].filter(Boolean).join("\n\n").slice(0, photoTarget.maxLength);
       remember();
+      updateCount(photoTarget);
       showToast("Matn o'qildi — tekshirib ko'ring");
     } finally {
-      label.textContent = "📷 Qo'lyozma rasmidan o'qish";
+      label.textContent = "Qo'lyozma rasmidan o'qish";
       input.disabled = false;
       input.value = "";
     }
@@ -14093,53 +14271,98 @@ async function renderAiAdvisor() {
   document.getElementById("adv-check").addEventListener("click", guarded(async (event) => {
     const button = event.currentTarget;
     remember();
-    if (advisorDraft.text.trim().length < 20) {
+    const english = advisorDraft.mode === "english_writing";
+    const work = english ? advisorDraft.parts.join("") : advisorDraft.text;
+    if (work.trim().length < 20) {
       showToast("Ish matni juda qisqa — kamida 20 belgi yozing");
       return;
     }
-    const title = button.textContent;
-    button.textContent = "AI tekshiryapti… (30 soniyagacha)";
+    const label = button.querySelector("span");
+    const title = label.textContent;
+    label.textContent = "AI tekshiryapti… (1 daqiqagacha)";
+    button.classList.add("is-busy");
     try {
       const review = await api("/api/ai-advisor", {
         method: "POST",
         body: {
-          subject: advisorDraft.subject, max_score: advisorDraft.maxScore,
-          task: advisorDraft.task, text: advisorDraft.text,
+          mode: advisorDraft.mode, subject: advisorDraft.subject, max_score: advisorDraft.maxScore,
+          task: advisorDraft.task, text: english ? "" : advisorDraft.text, parts: english ? advisorDraft.parts : [],
         },
       });
-      advisorDraft.text = "";
+      if (english) advisorDraft.parts = ["", "", ""];
+      else advisorDraft.text = "";
       // Boshqa sahifaga o'tib ketgan bo'lsa — natija tarixda turadi
       if (button.isConnected) renderAiReview(review);
       else showToast("AI tekshiruvi tayyor — «AI maslahatchi» bo'limida");
     } finally {
-      button.textContent = title;
+      label.textContent = title;
+      button.classList.remove("is-busy");
     }
   }));
 }
 
 function renderAiReview(review) {
-  const list = (title, items) =>
-    items.length ? `<p class="section-label">${title}</p><ul class="adv-list">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "";
+  const mode = ADVISOR_MODES.find((item) => item.id === (review.mode || "general")) || ADVISOR_MODES[4];
+  const criteria = review.criteria || [];
+  let ring = advisorRing(review.score, review.max_score);
+  const chips = [];
+  if (review.mode === "ona_tili_esse") {
+    chips.push(`<b>${formatBall(review.scaled)}</b> / 75 shkalada`);
+    if (review.words != null) chips.push(`${review.words} so'z`);
+  } else if (review.mode === "english_writing") {
+    if (review.standard != null) {
+      ring = advisorRing(review.standard, 75);
+      chips.push(`Daraja: <b>${escapeHtml(review.level)}</b>`, `Ekspert bali: ${formatBall(review.score)} / 16`);
+    } else {
+      chips.push("Standart ball (0–75) uchala qism birga tekshirilganda chiqadi");
+    }
+  }
+  const card = (title, emoji, items, extraClass) => items.length ? `
+    <div class="adv-block ${extraClass}">
+      <p class="adv-block-title">${emoji} ${title}</p>
+      <ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+    </div>` : "";
+
   showPage(`
     ${pageHeader("Tekshiruv natijasi")}
-    <div class="adv-score">
-      <b>${review.score} / ${review.max_score}</b>
-      <small>${escapeHtml(review.subject)}${review.task ? ` · ${escapeHtml(review.task)}` : ""}</small>
+    <section class="adv-hero adv-result">
+      <div class="adv-result-top">
+        ${ring}
+        <div class="adv-result-meta">
+          <small>${escapeHtml(review.subject).toUpperCase()}</small>
+          ${review.task ? `<b>${escapeHtml(review.task.slice(0, 120))}${review.task.length > 120 ? "…" : ""}</b>` : ""}
+          ${chips.length ? `<div class="adv-hero-chips">${chips.map((chip) => `<span>${chip}</span>`).join("")}</div>` : ""}
+        </div>
+      </div>
       <p>${escapeHtml(review.summary)}</p>
-    </div>
-    ${list("YUTUQLAR", review.strengths)}
+    </section>
+    ${criteria.length ? `
+      <p class="section-label">MEZONLAR BO'YICHA</p>
+      <div class="adv-criteria tone-${mode.tone}">
+        ${criteria.map((item) => `
+          <div class="adv-crit ${advisorTone(item.score, item.max)}">
+            <div class="adv-crit-head"><b>${escapeHtml(item.name)}</b><strong>${formatBall(item.score)} / ${formatBall(item.max)}</strong></div>
+            <div class="adv-bar"><i style="width:${item.max ? Math.round((item.score / item.max) * 100) : 0}%"></i></div>
+            ${item.comment ? `<small>${escapeHtml(item.comment)}</small>` : ""}
+          </div>`).join("")}
+      </div>` : ""}
+    ${card("YUTUQLAR", "✅", review.strengths, "is-good")}
     ${review.mistakes.length ? `
-      <p class="section-label">XATOLAR (${review.mistakes.length})</p>
+      <p class="section-label">XATOLAR · ${review.mistakes.length}</p>
       ${review.mistakes.map((item) => `
         <div class="adv-mistake">
-          <del>${escapeHtml(item.quote)}</del>
-          <ins>${escapeHtml(item.fix)}</ins>
+          <div class="adv-fix">
+            <del>${escapeHtml(item.quote)}</del>
+            <span class="adv-arrow" aria-hidden="true">→</span>
+            <ins>${escapeHtml(item.fix)}</ins>
+          </div>
           <small>${escapeHtml(item.why)}</small>
         </div>`).join("")}` : ""}
-    ${list("MASLAHATLAR", review.advice)}
+    ${card("MASLAHATLAR", "💡", review.advice, "is-tip")}
+    ${review.task ? `<details class="adv-work"><summary>Topshiriq</summary><p>${escapeHtml(review.task)}</p></details>` : ""}
     <details class="adv-work"><summary>Ish matni</summary><p>${escapeHtml(review.text)}</p></details>
     <p class="adv-balance">Bu faqat AI taxmini — yakuniy bahoni o'qituvchi qo'yadi.</p>
-    <button type="button" class="btn" id="adv-new">Yangi ish tekshirish</button>
+    <button type="button" class="btn adv-submit" id="adv-new">${ROLE_ICONS.advisor}<span>Yangi ish tekshirish</span></button>
   `);
   document.querySelector('[data-action="back"]').addEventListener("click", guarded(renderAiAdvisor));
   document.getElementById("adv-new").addEventListener("click", guarded(renderAiAdvisor));
