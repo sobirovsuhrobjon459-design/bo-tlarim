@@ -490,6 +490,29 @@ async def handle_teacher_digest(callback: CallbackQuery) -> None:
     await callback.answer(text, show_alert=True)
 
 
+@dispatcher.callback_query(F.data.startswith("mission:"))
+async def handle_daily_mission(callback: CallbackQuery) -> None:
+    """O'quvchining har tongi «Bugungi missiya» xabaridagi «o'chirish» / «yoqish» tugmasi."""
+    from backend.database import SessionLocal
+    from backend.main import set_daily_mission
+
+    on = callback.data == "mission:on"
+    user_id = callback.from_user.id
+
+    def apply() -> str:
+        with SessionLocal() as session:
+            return set_daily_mission(session, user_id, on)
+
+    text = await asyncio.to_thread(apply)
+    markup = None if on else InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🔔 Qayta yoqish", callback_data="mission:on")]])
+    try:
+        await callback.message.edit_reply_markup(reply_markup=markup)
+    except Exception:
+        pass
+    await callback.answer(text, show_alert=True)
+
+
 @dispatcher.callback_query(F.data.startswith("preply:"))
 async def handle_parent_reply_button(callback: CallbackQuery) -> None:
     """Maktab xabaridagi «✍️ Javob yozish»: ota-onaga javob yozish ko'rsatmasi (ForceReply)."""

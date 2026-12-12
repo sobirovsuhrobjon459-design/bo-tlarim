@@ -146,6 +146,9 @@ class User(Base):
     # deleted_tg_hash — eski tg_id'ning izi: qayta ro'yxatdan o'tganda sovg'a token va referal qayta berilmasin.
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
     deleted_tg_hash: Mapped[str | None] = mapped_column(String(64), default=None, index=True)
+    # Har tongi «Bugungi missiya» xabari: mission_off — o'zi o'chirgan; mission_on — oxirgi yuborilgan kun
+    mission_off: Mapped[bool] = mapped_column(default=False)
+    mission_on: Mapped[date | None] = mapped_column(default=None)
 
 
 def tg_fingerprint(tg_id: int) -> str:
@@ -274,6 +277,11 @@ class Test(Base):
     enrollment_type: Mapped[str] = mapped_column(String(10), default="open")  # "open" | "closed"
     start_time: Mapped[datetime | None] = mapped_column(default=None)
     end_time: Mapped[datetime | None] = mapped_column(default=None)
+    # Jonli test: hamma bir vaqtda boshlaydi (start_time), kirish entry_minutes daqiqadan keyin yopiladi
+    # (bo'sh — end_time gacha ochiq), test end_time da hammaga birdan tugaydi va natija o'shanda ochiladi.
+    # O'quvchilar oldindan «Qatnashaman» deb yoziladi (LiveRegistration) — bot ularga eslatadi.
+    live: Mapped[bool] = mapped_column(default=False)
+    entry_minutes: Mapped[int | None] = mapped_column(default=None)
 
     # "active" — test jarayonda (o'quvchi qo'shish/javob kiritish mumkin)
     # "closed" — o'qituvchi yakunlagan, natijalar olingan
@@ -335,6 +343,19 @@ class Test(Base):
     key_questions: Mapped[list["KeyQuestion"]] = relationship(
         back_populates="test", cascade="all, delete-orphan", order_by="KeyQuestion.number"
     )
+
+
+class LiveRegistration(Base):
+    """O'quvchi jonli testga «Qatnashaman» deb yozilgan. Bot boshlanishidan oldin eslatadi (reminded_at)."""
+
+    __tablename__ = "live_registrations"
+    __table_args__ = (UniqueConstraint("test_id", "user_id", name="uq_live_registration"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = mapped_column(ForeignKey("tests.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    reminded_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class Question(Base):
@@ -1863,6 +1884,9 @@ class TestIn(BaseModel):
     enrollment_type: str = Field("open", pattern="^(open|closed)$")
     start_time: datetime | None = None
     end_time: datetime | None = None
+    # Jonli test: boshlanish va tugash vaqti majburiy; kirish boshlanishdan entry_minutes daqiqa o'tib yopiladi
+    live: bool = False
+    entry_minutes: int | None = Field(None, ge=5, le=600)
 
     questions: list[QuestionIn] = Field(default_factory=list, max_length=300)
     key_questions: list[KeyQuestionIn] = Field(default_factory=list, max_length=300)
