@@ -5100,6 +5100,9 @@ MS15_CHEM_NOTE = ("Talabgorlar diqqatiga! O‘zgartirilgan javoblar hisobga olin
 MS15_INDEX_SHARE = 0.4       # Kimyo katagi: pastki 40% — indeks, yuqori 60% — belgi
 MS15_SCIENCE_SAMPLE = ["0","1", "2", "3", ".", ":", "‘", "", "C", "a", "₃", "(", "P", "O", "₄", ")", "₂", "",
                        "A", "B", "C", "D", "E", "F", "I", "J"]
+# Biologiya: sonlar va tinish belgilari, atama bosh harflar bilan (O‘, G‘ — bitta katakda), harfli javoblar
+MS15_BIO_SAMPLE = ["0", "1", "2", "3", ",", ";", "-", "", "M", "I", "T", "O", "Z", "", "O‘", "G‘", "",
+                   "A", "B", "C", "D", "E", "F"]
 # Ona tili: 36–39 — bitta javob, 40–44 — a va b; 45 — esse (3-bet)
 MS15_NATIVE_WRITTEN = ["36", "37", "38", "39"] + [f"{number}{part}" for number in range(40, 45) for part in "ab"]
 MS15_NATIVE_NOTE = ("36–44-savollar javobini quyidagi namuna asosida bosh harflar bilan yozing. Sh, Ch, Ng "
@@ -5717,7 +5720,7 @@ def _draw_ms15_short(sheet, plan: dict, layout: dict, text, frame, rule, note) -
     text(left + 8, note_bottom + (17 if chem else 14), "Namuna:", 8, REPORT_FONT_BOLD, "left", dark)
     cell = 15.0
     sample_left = left + 60
-    for index, letter in enumerate(MS15_SCIENCE_SAMPLE):
+    for index, letter in enumerate(MS15_SCIENCE_SAMPLE if chem else MS15_BIO_SAMPLE):
         x = sample_left + index * cell
         if not letter:
             continue
