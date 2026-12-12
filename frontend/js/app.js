@@ -62,7 +62,7 @@ function authHeaders() {
 }
 
 /*
-  Ta'lim muassasalari uch turda: Xususiy maktab, O'quv kurslari (o'quv markazi)
+  Ta'lim muassasalari uch turda: Xususiy maktab, O'quv markaz
   va To'garaklar. Uchalasi ham bitta tizimda ishlaydi (sinflar, davomat, to'lov,
   jadval, testlar); farqi — atamalar va har guruhning o'z narxi.
 
@@ -75,7 +75,7 @@ let instKind = "school";
 
 const INST_KINDS = {
   school: { title: "Xususiy maktab", place: "maktab", group: "sinf", lead: "kurator" },
-  course: { title: "O'quv kurslari", place: "markaz", group: "guruh", lead: "ustoz" },
+  course: { title: "O'quv markaz", place: "markaz", group: "guruh", lead: "ustoz" },
   club: { title: "To'garaklar", place: "markaz", group: "guruh", lead: "rahbar" },
 };
 
@@ -2114,7 +2114,7 @@ function renderHome(userName, backendOk) {
 }
 
 /*
-  "Ta'lim muassasalari" papkasi — Xususiy maktab, O'quv kurslari, To'garaklar (bosh menyudagi "Ta'lim muassasasi").
+  "Ta'lim muassasalari" papkasi — Xususiy maktab, O'quv markaz, To'garaklar (bosh menyudagi "Ta'lim muassasasi").
   O'qituvchi va O'quvchi bo'limlari — bosh menyuda alohida tugma ("Test markazi" papkasi olib tashlangan).
   Bo'limlar ichidagi "←" tugmalari o'z papkasiga qaytaradi (bosh sahifaga emas).
 */
@@ -2123,7 +2123,7 @@ function renderSchoolFolder() {
   // Oxirgi ustun — bo'lim ochilganda nima bo'lishi (hozircha tayyorlari kam)
   const sections = [
     ["private-school", ROLE_ICONS.privateSchool, "XUSUSIY MAKTAB", "Maktab oching yoki taklif bilan qo'shiling", () => enterInstitution("school")],
-    ["course", ROLE_ICONS.course, "O'QUV KURSLARI", "O'quv markazlari va kurslar", () => enterInstitution("course")],
+    ["course", ROLE_ICONS.course, "O'QUV MARKAZ", "Kurslar, guruhlar, lidlar va to'lovlar", () => enterInstitution("course")],
     ["club", ROLE_ICONS.club, "TO'GARAKLAR", "Sport, san'at va boshqa to'garaklar", () => enterInstitution("club")],
   ];
 
@@ -2694,7 +2694,22 @@ function openClassSettings(schoolClass, tab) {
              }" />
            <p class="subtitle" style="margin:4px 0 0">Bo'sh qoldirilsa — umumiy oylik summa olinadi. Har sinfning narxi har xil bo'lsa, shu yerda belgilang.</p>
            ${feeMonthFieldHtml("sheet-fee-from-month")}
-           <div id="sheet-fee-history"></div>`
+           <div id="sheet-fee-history"></div>
+           ${
+             instKind !== "school"
+               ? `<label class="field-label" for="sheet-billing-mode" style="margin-top:16px">To'lov rejimi</label>
+                  <select class="input" id="sheet-billing-mode">
+                    <option value="monthly" ${schoolClass.billing_mode !== "lesson" ? "selected" : ""}>Oylik — har oy belgilangan narx</option>
+                    <option value="lesson" ${schoolClass.billing_mode === "lesson" ? "selected" : ""}>Har dars uchun — qatnashgan darslar soniga qarab</option>
+                  </select>
+                  <div id="sheet-lesson-price-box" ${schoolClass.billing_mode === "lesson" ? "" : "hidden"}>
+                    <label class="field-label" for="sheet-lesson-price">Bir dars narxi (so'm)</label>
+                    <input class="input" id="sheet-lesson-price" type="number" inputmode="numeric" min="0" step="1000"
+                      value="${schoolClass.lesson_price || ""}" placeholder="Masalan: 50000" />
+                    <p class="subtitle" style="margin:4px 0 0">Davomatda «bor» yoki «kechikdi» belgilangan har dars uchun hisoblanadi.</p>
+                  </div>`
+               : ""
+           }`
         : ""
     }
 
@@ -2706,6 +2721,9 @@ function openClassSettings(schoolClass, tab) {
 
   const feeHistoryHolder = sheet.querySelector("#sheet-fee-history");
   if (feeHistoryHolder) loadFeeHistoryInto(feeHistoryHolder, schoolClass.id);
+  sheet.querySelector("#sheet-billing-mode")?.addEventListener("change", (event) => {
+    sheet.querySelector("#sheet-lesson-price-box").hidden = event.target.value !== "lesson";
+  });
 
   // Bitta "Saqlash": faqat o'zgargan maydonlar yuboriladi (nomi, kurator/asosiy o'qituvchi, yordamchi, narx)
   sheet.querySelector("#sheet-save-all").addEventListener(
@@ -2756,6 +2774,22 @@ function openClassSettings(schoolClass, tab) {
         if (updated) updated.monthly_fee = fee.monthly_fee;
         schoolOverviewCache = null;
         saved.push("oylik narx");
+      }
+      const modeBox = sheet.querySelector("#sheet-billing-mode");
+      if (modeBox) {
+        const mode = modeBox.value;
+        const price = mode === "lesson" ? Math.round(Number(sheet.querySelector("#sheet-lesson-price").value || 0)) : 0;
+        if (mode === "lesson" && !(price > 0)) throw new Error("Bir dars narxini kiriting");
+        if (mode !== (schoolClass.billing_mode || "monthly") || price !== (schoolClass.lesson_price || 0)) {
+          const billing = await api(`/api/classes/${schoolClass.id}/billing`, {
+            method: "PUT",
+            body: { billing_mode: mode, lesson_price: price },
+          });
+          Object.assign(schoolClass, billing);
+          if (updated) Object.assign(updated, billing);
+          schoolOverviewCache = null;
+          saved.push("to'lov rejimi");
+        }
       }
 
       close();
@@ -3155,6 +3189,7 @@ function renderClassStudentsTab(schoolClass) {
               <span class="student-info">
                 <b>${student.code ? `<span class="student-number">${student.code}</span> ` : ""}${escapeHtml(student.full_name)}</b>
                 ${student.from_class ? `<small class="subtitle">${escapeHtml(student.from_class)}</small>` : ""}
+                ${student.trial ? `<span class="status-chip is-trial" style="margin-top:4px">🧪 Sinov darsi</span>` : ""}
                 ${
                   student.away
                     ? `<span class="status-chip is-${student.away}" style="margin-top:4px">${
@@ -3655,11 +3690,15 @@ async function renderStudentProfile(schoolClass, studentId) {
           <small>${student.curator ? `Kurator: ${escapeHtml(student.curator)}` : "Kurator tayinlanmagan"}</small></span>
         <span class="hub-go">›</span>
       </button>
-      <button type="button" class="hub-card" data-hub="dorm" ${dorm ? "" : "disabled"}>
+      ${
+        dorm || instKind === "school"
+          ? `<button type="button" class="hub-card" data-hub="dorm" ${dorm ? "" : "disabled"}>
         <span class="hub-icon">🛏</span>
         <span class="hub-text"><small class="hub-kicker">YOTOQXONA</small>${dormBody}</span>
         ${dorm ? `<span class="hub-go">›</span>` : ""}
-      </button>
+      </button>`
+          : ""
+      }
       ${
         pay
           ? `<button type="button" class="hub-card" data-hub="payments">
@@ -3708,7 +3747,13 @@ async function renderStudentProfile(schoolClass, studentId) {
       </div>
       ${rateBadge(stats)}
     </div>
-    ${student.can_set_status ? `<button class="btn" id="student-status-button" style="margin-top:10px">🔄 Holatni o'zgartirish</button>` : ""}
+    ${student.can_set_status && instKind === "school" ? `<button class="btn" id="student-status-button" style="margin-top:10px">🔄 Holatni o'zgartirish</button>` : ""}
+    ${
+      student.trial
+        ? `<div class="trial-note">🧪 <span><b>Sinov darsida</b> — to'lov hisoblanmaydi. Qolsa, faollashtiring: to'lov shu oydan boshlanadi.</span></div>
+           <button class="btn" id="student-activate-button" style="margin-top:8px">✅ Faollashtirish</button>`
+        : ""
+    }
 
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${activeTab === "info" ? "active" : ""}" data-student-tab="info">Ma'lumotlar</button>
@@ -3734,6 +3779,15 @@ async function renderStudentProfile(schoolClass, studentId) {
   const reload = () => renderStudentProfile(schoolClass, student.id);
   document.querySelector('[data-action="back-students"]').addEventListener("click", guarded(() => renderClass(schoolClass.id, "students")));
   document.getElementById("student-status-button")?.addEventListener("click", () => openStudentStatusSheet(schoolClass, student, reload));
+  document.getElementById("student-activate-button")?.addEventListener(
+    "click",
+    guarded(async () => {
+      await api(`/api/classes/${schoolClass.id}/students/${student.id}/activate`, { method: "POST" });
+      classDetailCache.delete(schoolClass.id);
+      showToast("✅ Faollashtirildi — to'lov shu oydan hisoblanadi");
+      await reload();
+    })
+  );
   document.getElementById("edit-info-button")?.addEventListener("click", guarded(() => openStudentInfoSheet(schoolClass, student, reload)));
 
   document.getElementById("student-hub-links").addEventListener(
@@ -5053,11 +5107,11 @@ async function renderClassResultsTab(schoolClass) {
         <button class="btn" id="class-new-exam-button" style="margin:0">📝 Yangi imtihon</button>
         <button class="btn btn-ghost" id="class-attach-exam-button" style="margin:0">🔗 Testni biriktirish</button>
       </div>
-      <button type="button" class="quarter-entry" id="quarter-grades-button">
+      ${instKind === "school" ? `<button type="button" class="quarter-entry" id="quarter-grades-button">
         <span>🎓</span>
         <span><b>Chorak baholari</b><small>Testlar, vazifalar va davomatdan taklif — tasdiqlang va Excel'ga oling</small></span>
         <span class="fee-reminder-arrow">›</span>
-      </button>
+      </button>` : ""}
       <!-- Ikki panel yonma-yon: avval skanerlangan, yonida qo'lda kiritilgan -->
       <div class="tabs" style="margin-top:12px">
         <button class="tab ${active === "scanned" ? "active" : ""}" data-results-tab="scanned">📷 Skanerlangan <span id="scanned-count"></span></button>
@@ -5084,7 +5138,7 @@ async function renderClassResultsTab(schoolClass) {
     })
   );
   document.getElementById("class-new-exam-button").addEventListener("click", guarded(() => startClassExam(schoolClass)));
-  document.getElementById("quarter-grades-button").addEventListener("click", guarded(() => renderQuarterGrades(schoolClass)));
+  document.getElementById("quarter-grades-button")?.addEventListener("click", guarded(() => renderQuarterGrades(schoolClass)));
   document.getElementById("class-attach-exam-button").addEventListener(
     "click",
     guarded(() => openAttachExistingTest(schoolClass, () => loadClassCenterTests(schoolClass)))
@@ -6716,7 +6770,7 @@ function renderMySchool(school, { refresh = true } = {}) {
         </div>
         <span class="page-brand is-compact"><img src="/img/chittak-icon.png" alt=""></span>
       </div>
-      <section class="hero-card school-hero">
+      <section class="${isCenterBoard(school) ? "center-home" : "hero-card school-hero"}">
         <div id="school-stats">${schoolStatsHtml(schoolOverviewCache)}</div>
       </section>
 
@@ -6771,6 +6825,9 @@ function renderMySchool(school, { refresh = true } = {}) {
         ${isLeader(school) ? schoolMenuItem("results", svgIcon("chart"), "Test natijalari", "Sinflar bo'yicha", "wide") : ""}
         <span id="school-unassigned-tile" style="display:contents">${schoolUnassignedTileHtml(schoolOverviewCache)}</span>
         ${school.dorm ? schoolMenuItem("dorm", svgIcon("house"), "Yotoqxona", "Xonalar va kechki yo'qlama", "wide") : ""}
+        ${instKind === "course" && school.can_see_all_payments
+          ? schoolMenuItem("leads", svgIcon("target"), "Lidlar", "Yangi mijozlar va sinov darsi", "wide")
+            + schoolMenuItem("finance", svgIcon("chart"), "Moliya", "Kirim, ish haqi, xarajat va foyda", "wide") : ""}
         ${schoolMenuItem("teachers", svgIcon("users"), "Xodimlar", `${school.members.length} ta xodim`, "wide")}
       </div>
       <div id="school-announcements">${schoolAnnouncementsHtml(schoolOverviewCache)}</div>
@@ -6782,6 +6839,14 @@ function renderMySchool(school, { refresh = true } = {}) {
 
   wireSchoolTab("school");
   wireVerifyPromo(school);
+  // O'quv markaz: «o'quvchi yo'li» bekatlari va «Bugun» qatorlari
+  document.querySelector('[data-school-tab="school"]').addEventListener(
+    "click",
+    guarded(async (event) => {
+      const stop = event.target.closest("[data-flow], [data-agenda]");
+      if (stop) await openCenterTarget(stop.dataset.flow || stop.dataset.agenda, stop.dataset);
+    })
+  );
   maybeGuide("school-home");
   document.querySelector('[data-action="fill-subjects"]')?.addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
   document.querySelector('[data-action="fill-phone"]')?.addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
@@ -6853,6 +6918,703 @@ function wireStudentSearch() {
   );
 }
 
+/* ---------- O'quv markaz: lidlar va sinov darsi ----------
+  Lid — qiziqqan mijoz. Bosqichlar: yangi → bog'lanildi → sinov darsida → o'quvchi bo'ldi / rad etdi.
+  Guruhga sinov darsiga qo'shilsa, qarz yozilmaydi; guruhda «Faollashtirish» bosilganda to'lov boshlanadi.
+  Bosh sahifa va lidlar sahifasi bitta «o'quvchi yo'li» chizig'ini (metro) ishlatadi: har bekat rangi
+  shu bosqichning rangi — kanban ustuni, «Bugun» qatori va kartochka ham shu rangda.
+*/
+const LEAD_TONE = { new: "lead", contacted: "lead", trial: "trial", won: "student", lost: "muted" };
+const LEAD_STAGE_LABEL = { new: "Yangi", contacted: "Bog'lanildi", trial: "Sinov darsida", won: "O'quvchi bo'ldi", lost: "Rad etdi" };
+const LEAD_SOURCE_LIST = [
+  { key: "telegram", label: "Telegram" },
+  { key: "instagram", label: "Instagram" },
+  { key: "friend", label: "Tanish orqali" },
+  { key: "call", label: "Qo'ng'iroq" },
+  { key: "visit", label: "O'zi keldi" },
+  { key: "other", label: "Boshqa" },
+];
+const KANBAN_EMPTY = {
+  new: "Yangi lid yo'q. Pastdagi tugma bilan qo'shing.",
+  contacted: "Hali hech kim bilan bog'lanilmagan.",
+  trial: "Sinov darsida hech kim yo'q.",
+  won: "30 kunda o'quvchi bo'lgan lid yo'q.",
+  lost: "Rad etganlar yo'q.",
+};
+let leadsFocus = null; // amaldan keyin doska shu ustunga suriladi
+
+function leadAgeText(iso) {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return days <= 0 ? "bugun" : days === 1 ? "kecha" : `${days} kun oldin`;
+}
+
+function telHref(phone) {
+  return `tel:${escapeHtml(String(phone).replace(/[^\d+]/g, ""))}`;
+}
+
+// O'quvchi yo'li: bekatlar bitta chiziqda, har biri bosiladi
+function metroHtml(stops, attr) {
+  return `
+    <div class="metro" style="--stops:${stops.length}">
+      ${stops
+        .map(
+          (stop, index) => `
+            <button type="button" class="metro-stop is-${stop.tone}${stop.count ? "" : " is-zero"}" ${attr}="${stop.key}" style="--i:${index}">
+              <b class="metro-count">${stop.count}</b>
+              <span class="metro-dot" aria-hidden="true"></span>
+              <span class="metro-name">${escapeHtml(stop.name)}</span>
+              ${stop.sub ? `<small class="metro-sub">${escapeHtml(stop.sub)}</small>` : ""}
+            </button>`
+        )
+        .join("")}
+    </div>`;
+}
+
+// O'quv markaz bosh sahifasi (rahbariyat va moliyachi): o'quvchi yo'li va «Bugun» ro'yxati
+function centerBoardHtml(overview) {
+  const center = overview?.center;
+  const stats = overview?.stats;
+  if (!center || !stats) {
+    return `<div class="cm-board is-loading" aria-busy="true"><div class="cm-board-head"><h3>O'quvchi yo'li</h3></div><div class="metro-skeleton"></div></div>`;
+  }
+  const active = Math.max((stats.students || 0) - center.trial, 0);
+  const waiting = center.leads_new + center.leads_contacted;
+  const stops = [
+    { key: "leads", tone: "lead", count: waiting, name: "Lidlar", sub: center.leads_new ? `${center.leads_new} ta yangi` : "yangisi yo'q" },
+    { key: "trial", tone: "trial", count: center.trial, name: "Sinovda", sub: center.trial ? "qaror kutyapti" : "hech kim" },
+    { key: "students", tone: "student", count: active, name: "O'quvchi", sub: `${stats.classes} ta guruhda` },
+    { key: "debt", tone: "debt", count: stats.debtors ?? 0, name: "Qarzdor", sub: stats.debt_sum ? money(stats.debt_sum) : "qarz yo'q" },
+  ];
+  const percent = center.month_leads ? Math.round((center.month_won * 100) / center.month_leads) : 0;
+
+  const agenda = [];
+  if (center.leads_new) {
+    agenda.push({ tone: "lead", target: "leads", title: `${center.leads_new} ta yangi lid javob kutyapti`, note: "Qo'ng'iroq qiling va sinov darsiga yozing" });
+  }
+  center.trial_list.forEach((item) =>
+    agenda.push({
+      tone: "trial",
+      target: "trial-student",
+      classId: item.class_id,
+      studentId: item.id,
+      title: `${item.name} sinov darsida`,
+      note: `${item.class_name}, ${item.days ? `${item.days + 1}-kun` : "bugun boshladi"}. Qolsa, faollashtiring`,
+    })
+  );
+  if (stats.debtors) {
+    agenda.push({ tone: "debt", target: "payments", title: `${stats.debtors} o'quvchida qarz bor`, note: `Jami ${money(stats.debt_sum)}. Eslatma yuboring yoki to'lov qabul qiling` });
+  }
+  if (stats.lessons_today) {
+    agenda.push({ tone: "student", target: "schedule", title: `Bugun ${stats.lessons_today} ta dars`, note: "Davomatni dars paytida oling" });
+  }
+
+  return `
+    <div class="cm-board">
+      <div class="cm-board-head">
+        <h3>O'quvchi yo'li</h3>
+        <span>${escapeHtml(overview.month_label || "")}</span>
+      </div>
+      ${metroHtml(stops, "data-flow")}
+      <p class="cm-board-foot">30 kunda <b>${center.month_leads}</b> ta lid keldi, <b>${center.month_won}</b> tasi o'quvchi bo'ldi${
+        center.month_leads ? ` (${percent}%)` : ""
+      }. Shu oy kirim: <b>${money(center.income)}</b></p>
+    </div>
+    <div class="cm-agenda">
+      <h3>Bugun</h3>
+      ${
+        agenda.length
+          ? agenda
+              .map(
+                (row) => `
+                  <button type="button" class="agenda-row is-${row.tone}" data-agenda="${row.target}"${
+                    row.classId ? ` data-class-id="${row.classId}" data-student-id="${row.studentId}"` : ""
+                  }>
+                    <span class="agenda-text"><b>${escapeHtml(row.title)}</b><small>${escapeHtml(row.note)}</small></span>
+                    <span class="agenda-go" aria-hidden="true">›</span>
+                  </button>`
+              )
+              .join("")
+          : `<p class="cm-empty">Shoshilinch ish yo'q. Yangi lid qo'shing yoki to'lovlarni ko'rib chiqing.</p>`
+      }
+    </div>`;
+}
+
+async function openCenterTarget(target, data = {}) {
+  if (target === "leads") return renderLeads("new");
+  if (target === "trial") return renderLeads("trial");
+  if (target === "students") return openSchoolTab("classes-all");
+  if (target === "debt" || target === "payments") return openSchoolMenu("payments");
+  if (target === "schedule") return openSchoolMenu("schedule");
+  if (target === "trial-student") {
+    const schoolClass = await api(`/api/classes/${data.classId}`);
+    currentClass = schoolClass;
+    return renderStudentProfile(schoolClass, Number(data.studentId));
+  }
+  return null;
+}
+
+function leadCardHtml(lead) {
+  const next = lead.stage === "new" ? ["contacted", "Bog'lanildi"] : lead.stage === "contacted" ? ["trial", "Sinov darsiga yozish"] : null;
+  const subline = lead.stage === "trial" || lead.stage === "won" ? lead.class_name || lead.interest : lead.interest;
+  return `
+    <article class="lead-card" data-lead-id="${lead.id}" tabindex="0" role="button" aria-label="${escapeHtml(lead.full_name)}">
+      <div class="lead-card-top">
+        <span class="lead-avatar">${escapeHtml(initials(lead.full_name))}</span>
+        <span class="lead-card-name"><b>${escapeHtml(lead.full_name)}</b><small>${escapeHtml(subline || "Kurs tanlanmagan")}</small></span>
+        ${lead.phone ? `<a class="lead-call" href="${telHref(lead.phone)}" aria-label="Qo'ng'iroq qilish">${svgIcon("phone")}</a>` : ""}
+      </div>
+      <div class="lead-card-meta">
+        <span class="lead-source">${escapeHtml(lead.source_label)}</span>
+        <span>${leadAgeText(lead.created_at)}</span>
+      </div>
+      ${lead.stage === "lost" && lead.lost_reason ? `<p class="lead-lost">${escapeHtml(lead.lost_reason)}</p>` : ""}
+      ${next ? `<button type="button" class="lead-next" data-lead-next="${next[0]}">${escapeHtml(next[1])}</button>` : ""}
+    </article>`;
+}
+
+async function renderLeads(focus = leadsFocus) {
+  const data = await api("/api/schools/leads");
+  const byStage = Object.fromEntries(data.stages.map((stage) => [stage.key, data.leads.filter((lead) => lead.stage === stage.key)]));
+  const count = (key) => byStage[key]?.length || 0;
+  const month = data.month;
+  const maxSource = Math.max(1, ...month.by_source.map((row) => row.total));
+
+  showPage(`
+    <div class="cm-page">
+      ${schoolPageHeader("Lidlar", "back-leads")}
+      <section class="cm-board">
+        ${metroHtml(
+          [
+            { key: "new", tone: "lead", count: count("new"), name: "Yangi" },
+            { key: "contacted", tone: "lead", count: count("contacted"), name: "Bog'lanildi" },
+            { key: "trial", tone: "trial", count: count("trial"), name: "Sinovda" },
+            { key: "won", tone: "student", count: count("won"), name: "O'quvchi" },
+          ],
+          "data-lead-jump"
+        )}
+        <p class="cm-board-foot">30 kunda <b>${month.total}</b> ta lid, <b>${month.won}</b> tasi o'quvchi bo'ldi${
+          month.total ? `. Konversiya <b>${month.percent}%</b>` : ""
+        }.</p>
+      </section>
+      <div class="kanban" id="lead-kanban">
+        ${data.stages
+          .map(
+            (stage) => `
+              <section class="kanban-col is-${LEAD_TONE[stage.key]}" data-col="${stage.key}">
+                <header><span class="kanban-dot" aria-hidden="true"></span><b>${escapeHtml(stage.label)}</b><i>${count(stage.key)}</i></header>
+                <div class="kanban-cards">
+                  ${(byStage[stage.key] || []).map(leadCardHtml).join("") || `<p class="kanban-empty">${KANBAN_EMPTY[stage.key]}</p>`}
+                </div>
+              </section>`
+          )
+          .join("")}
+      </div>
+      ${
+        month.by_source.length
+          ? `<section class="cm-sources">
+               <h3>Lidlar qayerdan kelyapti</h3>
+               ${month.by_source
+                 .map(
+                   (row) => `
+                     <div class="source-row">
+                       <span>${escapeHtml(row.label)}</span>
+                       <i style="--w:${Math.round((row.total * 100) / maxSource)}%"><em style="--w:${Math.round((row.won * 100) / maxSource)}%"></em></i>
+                       <b>${row.total}</b>
+                     </div>`
+                 )
+                 .join("")}
+               <p class="cm-hint">To'q qismi — o'quvchi bo'lganlar</p>
+             </section>`
+          : ""
+      }
+      ${
+        data.form_link
+          ? `<div class="lead-link">
+               <span><b>Yozilish havolasi</b><small>Instagram, Telegram yoki reklamaga qo'ying. Mijoz raqamini yuborsa, «Yangi» ustuniga tushadi.</small></span>
+               <span class="copy-code" data-copy="${escapeHtml(data.form_link)}">Nusxalash${COPY_ICON}</span>
+             </div>`
+          : ""
+      }
+      <button type="button" class="cm-fab" id="new-lead-button">${svgIcon("plus")}<span>Yangi lid</span></button>
+    </div>
+  `);
+
+  document.querySelector('[data-action="back-leads"]').addEventListener("click", () => renderMySchool(currentSchool));
+  document.getElementById("new-lead-button").addEventListener("click", () => openLeadForm(null, data.sources));
+  const kanban = document.getElementById("lead-kanban");
+  const jump = (key, smooth = true) => {
+    const column = kanban.querySelector(`[data-col="${key}"]`);
+    if (column) kanban.scrollTo({ left: Math.max(column.offsetLeft - 16, 0), behavior: smooth ? "smooth" : "auto" });
+  };
+  document.querySelectorAll("[data-lead-jump]").forEach((button) => button.addEventListener("click", () => jump(button.dataset.leadJump)));
+  const openCard = (card) => openLeadSheet(data.leads.find((lead) => lead.id === Number(card.dataset.leadId)), data.sources);
+  kanban.addEventListener(
+    "click",
+    guarded(async (event) => {
+      if (event.target.closest(".lead-call")) return;
+      const card = event.target.closest("[data-lead-id]");
+      if (!card) return;
+      const next = event.target.closest("[data-lead-next]");
+      if (!next) {
+        openCard(card);
+        return;
+      }
+      const lead = data.leads.find((item) => item.id === Number(card.dataset.leadId));
+      if (next.dataset.leadNext === "trial") {
+        await leadToGroup(lead, true);
+        return;
+      }
+      await api(`/api/schools/leads/${lead.id}`, { method: "PATCH", body: { stage: "contacted" } });
+      leadsFocus = "contacted";
+      showToast("Bog'lanildi ustuniga o'tdi");
+      await renderLeads();
+    })
+  );
+  kanban.addEventListener("keydown", (event) => {
+    const card = event.target.closest?.("[data-lead-id]");
+    if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openCard(card);
+    }
+  });
+  if (focus) jump(focus, false);
+  leadsFocus = null;
+}
+
+function sourceChipsHtml(sources, selected) {
+  return `
+    <div class="chip-pick" role="radiogroup" aria-label="Qayerdan keldi">
+      ${sources
+        .map(
+          (item) => `
+            <label><input type="radio" name="lead-source" value="${item.key}" ${item.key === selected ? "checked" : ""} />
+            <span>${escapeHtml(item.label)}</span></label>`
+        )
+        .join("")}
+    </div>`;
+}
+
+function openLeadForm(lead, sources = LEAD_SOURCE_LIST) {
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 12px">${lead ? "Lidni tahrirlash" : "Yangi lid"}</h3>
+    <label class="field-label" for="lead-name">Ism-familiya</label>
+    <input class="input" id="lead-name" maxlength="200" autocomplete="off" value="${escapeHtml(lead?.full_name || "")}" placeholder="Masalan: Aliyev Vali" />
+    <label class="field-label" for="lead-phone">Telefon</label>
+    <input class="input" id="lead-phone" type="tel" maxlength="20" value="${escapeHtml(lead?.phone || "")}" placeholder="+998 90 123 45 67" />
+    <span class="field-label">Qayerdan keldi</span>
+    ${sourceChipsHtml(sources, lead?.source || "instagram")}
+    <label class="field-label" for="lead-interest">Qaysi kursga</label>
+    <input class="input" id="lead-interest" maxlength="200" value="${escapeHtml(lead?.interest || "")}" placeholder="Masalan: IELTS, Matematika" />
+    <label class="field-label" for="lead-note">Izoh</label>
+    <textarea class="input" id="lead-note" rows="2" maxlength="2000" placeholder="Qachon qo'ng'iroq qilish, nimani so'radi">${escapeHtml(lead?.note || "")}</textarea>
+    <button class="btn" id="lead-save" style="margin-top:14px">${lead ? "Saqlash" : "Lidni qo'shish"}</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelector("#lead-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const body = {
+        full_name: sheet.querySelector("#lead-name").value.trim(),
+        phone: sheet.querySelector("#lead-phone").value.trim(),
+        source: sheet.querySelector('input[name="lead-source"]:checked')?.value || "other",
+        interest: sheet.querySelector("#lead-interest").value.trim(),
+        note: sheet.querySelector("#lead-note").value.trim(),
+      };
+      if (body.full_name.length < 2) throw new Error("Ism-familiyani kiriting");
+      await api(lead ? `/api/schools/leads/${lead.id}` : "/api/schools/leads", { method: lead ? "PATCH" : "POST", body });
+      close();
+      showToast(lead ? "Saqlandi" : "Lid qo'shildi");
+      leadsFocus = lead ? lead.stage : "new";
+      await renderLeads();
+    })
+  );
+}
+
+function openLeadLostSheet(lead) {
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">Nega rad etdi?</h3>
+    <p class="subtitle" style="margin:0 0 12px">Sababni yozib boring: keyin qaysi sabab ko'p ekani ko'rinadi.</p>
+    <div class="chip-pick is-reasons">
+      ${["Narx qimmat", "Vaqt to'g'ri kelmadi", "Uzoq", "Boshqa markazni tanladi"]
+        .map((reason) => `<button type="button" class="chip-quick" data-reason="${escapeHtml(reason)}">${escapeHtml(reason)}</button>`)
+        .join("")}
+    </div>
+    <textarea class="input" id="lead-lost-reason" rows="2" maxlength="300" placeholder="Yoki o'zingiz yozing"></textarea>
+    <button class="btn" id="lead-lost-save" style="margin-top:12px">Rad etdi deb belgilash</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  const box = sheet.querySelector("#lead-lost-reason");
+  sheet.querySelectorAll("[data-reason]").forEach((chip) => chip.addEventListener("click", () => (box.value = chip.dataset.reason)));
+  sheet.querySelector("#lead-lost-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const reason = box.value.trim();
+      if (!reason) throw new Error("Sababini yozing yoki tanlang");
+      await api(`/api/schools/leads/${lead.id}`, { method: "PATCH", body: { lost_reason: reason, stage: "lost" } });
+      close();
+      showToast("Rad etdi deb belgilandi");
+      leadsFocus = "lost";
+      await renderLeads();
+    })
+  );
+}
+
+function leadToGroup(lead, trial) {
+  return pickClassThen(trial ? "Sinov darsi qaysi guruhda?" : "Qaysi guruhga qo'shamiz?", paymentClassChoices(), async (classId) => {
+    await api(`/api/schools/leads/${lead.id}/to-group`, { method: "POST", body: { class_id: classId, trial } });
+    myClassesCache = null;
+    classDetailCache.clear();
+    schoolOverviewCache = null;
+    showToast(trial ? "Sinov darsiga yozildi, to'lov hisoblanmaydi" : "Guruhga qo'shildi");
+    leadsFocus = trial ? "trial" : "won";
+    await renderLeads();
+  });
+}
+
+function openLeadSheet(lead, sources) {
+  const inGroup = Boolean(lead.student_id) && ["trial", "won"].includes(lead.stage);
+  const primary =
+    lead.stage === "new"
+      ? ["contacted", "Bog'lanildi deb belgilash"]
+      : lead.stage === "contacted"
+        ? ["trial", "Sinov darsiga yozish"]
+        : lead.stage === "lost"
+          ? ["reopen", "Qayta ochish"]
+          : null;
+  const secondary = [
+    lead.stage === "new" ? ["trial", "Sinov darsiga yozish"] : null,
+    !inGroup && !["lost", "won"].includes(lead.stage) ? ["join", "Guruhga qo'shish"] : null,
+    ["edit", "Tahrirlash"],
+    !["won", "lost"].includes(lead.stage) ? ["lost", "Rad etdi"] : null,
+  ].filter(Boolean);
+  const facts = [
+    lead.phone ? ["Telefon", `<a href="${telHref(lead.phone)}">${escapeHtml(lead.phone)}</a>`] : null,
+    ["Manba", escapeHtml(lead.source_label)],
+    lead.interest ? ["Kurs", escapeHtml(lead.interest)] : null,
+    lead.class_name ? ["Guruh", `${escapeHtml(lead.class_name)}${lead.stage === "trial" ? "<small>sinov darsida, to'lov hisoblanmaydi</small>" : ""}`] : null,
+    ["Kelgan", escapeHtml(leadAgeText(lead.created_at))],
+    lead.note ? ["Izoh", escapeHtml(lead.note).replace(/\n/g, "<br>")] : null,
+    lead.lost_reason && lead.stage === "lost" ? ["Sabab", escapeHtml(lead.lost_reason)] : null,
+  ].filter(Boolean);
+
+  const { sheet, close } = openSheet(`
+    <div class="lead-sheet-head is-${LEAD_TONE[lead.stage]}">
+      <span class="lead-avatar is-lg">${escapeHtml(initials(lead.full_name))}</span>
+      <div><h3>${escapeHtml(lead.full_name)}</h3><span class="stage-pill">${LEAD_STAGE_LABEL[lead.stage]}</span></div>
+    </div>
+    <dl class="lead-facts">${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`).join("")}</dl>
+    ${primary ? `<button class="btn" data-lead-action="${primary[0]}">${primary[1]}</button>` : ""}
+    <div class="lead-sheet-actions">
+      ${secondary
+        .map(([action, label]) => `<button class="btn btn-ghost${action === "lost" ? " danger-text" : ""}" data-lead-action="${action}">${label}</button>`)
+        .join("")}
+    </div>
+    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
+  `);
+  const update = async (body, message, focus) => {
+    await api(`/api/schools/leads/${lead.id}`, { method: "PATCH", body });
+    close();
+    showToast(message);
+    leadsFocus = focus;
+    await renderLeads();
+  };
+  sheet.querySelectorAll("[data-lead-action]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const action = button.dataset.leadAction;
+        if (action === "edit") {
+          close();
+          openLeadForm(lead, sources);
+        } else if (action === "contacted") {
+          await update({ stage: "contacted" }, "Bog'lanildi ustuniga o'tdi", "contacted");
+        } else if (action === "reopen") {
+          await update({ stage: "contacted" }, "Lid qayta ochildi", "contacted");
+        } else if (action === "lost") {
+          close();
+          openLeadLostSheet(lead);
+        } else {
+          close();
+          await leadToGroup(lead, action === "trial");
+        }
+      })
+    )
+  );
+}
+
+/* ---------- O'quv markaz: ish haqi, xarajatlar va sof foyda ----------
+  Sahifa buxgalteriya daftaridek: kirim, ayirmalar va qo'sh chiziq ostida sof foyda. Pastda 6 oylik
+  kirim/chiqim ustunlari (bosilsa — o'sha oy), xarajat turlari va har xodimning ish haqi.
+*/
+const CM_SHORT_MONTHS = ["Yan", "Fev", "Mar", "Apr", "May", "Iyn", "Iyl", "Avg", "Sen", "Okt", "Noy", "Dek"];
+const EXPENSE_TONES = { salary: "#0b1f2a", rent: "#5aa9c4", utilities: "#ffb547", ads: "#ff6b5b", supplies: "#8fd14f", tax: "#9aa9b0", other: "#c7b8f5" };
+let financeMonth = null;
+let lastFinance = null;
+
+function shiftMonthKey(month, delta) {
+  const [year, value] = month.split("-").map(Number);
+  const date = new Date(year, value - 1 + delta, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function localMonthKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function salaryRuleText(row) {
+  if (row.mode === "fixed") return `oyiga ${money(row.value)}`;
+  if (row.mode === "percent") return `${row.value}%, guruhlardan ${money(row.base)} tushdi`;
+  return "ish haqi belgilanmagan";
+}
+
+async function renderFinance(month = financeMonth) {
+  const data = await api(`/api/schools/finance${month ? `?month=${month}` : ""}`);
+  financeMonth = data.month;
+  lastFinance = data;
+  const isCurrent = data.month >= localMonthKey();
+  const salaryCost = data.income - data.other_expenses - data.profit;
+  const shortLabel = (key) => CM_SHORT_MONTHS[Number(key.slice(5)) - 1];
+  const maxBar = Math.max(1, ...data.history.flatMap((row) => [row.income, row.costs]));
+  const expenseTotal = data.expenses_by_category.reduce((sum, row) => sum + row.amount, 0);
+
+  const chart = data.history
+    .map(
+      (row) => `
+        <button type="button" class="fin-bar${row.month === data.month ? " is-current" : ""}" data-finance-month="${row.month}"
+          aria-label="${shortLabel(row.month)}: kirim ${money(row.income)}, chiqim ${money(row.costs)}">
+          <span class="fin-bar-pair">
+            <i class="is-in" style="--h:${Math.round((row.income * 100) / maxBar)}%"></i>
+            <i class="is-out" style="--h:${Math.round((row.costs * 100) / maxBar)}%"></i>
+          </span>
+          <small>${shortLabel(row.month)}</small>
+        </button>`
+    )
+    .join("");
+
+  const salaryRows = data.salaries
+    .map((row) => {
+      const left = Math.max(row.accrued - row.paid, 0);
+      const done = row.accrued ? Math.min(100, Math.round((row.paid * 100) / row.accrued)) : 0;
+      return `
+        <button type="button" class="pay-person${row.mode ? "" : " is-unset"}" data-salary-user="${row.user_id}" ${data.can_edit ? "" : "disabled"}>
+          <span class="lead-avatar">${escapeHtml(initials(row.name))}</span>
+          <span class="pay-person-main">
+            <b>${escapeHtml(row.name)}</b>
+            <small>${escapeHtml(salaryRuleText(row))}</small>
+            ${row.accrued ? `<span class="pay-progress" style="--w:${done}%"></span>` : ""}
+          </span>
+          <span class="pay-person-side">
+            <b>${row.accrued ? formatNumber(row.accrued) : "—"}</b>
+            <small class="${left ? "is-due" : ""}">${row.accrued ? (left ? `qoldi ${formatNumber(left)}` : "to'langan") : row.mode ? "" : "belgilash"}</small>
+          </span>
+        </button>`;
+    })
+    .join("");
+
+  const expenseRows = data.expenses
+    .map(
+      (item) => `
+        <div class="ledger-line">
+          <span class="ledger-swatch" style="--c:${EXPENSE_TONES[item.category] || "#9aa9b0"}"></span>
+          <span class="ledger-line-main">
+            <b>${escapeHtml(item.category_label)}${item.staff_name ? `: ${escapeHtml(item.staff_name)}` : ""}</b>
+            <small>${escapeHtml(dateLabel(item.spent_on))}${item.note ? `, ${escapeHtml(item.note)}` : ""}</small>
+          </span>
+          <b class="ledger-line-amount">−${formatNumber(item.amount)}</b>
+          ${data.can_edit ? `<button type="button" class="icon-x" data-cancel-expense="${item.id}" aria-label="Xarajatni bekor qilish">✕</button>` : ""}
+        </div>`
+    )
+    .join("");
+
+  showPage(`
+    <div class="cm-page">
+      ${schoolPageHeader("Moliya", "back-finance")}
+      <div class="finance-month">
+        <button type="button" class="month-step" data-finance-shift="-1" aria-label="Oldingi oy">‹</button>
+        <b>${escapeHtml(data.label)}</b>
+        <button type="button" class="month-step" data-finance-shift="1" aria-label="Keyingi oy" ${isCurrent ? "disabled" : ""}>›</button>
+      </div>
+
+      <section class="ledger">
+        <div class="ledger-row"><span>O'qish to'lovlari</span><b>${formatNumber(data.income)}</b></div>
+        <div class="ledger-row is-minus"><span>Ish haqi</span><b>${formatNumber(salaryCost)}</b></div>
+        <div class="ledger-row is-minus"><span>Boshqa xarajatlar</span><b>${formatNumber(data.other_expenses)}</b></div>
+        <div class="ledger-total ${data.profit < 0 ? "is-loss" : "is-gain"}">
+          <span>${data.profit < 0 ? "Zarar" : "Sof foyda"}</span>
+          <b>${formatNumber(Math.abs(data.profit))}<em>so'm</em></b>
+        </div>
+        ${
+          data.income_by_method.length
+            ? `<p class="ledger-note">${data.income_by_method.map((row) => `${escapeHtml(row.label)} ${formatNumber(row.amount)}`).join(", ")}</p>`
+            : ""
+        }
+      </section>
+
+      <section class="cm-card">
+        <div class="cm-card-head">
+          <h3>Oxirgi 6 oy</h3>
+          <span class="fin-legend"><i class="is-in"></i>kirim <i class="is-out"></i>chiqim</span>
+        </div>
+        <div class="fin-chart">${chart}</div>
+      </section>
+
+      ${
+        expenseTotal
+          ? `<section class="cm-card">
+               <div class="cm-card-head"><h3>Pul nimaga ketdi</h3><span>${money(expenseTotal)}</span></div>
+               <div class="cat-bar">${data.expenses_by_category
+                 .map((row) => `<i style="--w:${(row.amount * 100) / expenseTotal}%;--c:${EXPENSE_TONES[row.category] || "#9aa9b0"}" title="${escapeHtml(row.label)}"></i>`)
+                 .join("")}</div>
+               <div class="cat-legend">${data.expenses_by_category
+                 .map(
+                   (row) => `<span><i style="--c:${EXPENSE_TONES[row.category] || "#9aa9b0"}"></i>${escapeHtml(row.label)} <b>${Math.round((row.amount * 100) / expenseTotal)}%</b></span>`
+                 )
+                 .join("")}</div>
+             </section>`
+          : ""
+      }
+
+      <section class="cm-card">
+        <div class="cm-card-head"><h3>Ish haqi</h3><span>${money(data.salary_accrued)}</span></div>
+        <div class="pay-people">${salaryRows || `<p class="cm-empty">Xodim yo'q.</p>`}</div>
+        ${data.can_edit ? `<p class="cm-hint">Xodimni bosing: oylik summa yoki o'z guruhlaridan tushgan to'lovning foizini belgilang.</p>` : ""}
+      </section>
+
+      <section class="cm-card">
+        <div class="cm-card-head"><h3>Xarajatlar</h3><span>${money(expenseTotal)}</span></div>
+        ${expenseRows || `<p class="cm-empty">${escapeHtml(data.label)} uchun xarajat yozilmagan.</p>`}
+      </section>
+      ${data.can_edit ? `<button type="button" class="cm-fab" id="add-expense-button">${svgIcon("plus")}<span>Xarajat yozish</span></button>` : ""}
+    </div>
+  `);
+
+  document.querySelector('[data-action="back-finance"]').addEventListener("click", () => renderMySchool(currentSchool));
+  document.querySelectorAll("[data-finance-shift]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderFinance(shiftMonthKey(data.month, Number(button.dataset.financeShift)))))
+  );
+  document.querySelectorAll("[data-finance-month]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderFinance(button.dataset.financeMonth)))
+  );
+  document.getElementById("add-expense-button")?.addEventListener("click", () => openExpenseSheet(data));
+  if (data.can_edit) {
+    document.querySelectorAll("[data-salary-user]").forEach((row) =>
+      row.addEventListener("click", () => openSalarySheet(data.salaries.find((item) => item.user_id === Number(row.dataset.salaryUser)), data))
+    );
+  }
+  document.querySelectorAll("[data-cancel-expense]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        await api(`/api/schools/expenses/${button.dataset.cancelExpense}`, { method: "DELETE" });
+        showToast("Xarajat bekor qilindi");
+        await renderFinance();
+      })
+    )
+  );
+}
+
+function openSalarySheet(row, data) {
+  const left = Math.max(row.accrued - row.paid, 0);
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 4px">${escapeHtml(row.name)}</h3>
+    <p class="subtitle" style="margin:0 0 12px">${escapeHtml(data.label)}: hisoblandi ${money(row.accrued)}, to'landi ${money(row.paid)}</p>
+    <label class="field-label" for="salary-mode">Ish haqi turi</label>
+    <select class="input" id="salary-mode">
+      <option value="" ${!row.mode ? "selected" : ""}>Belgilanmagan</option>
+      <option value="fixed" ${row.mode === "fixed" ? "selected" : ""}>Oylik — belgilangan summa</option>
+      <option value="percent" ${row.mode === "percent" ? "selected" : ""}>Foiz — o'z guruhlaridan tushgan to'lovdan</option>
+    </select>
+    <label class="field-label" for="salary-value" id="salary-value-label">${row.mode === "percent" ? "Foiz (%)" : "Oyiga (so'm)"}</label>
+    <input class="input" id="salary-value" type="number" inputmode="numeric" min="0" value="${row.value || ""}" />
+    <button class="btn" id="salary-save" style="margin-top:12px">Saqlash</button>
+    ${left ? `<button class="btn btn-ghost" id="salary-pay">💵 ${money(left)} to'landi deb yozish</button>` : ""}
+    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
+  `);
+  const modeBox = sheet.querySelector("#salary-mode");
+  const sync = () => {
+    sheet.querySelector("#salary-value-label").textContent = modeBox.value === "percent" ? "Foiz (%)" : "Oyiga (so'm)";
+    sheet.querySelector("#salary-value").disabled = !modeBox.value;
+  };
+  modeBox.addEventListener("change", sync);
+  sync();
+  sheet.querySelector("#salary-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const mode = modeBox.value || null;
+      await api(`/api/schools/salary/${row.user_id}`, {
+        method: "PUT",
+        body: { salary_mode: mode, salary_value: mode ? Math.round(Number(sheet.querySelector("#salary-value").value || 0)) : 0 },
+      });
+      close();
+      showToast("✅ Ish haqi saqlandi");
+      await renderFinance();
+    })
+  );
+  sheet.querySelector("#salary-pay")?.addEventListener(
+    "click",
+    guarded(async () => {
+      await api("/api/schools/expenses", {
+        method: "POST",
+        body: { category: "salary", amount: left, staff_user_id: row.user_id, note: `${data.label} ish haqi` },
+      });
+      close();
+      showToast("✅ Ish haqi to'lovi yozildi");
+      await renderFinance();
+    })
+  );
+}
+
+function openExpenseSheet(data) {
+  const staff = data.salaries;
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 12px">Yangi xarajat</h3>
+    <label class="field-label" for="expense-category">Turi</label>
+    <select class="input" id="expense-category">
+      ${data.categories.map((item) => `<option value="${item.key}" ${item.key === "rent" ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+    </select>
+    <div id="expense-staff-box" hidden>
+      <label class="field-label" for="expense-staff">Kimga</label>
+      <select class="input" id="expense-staff">
+        ${staff.map((row) => `<option value="${row.user_id}">${escapeHtml(row.name)}</option>`).join("")}
+      </select>
+    </div>
+    <label class="field-label" for="expense-amount">Summa (so'm)</label>
+    <input class="input" id="expense-amount" type="number" inputmode="numeric" min="1" placeholder="Masalan: 3000000" />
+    <label class="field-label" for="expense-date">Sana</label>
+    <input class="input" id="expense-date" type="date" value="${new Date().toISOString().slice(0, 10)}" />
+    <label class="field-label" for="expense-note">Izoh</label>
+    <input class="input" id="expense-note" maxlength="300" placeholder="Masalan: dekabr ijarasi" />
+    <button class="btn" id="expense-save" style="margin-top:12px">Saqlash</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  const category = sheet.querySelector("#expense-category");
+  category.addEventListener("change", () => {
+    sheet.querySelector("#expense-staff-box").hidden = category.value !== "salary";
+  });
+  sheet.querySelector("#expense-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const amount = Math.round(Number(sheet.querySelector("#expense-amount").value || 0));
+      if (!(amount > 0)) throw new Error("Summani kiriting");
+      if (category.value === "salary" && !staff.length) throw new Error("Xodim yo'q");
+      await api("/api/schools/expenses", {
+        method: "POST",
+        body: {
+          category: category.value,
+          amount,
+          spent_on: sheet.querySelector("#expense-date").value,
+          note: sheet.querySelector("#expense-note").value.trim(),
+          staff_user_id: category.value === "salary" ? Number(sheet.querySelector("#expense-staff").value) : null,
+        },
+      });
+      close();
+      showToast("✅ Xarajat yozildi");
+      await renderFinance();
+    })
+  );
+}
+
 /* ---------- Maktab bosh sahifasi: holat, tezkor amallar, diqqat, grafik ---------- */
 
 // Oxirgi olingan holat — sahifaga qaytilganda darhol chiziladi, yangisi fonda so'raladi
@@ -6872,6 +7634,13 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "schedule") await renderSchedule("today");
   else if (target === "announcements") await renderAnnouncements();
   else if (target === "dorm") await renderDorm();
+  else if (target === "leads") await renderLeads();
+  else if (target === "finance") await renderFinance();
+  else if (target === "new-lead") openLeadForm(null);
+  else if (target === "new-expense") {
+    await renderFinance();
+    openExpenseSheet(lastFinance);
+  }
   else if (target === "new-announcement") await openAnnouncementSheet(null, loadSchoolOverview);
   else if (target === "review-queue") await renderReviewQueue({ back: () => renderMySchool(currentSchool) });
   else if (target === "at-risk") await renderAtRisk();
@@ -9633,7 +10402,13 @@ function schoolRoleLabel(school) {
 }
 
 // Maktab bosh kartasi: katta raqam — bugungi davomat, ostida o'quvchi, sinf va qarzdor/dars soni
+// O'quv markazda rahbariyat va moliyachi bosh sahifada «o'quvchi yo'li»ni ko'radi
+function isCenterBoard(school) {
+  return instKind === "course" && Boolean(school?.can_see_all_payments);
+}
+
 function schoolStatsHtml(overview) {
+  if (isCenterBoard(currentSchool)) return centerBoardHtml(overview);
   const stats = overview?.stats;
   const value = (number) => (stats ? number : "…");
   const attendance = stats?.attendance_percent;
@@ -9656,7 +10431,14 @@ function schoolStatsHtml(overview) {
 
 function schoolQuickActionsHtml(school, overview) {
   const can = overview?.can || { payments: false, create_class: Boolean(school.can_create_classes), invite: isOwner(school) };
-  const actions = [
+  const actions = isCenterBoard(school)
+    ? [
+        { target: "new-lead", icon: svgIcon("user-plus"), label: "Lid" },
+        { target: "accept-payment", icon: svgIcon("cash"), label: "To'lov" },
+        { target: "take-attendance", icon: svgIcon("clipboard"), label: "Davomat" },
+        { target: "new-expense", icon: svgIcon("receipt"), label: "Xarajat" },
+      ]
+    : [
     { target: "take-attendance", icon: svgIcon("clipboard"), label: "Davomat" },
     can.payments ? { target: "accept-payment", icon: svgIcon("cash"), label: "To'lov" } : null,
     { target: "add-results", icon: svgIcon("file"), label: "Natija" },
@@ -10434,9 +11216,9 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
       return `
         <div class="pay-month">
           <span><b>${escapeHtml(row.label)}</b><small>${
-            row.status === "paid" ? money(row.paid) : row.status === "free" ? "—" : `qoldi ${money(row.remaining)}`
+            row.frozen ? "qarz yozilmaydi" : row.status === "paid" ? money(row.paid) : row.status === "free" ? "—" : `qoldi ${money(row.remaining)}`
           }</small></span>
-          <span class="rate-badge ${status.tone}">${status.label}</span>
+          <span class="rate-badge ${row.frozen ? "" : status.tone}">${row.frozen ? "❄️ Muzlatilgan" : status.label}</span>
         </div>`;
     })
     .join("");
@@ -10463,22 +11245,39 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
   showPage(`
     <div data-school-tab="student-payments">
       ${schoolPageHeader(info.student.name, "back-class-payments")}
-      <p class="subtitle" style="margin:-4px 0 12px">${escapeHtml(info.student.class_name)} sinfi · oyiga ${money(info.due)}${
-        info.discount ? ` (chegirma ${info.discount}%)` : ""
-      }</p>
+      <p class="subtitle" style="margin:-4px 0 12px">${escapeHtml(info.student.class_name)} ${instKind === "school" ? "sinfi" : "guruhi"} · ${
+        info.trial
+          ? "🧪 sinov darsida — to'lov hisoblanmaydi"
+          : info.billing_mode === "lesson"
+            ? `har dars ${money(info.lesson_price)}, shu oy ${money(info.due)}`
+            : `oyiga ${money(Math.round((info.monthly_fee || 0) * (100 - (info.discount || 0)) / 100))}`
+      }${info.discount ? ` (chegirma ${info.discount}%)` : ""}</p>
       <section class="hero-card payments-hero">
         <div class="payments-hero-top is-exact">
           <div><small>Umumiy qarz</small><b>${formatNumber(info.total_debt)}<em>so'm</em></b></div>
           <span class="hero-chip ${info.total_debt ? "" : "is-sun"}">${info.total_debt ? `${debtMonths.length} oy` : "Qarz yo'q"}</span>
         </div>
-        ${info.monthly_fee ? `<button type="button" class="btn btn-sun" id="accept-payment-button">💵 To'lov qabul qilish</button>` : ""}
+        ${(info.billing_mode === "lesson" ? info.lesson_price : info.monthly_fee) && !info.trial ? `<button type="button" class="btn btn-sun" id="accept-payment-button">💵 To'lov qabul qilish</button>` : ""}
       </section>
       <div class="two-buttons">
         <button type="button" class="btn btn-ghost" id="discount-button">🏷 Chegirma: ${info.discount}%</button>
         ${info.total_debt ? `<button type="button" class="btn btn-ghost" id="reminder-button">✉️ Eslatma</button>` : ""}
       </div>
+      ${
+        info.can_freeze
+          ? `<button type="button" class="btn btn-ghost" id="freeze-button" style="margin-top:8px">❄️ Muzlatish (ta'til, kasallik)</button>
+             ${info.freezes
+               .map(
+                 (freeze) => `<div class="freeze-row">
+                   <span><b>❄️ ${escapeHtml(freeze.label)}</b><small>${escapeHtml(freeze.reason || "Sabab yozilmagan")}${freeze.author ? ` · ${escapeHtml(freeze.author)}` : ""}</small></span>
+                   <button type="button" class="share-pill" data-unfreeze="${freeze.id}">Bekor qilish</button>
+                 </div>`
+               )
+               .join("")}`
+          : ""
+      }
       <p class="section-label" style="margin-top:18px">OYLAR</p>
-      <div class="panel pay-months">${monthsHtml}</div>
+      <div class="panel pay-months">${monthsHtml || `<p class="subtitle" style="margin:0">Hali hisoblangan oy yo'q.</p>`}</div>
       <p class="section-label" style="margin-top:18px">TO'LOVLAR TARIXI</p>
       <div class="pay-history-list">${historyHtml}</div>
     </div>
@@ -10492,6 +11291,17 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
   );
   document.getElementById("accept-payment-button")?.addEventListener("click", () => openPaymentSheet(classId, info, reload));
   document.getElementById("discount-button").addEventListener("click", () => openDiscountSheet(classId, info, reload));
+  document.getElementById("freeze-button")?.addEventListener("click", () => openFreezeSheet(classId, studentId, reload));
+  document.querySelectorAll("[data-unfreeze]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        await api(`/api/classes/${classId}/students/${studentId}/freeze/${button.dataset.unfreeze}`, { method: "DELETE" });
+        showToast("Muzlatish bekor qilindi");
+        await reload();
+      })
+    )
+  );
   document.getElementById("reminder-button")?.addEventListener("click", () =>
     openReminderSheet(classId, studentId, info)
   );
@@ -10500,6 +11310,51 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
   );
   document.querySelectorAll("[data-cancel-payment]").forEach((button) =>
     button.addEventListener("click", () => openCancelPaymentSheet(Number(button.dataset.cancelPayment), reload))
+  );
+}
+
+// Muzlatish: tanlangan oylarga qarz yozilmaydi (joriy oydan 6 oygacha)
+function openFreezeSheet(classId, studentId, reload) {
+  const now = new Date();
+  const monthKey = (offset) => {
+    const date = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const options = (selected) =>
+    [-1, 0, 1, 2, 3, 4, 5, 6]
+      .map((offset) => {
+        const key = monthKey(offset);
+        const [year, month] = key.split("-").map(Number);
+        return `<option value="${key}" ${offset === selected ? "selected" : ""}>${FEE_MONTH_NAMES[month - 1]} ${year}</option>`;
+      })
+      .join("");
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">❄️ Muzlatish</h3>
+    <p class="subtitle" style="margin:0 0 12px">Shu oylarga qarz yozilmaydi. To'lov qilingan oyni muzlatib bo'lmaydi.</p>
+    <label class="field-label" for="freeze-from">Qaysi oydan</label>
+    <select class="input" id="freeze-from">${options(0)}</select>
+    <label class="field-label" for="freeze-to">Qaysi oygacha</label>
+    <select class="input" id="freeze-to">${options(0)}</select>
+    <label class="field-label" for="freeze-reason">Sabab</label>
+    <input class="input" id="freeze-reason" maxlength="300" placeholder="Masalan: yozgi ta'til, kasallik" />
+    <button class="btn" id="freeze-save" style="margin-top:12px">Muzlatish</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelector("#freeze-save").addEventListener(
+    "click",
+    guarded(async () => {
+      await api(`/api/classes/${classId}/students/${studentId}/freeze`, {
+        method: "POST",
+        body: {
+          from_month: sheet.querySelector("#freeze-from").value,
+          to_month: sheet.querySelector("#freeze-to").value,
+          reason: sheet.querySelector("#freeze-reason").value.trim(),
+        },
+      });
+      close();
+      showToast("❄️ Muzlatildi — shu oylarga qarz yozilmaydi");
+      await reload();
+    })
   );
 }
 

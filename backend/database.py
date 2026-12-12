@@ -386,6 +386,37 @@ class DailyProgress(Base):
     frozen: Mapped[bool] = mapped_column(default=False)
 
 
+LEAD_STAGES = {"new": "Yangi", "contacted": "Bog'lanildi", "trial": "Sinov darsida", "won": "O'quvchi bo'ldi",
+               "lost": "Rad etdi"}
+LEAD_SOURCES = {"telegram": "Telegram", "instagram": "Instagram", "friend": "Tanish orqali", "call": "Qo'ng'iroq",
+                "visit": "O'zi keldi", "other": "Boshqa"}
+
+
+class Lead(Base):
+    """
+    O'quv markazga qiziqqan mijoz (lid): yangi → bog'lanildi → sinov darsida → o'quvchi bo'ldi (yoki rad etdi).
+    Guruhga qo'shilganda student_id — o'sha ClassStudent. Hech qachon o'chirilmaydi: rad etilsa sababi yoziladi.
+    """
+
+    __tablename__ = "leads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    full_name: Mapped[str] = mapped_column(String(200))
+    phone: Mapped[str | None] = mapped_column(String(20), default=None)
+    source: Mapped[str] = mapped_column(String(20), default="other")
+    interest: Mapped[str] = mapped_column(String(200), default="")  # qaysi kurs: "IELTS", "Matematika 7-sinf"
+    stage: Mapped[str] = mapped_column(String(20), default="new", index=True)
+    class_id: Mapped[int | None] = mapped_column(default=None)  # mo'ljallangan yoki qo'shilgan guruh
+    student_id: Mapped[int | None] = mapped_column(default=None)
+    tg_id: Mapped[int | None] = mapped_column(BigInteger, default=None)  # bot havolasi orqali kelgan bo'lsa
+    note: Mapped[str] = mapped_column(Text, default="")
+    lost_reason: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Question(Base):
     """Testning bitta savoli — 'full' rejimida ishlatiladi (4 ta variant: A, B, C, D)."""
 
@@ -885,6 +916,10 @@ class SchoolMember(Base):
     digest_off: Mapped[bool] = mapped_column(default=False)
     digest_on: Mapped[date | None] = mapped_column(default=None)
     weekly_on: Mapped[date | None] = mapped_column(default=None)  # rahbariyatga haftalik hisobot yuborilgan dushanba
+    # Ish haqi (o'quv markaz): "fixed" — oyiga salary_value so'm; "percent" — o'z guruhlaridan tushgan
+    # to'lovlarning salary_value foizi; bo'sh — belgilanmagan
+    salary_mode: Mapped[str | None] = mapped_column(String(10), default=None)
+    salary_value: Mapped[int] = mapped_column(default=0)
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
     left_at: Mapped[datetime | None] = mapped_column(default=None)
 
@@ -942,6 +977,9 @@ class SchoolClass(Base):
     shift_id: Mapped[int | None] = mapped_column(default=None)
     # Guruhning o'z oylik narxi (kurs va to'garaklarda har guruh har xil); bo'sh — muassasaning umumiy summasi
     monthly_fee: Mapped[int | None] = mapped_column(default=None)
+    # To'lov rejimi: "monthly" — oylik narx; "lesson" — har qatnashilgan dars uchun lesson_price (o'quv markaz)
+    billing_mode: Mapped[str] = mapped_column(String(10), default="monthly")
+    lesson_price: Mapped[int] = mapped_column(default=0)
     # Sinf o'qiydigan fanlar (o'quvchi kabinetidagi «Mening fanlarim») — admin yoki kurator belgilaydi.
     # JSON ro'yxat: ["Matematika", ...]
     subjects: Mapped[str] = mapped_column(Text, default="[]")
@@ -969,6 +1007,10 @@ class ClassStudent(Base):
     removed_at: Mapped[datetime | None] = mapped_column(default=None)
     # O'qish to'lovidan chegirma (foiz): 30 — oylik summaning 70% i to'lanadi
     discount_percent: Mapped[int] = mapped_column(default=0)
+    # O'quv markaz: sinov darsidagi o'quvchiga qarz yozilmaydi (faqat davomat). Faollashtirilganda
+    # trial o'chadi va billing_from — to'lov shu kunning oyidan hisoblanadi
+    trial: Mapped[bool] = mapped_column(default=False)
+    billing_from: Mapped[date | None] = mapped_column(default=None)
     # Fan guruhidagi o'quvchi — asl (sinfdagi) o'quvchiga havola: ismi, ID'si va holati o'shandan olinadi
     source_student_id: Mapped[int | None] = mapped_column(default=None, index=True)
     # Sinfdan chiqarilganda: sababi (majburiy) va kim chiqargani. Shunday o'quvchi "Biriktirilmaganlar"
@@ -1188,6 +1230,48 @@ class FeeChange(Base):
     from_month: Mapped[str] = mapped_column(String(7))  # "2026-10"; "0000-00" — tarix boshlanishidan oldingi narx
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+EXPENSE_CATEGORIES = {"salary": "Ish haqi", "rent": "Ijara", "utilities": "Kommunal", "ads": "Reklama",
+                      "supplies": "Jihoz va kanselyariya", "tax": "Soliq", "other": "Boshqa"}
+
+
+class Expense(Base):
+    """
+    Muassasa xarajati (ijara, reklama, ish haqi to'lovi...). Ish haqi to'langanda staff_user_id — kimga.
+    O'chirilmaydi: bekor qilinsa cancelled_at.
+    """
+
+    __tablename__ = "expenses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    category: Mapped[str] = mapped_column(String(20), default="other")
+    amount: Mapped[int] = mapped_column()
+    spent_on: Mapped[date] = mapped_column(index=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    staff_user_id: Mapped[int | None] = mapped_column(default=None)
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class StudentFreeze(Base):
+    """
+    O'quvchini muzlatish (ta'tilda, kasal, safarda): from_month..to_month oylariga qarz yozilmaydi.
+    Bekor qilinsa bazada qoladi (cancelled_at).
+    """
+
+    __tablename__ = "student_freezes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    from_month: Mapped[str] = mapped_column(String(7))  # "2026-12"
+    to_month: Mapped[str] = mapped_column(String(7))
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class TuitionPayment(Base):
@@ -2477,6 +2561,24 @@ class StudentIn(BaseModel):
         return self
 
 
+class LeadIn(BaseModel):
+    """Yangi lid yoki tahrir: hamma maydon ixtiyoriy (tahrirda faqat yuborilganlari o'zgaradi)."""
+
+    full_name: str | None = Field(None, max_length=200)
+    phone: str | None = Field(None, max_length=20)
+    source: Literal["telegram", "instagram", "friend", "call", "visit", "other"] | None = None
+    interest: str | None = Field(None, max_length=200)
+    stage: Literal["new", "contacted", "trial", "won", "lost"] | None = None
+    class_id: int | None = None
+    note: str | None = Field(None, max_length=2000)
+    lost_reason: str | None = Field(None, max_length=300)
+
+
+class LeadToGroupIn(BaseModel):
+    class_id: int
+    trial: bool = True  # sinov darsiga (qarz yozilmaydi) yoki darhol faol o'quvchi
+
+
 class StudentContactIn(BaseModel):
     """
     O'quvchining yashash joyi (viloyat, tuman/shahar, MFY, ko'cha/uy) va telefon raqami.
@@ -2590,6 +2692,30 @@ class ClassFeeIn(BaseModel):
 
 class DiscountIn(BaseModel):
     percent: int = Field(ge=0, le=100)
+
+
+class BillingModeIn(BaseModel):
+    billing_mode: Literal["monthly", "lesson"]
+    lesson_price: int = Field(default=0, ge=0, le=10_000_000)
+
+
+class SalaryIn(BaseModel):
+    salary_mode: Literal["fixed", "percent"] | None = None  # None — ish haqi o'chiriladi
+    salary_value: int = Field(default=0, ge=0, le=1_000_000_000)
+
+
+class ExpenseIn(BaseModel):
+    category: Literal["salary", "rent", "utilities", "ads", "supplies", "tax", "other"] = "other"
+    amount: int = Field(gt=0, le=10_000_000_000)
+    spent_on: date = Field(default_factory=date.today)
+    note: str = Field(default="", max_length=300)
+    staff_user_id: int | None = None
+
+
+class FreezeIn(BaseModel):
+    from_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    to_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    reason: str = Field(default="", max_length=300)
 
 
 class CashboxIn(BaseModel):

@@ -232,6 +232,11 @@ async def _open_bot(message: Message, payload: str) -> None:
         if code.isalnum() and 4 <= len(code) <= 20:
             await _handle_school_invite(message, code)
             return
+    if payload.startswith("lead_"):
+        code = payload[len("lead_"):].upper()
+        if code.isalnum() and 4 <= len(code) <= 20:
+            await _ask_lead_contact(message, code)
+            return
 
     welcome_text = (
         f"Assalomu alaykum, {message.chat.first_name or ''}! 👋\n\n"
@@ -276,6 +281,46 @@ async def handle_start(message: Message, command: CommandObject) -> None:
     # (O'qituvchi, O'quvchi, Ta'lim muassasasi) so'raladi. Saytga/ilovaga kirish ham to'silmaydi.
     await _restore_play_button(message.chat.id)
     await _open_bot(message, payload)
+
+
+# O'quv markazga yozilish (t.me/bot?start=lead_KOD): telefon raqami so'raladi, markazga lid bo'lib tushadi
+_lead_waiting: dict[int, str] = {}
+
+
+async def _ask_lead_contact(message: Message, code: str) -> None:
+    _lead_waiting[message.from_user.id] = code
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="📱 Telefon raqamni yuborish", request_contact=True)]],
+        resize_keyboard=True, one_time_keyboard=True,
+    )
+    await message.answer(
+        "Assalomu alaykum! 👋\n\nO'quv markazga yozilish uchun pastdagi tugma bilan telefon raqamingizni "
+        "yuboring — markaz siz bilan tez orada bog'lanadi.",
+        reply_markup=keyboard,
+    )
+
+
+@dispatcher.message(F.contact)
+async def handle_lead_contact(message: Message) -> None:
+    """Mijoz telefonini yubordi — markazning lidlar ro'yxatiga tushadi."""
+    from backend.database import SessionLocal
+    from backend.main import create_lead_from_bot
+
+    code = _lead_waiting.pop(message.from_user.id, None)
+    if not code:
+        await message.answer("Raqamingiz qabul qilindi.", reply_markup=MAIN_KEYBOARD)
+        return
+    contact = message.contact
+    name = " ".join(part for part in (contact.first_name, contact.last_name) if part) or message.from_user.full_name
+
+    def apply() -> str | None:
+        with SessionLocal() as session:
+            return create_lead_from_bot(session, code, name, contact.phone_number, message.from_user.id)
+
+    school = await asyncio.to_thread(apply)
+    text = (f"✅ Rahmat! <b>{html.escape(school)}</b> siz bilan tez orada bog'lanadi." if school
+            else "Markaz topilmadi — havolani qayta tekshiring.")
+    await message.answer(text, parse_mode="HTML", reply_markup=MAIN_KEYBOARD)
 
 
 @dispatcher.message(Command("restart"))
