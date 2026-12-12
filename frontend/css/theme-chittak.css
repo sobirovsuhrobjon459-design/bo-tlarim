@@ -3501,6 +3501,66 @@ h1 {
   border-top: 1px solid var(--color-border);
 }
 
+/* Bosh sahifa: test kodi — kiritish joyi va tugma bir qatorda */
+.home-code {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 10px;
+  cursor: default;
+}
+
+.home-code .input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.home-code .input::placeholder {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.home-code .btn {
+  width: auto;
+  margin: 0;
+  padding-inline: 18px;
+  flex-shrink: 0;
+}
+
+/* Muassasa kartasida bugungi ogohlantirish (masalan davomat olinmagan) */
+.home-alert {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8a5a00;
+  background: #fff3d6;
+}
+
+/* Tugallanmagan test — ko'zga tashlanadigan, yashil chegarali */
+.home-resume {
+  border-color: var(--b-green, var(--color-border));
+}
+
+/* Tezkor amallar soni roliga qarab 2–4 ta — qator doim to'la turadi */
+.home-quick {
+  grid-template-columns: repeat(var(--home-quick-cols, 4), minmax(0, 1fr));
+}
+
+@media (max-width: 360px) {
+  .home-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.home-body .section-label {
+  margin-top: 18px;
+}
+
 /* ---------- Ikonka fonlari: yalpiz, chizig'i to'q ---------- */
 
 .card-icon,

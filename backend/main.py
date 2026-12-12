@@ -7828,11 +7828,13 @@ def my_attempts(user: User = Depends(get_current_user), db: Session = Depends(ge
 @app.get("/api/home")
 def home_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
-    Bosh menyu uchun: bugungi sana va "Mening maktabim" — a'zo bo'lgan muassasalari (maktab,
-    o'quv markazi, to'garak): nomi, lavozimi, sinflar soni va kuratorlik sinflari.
+    Bosh menyu uchun: bugungi sana, "Mening maktabim" — a'zo bo'lgan muassasalari (maktab,
+    o'quv markazi, to'garak): nomi, lavozimi, sinflar soni, kuratorlik sinflari va bugun
+    davomat olinmagan sinflar soni — hamda tugallanmagan (hali ishlash mumkin) testlari.
     """
 
     local_now = utcnow() + TASHKENT_OFFSET
+    day_start = datetime(local_now.year, local_now.month, local_now.day) - TASHKENT_OFFSET
     places = []
     for member in _all_memberships(db, user):
         school = member.school
@@ -7841,16 +7843,49 @@ def home_summary(user: User = Depends(get_current_user), db: Session = Depends(g
         classes = _sorted_classes(db.scalars(
             select(SchoolClass).where(SchoolClass.school_id == school.id, SchoolClass.deleted_at.is_(None))
         ).all())
+        # Davomat olinmagan sinflar — maktab bosh sahifasidagidek: rahbariyat butun maktabni,
+        # kurator o'z sinflarini ko'radi (fan guruhlari va bo'sh sinflar sanalmaydi; yakshanba — dam)
+        watched = [
+            item for item in classes
+            if not item.subject and _active_students(item) and (_is_director(member) or _is_class_teacher(item, user.id))
+        ]
+        missing = 0
+        if watched and local_now.weekday() != 6:
+            taken = set(db.scalars(
+                select(Attendance.class_id).where(
+                    Attendance.deleted_at.is_(None),
+                    Attendance.taken_at >= day_start,
+                    Attendance.class_id.in_([item.id for item in watched]),
+                )
+            ).all())
+            missing = sum(1 for item in watched if item.id not in taken)
         places.append({
             "school_id": school.id, "kind": school.kind or "school", "name": school.name,
             "role": member.role, "position": member.position, "classes": len(classes),
             "curated": [item.name for item in classes if item.curator_user_id == user.id],
             "verified": school.verified_at is not None,
+            "missing_attendance": missing,
         })
+
+    # Boshlangan, lekin topshirilmagan testlar — test hali ochiq bo'lsagina (bosh sahifada "Davom ettirish")
+    now = utcnow()
+    in_progress = []
+    for attempt in db.scalars(
+        select(Attempt).where(Attempt.user_id == user.id, Attempt.status == "in_progress").order_by(Attempt.id.desc())
+    ).all():
+        test = db.get(Test, attempt.test_id)
+        if not test or test.deleted_at is not None or test.status != "active":
+            continue
+        if test.end_time and test.end_time <= now:
+            continue
+        in_progress.append({"code": test.code, "title": test.title, "subject": test.subject})
+        if len(in_progress) == 3:
+            break
     return {
         "today": local_now.date(),
         "weekday_label": WEEKDAYS[local_now.weekday()],
         "places": places,
+        "in_progress": in_progress,
     }
 
 

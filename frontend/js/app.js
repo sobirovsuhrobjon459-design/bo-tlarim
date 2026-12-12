@@ -1714,9 +1714,12 @@ document.addEventListener("click", (event) => {
 });
 
 /*
-  Bosh menyu: tepada uchta bo'lim — Ta'lim muassasasi, O'qituvchi, O'quvchi (adminga yana "Admin panel"),
-  ostida "Mening maktabim" — a'zo bo'lgan muassasalari (ma'lumot: /api/home). Ma'lumot eslab qolinadi:
-  qaytganda sahifa darhol chiziladi, yangisi fonda olinadi.
+  Bosh menyu — odam avval o'ziga keraklisini ko'radi:
+    1) "Test ishlash" — kod kiritish joyi (muassasaga a'zo bo'lmaganlarga: ko'pchiligi o'quvchi);
+    2) "Mening maktabim" — a'zo bo'lgan muassasalari (ma'lumot: /api/home);
+    3) "Tezkor amallar" — roliga qarab 2–4 ta tugma (o'qituvchiga: yangi test, testlar, AI, kod);
+    4) "Barcha bo'limlar" — qolgan hamma bo'lim ixcham ro'yxatda (Admin panel faqat adminga).
+  Ma'lumot eslab qolinadi: qaytganda sahifa darhol chiziladi, yangisi fonda olinadi.
 */
 let homeData = null;
 
@@ -1725,21 +1728,28 @@ function homeDateText(data) {
   return month ? `${data.weekday_label}, ${day}-${FEE_MONTH_NAMES[month - 1].toLowerCase()}` : "";
 }
 
-// Bosh sahifa bo'limi: rangli blok — yuqorida ikonka, pastda nomi va qisqa izoh
-function homeTile(attrs, icon, label, note = "", badge = "") {
-  return `<button type="button" class="home-tile" ${attrs}>
-      <span class="card-icon">${icon}</span>${badge}
-      <span class="home-tile-text"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>
-    </button>`;
-}
-
-function homeCard(icon, title, note, attrs) {
+function homeCard(icon, title, note, attrs, alert = "") {
   return `
     <div class="card home-card" ${attrs}>
       <div class="card-icon">${icon}</div>
-      <div class="card-body"><h3>${title}</h3><p>${note}</p></div>
+      <div class="card-body"><h3>${title}</h3><p>${note}</p>${alert ? `<span class="home-alert">${alert}</span>` : ""}</div>
       <span class="home-chevron" aria-hidden="true">›</span>
     </div>`;
+}
+
+// "Davom ettirish": boshlangan, lekin topshirilmagan testlar — bosilsa test o'sha joyidan ochiladi
+function homeResumeHtml(data) {
+  const items = data?.in_progress || [];
+  if (!items.length) return "";
+  const cards = items.map((item) =>
+    homeCard(
+      svgIcon("play-circle"),
+      escapeHtml(item.title),
+      `${escapeHtml(item.subject || "Test")} · Kod: ${escapeHtml(item.code)}`,
+      `data-resume-code="${escapeHtml(item.code)}"`
+    )
+  );
+  return `<p class="section-label">DAVOM ETTIRISH</p><div class="home-list home-resume">${cards.join("")}</div>`;
 }
 
 // "Mening maktabim": har bir muassasa — nomi, lavozimi, sinflari (rahbarga) va kuratorlik sinfi
@@ -1756,24 +1766,134 @@ function homePlacesHtml(data) {
       leader ? `${place.classes} ta ${terms.group}` : "",
       place.curated.length ? `${place.curated.join(", ")} ${terms.lead}i` : "",
     ];
+    const missing = place.missing_attendance || 0;
     return homeCard(
       icons[place.kind] || ROLE_ICONS.school,
       escapeHtml(place.name) + (place.verified ? VERIFIED_BADGE : ""),
       escapeHtml(parts.filter(Boolean).join(" · ")),
-      `data-home-place="${place.kind}"`
+      `data-home-place="${place.kind}"`,
+      missing ? `Davomat olinmagan: ${missing} ta ${terms.group}` : ""
     );
   });
   const label = places.length > 1 ? "MENING MUASSASALARIM" : titles[places[0].kind] || titles.school;
   return `<p class="section-label">${label}</p><div class="home-list">${cards.join("")}</div>`;
 }
 
-function drawHomePlaces(container) {
-  container.innerHTML = homePlacesHtml(homeData);
+// Bosh sahifa tugmalari: data-action → nima ochiladi (birinchi kirishda kanal obunasi so'raladi)
+const HOME_ACTIONS = {
+  "school-folder": () => withChannelGate(renderSchoolFolder),
+  teacher: () => withChannelGate(enterTeacherArea),
+  student: () => withChannelGate(renderStudentHome),
+  "ai-advisor": () => withChannelGate(renderAiAdvisor),
+  admin: () => renderAdminDashboard(),
+  "new-test": () => withChannelGate(async () => renderNewTestKindChoice()),
+  "my-tests": () => withChannelGate(renderTeacherTests),
+  "test-code": () => withChannelGate(async () => renderTestCodeSearch()),
+  "pupil-cabinet": () => withChannelGate(async () => renderPupilEntry()),
+};
+
+// Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
+function homeQuickActions(hasPlaces) {
+  const action = (target, icon, label) => ({ target, icon, label });
+  if (isTeacher) {
+    return [
+      action("new-test", svgIcon("plus"), "Yangi test"),
+      action("my-tests", svgIcon("exam"), "Testlarim"),
+      action("ai-advisor", phIcon("sparkle"), "AI tekshiruv"),
+      // Muassasasiz odamga kod maydoni sahifaning tepasida turadi — tugma takrorlanmaydi
+      hasPlaces ? action("test-code", svgIcon("hash"), "Test kodi") : null,
+    ].filter(Boolean);
+  }
+  return hasPlaces
+    ? [
+        action("test-code", svgIcon("hash"), "Test kodi"),
+        action("teacher", svgIcon("plus"), "Test tuzish"),
+        action("student", svgIcon("chart"), "Natijalarim"),
+      ]
+    : [
+        action("student", svgIcon("chart"), "Natijalarim"),
+        action("pupil-cabinet", svgIcon("cap"), "Maktab kabineti"),
+      ];
+}
+
+function homeBodyHtml() {
+  const hasPlaces = Boolean(homeData?.places?.length);
+  const quick = homeQuickActions(hasPlaces);
+  // Muassasaga a'zo bo'lmaganlar (asosan o'quvchilar) uchun eng kerakli narsa — test kodi, sahifaning o'zida
+  const codeHtml = hasPlaces
+    ? ""
+    : `<p class="section-label">TEST ISHLASH</p>
+       <form class="card home-code" id="home-code-form" autocomplete="off">
+         <input class="input" id="home-code-input" placeholder="Test kodini kiriting" enterkeyhint="go"
+                autocapitalize="characters" aria-label="Test kodi" />
+         <button class="btn" type="submit">Boshlash</button>
+       </form>`;
+  const sections = [
+    homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar", 'data-action="teacher"'),
+    homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
+    homeCard(ROLE_ICONS.advisor, "AI maslahatchi", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
+    homeCard(
+      ROLE_ICONS.school,
+      "Ta'lim muassasasi",
+      hasPlaces ? "Yangi muassasa ochish yoki boshqasiga qo'shilish" : "Maktab, o'quv markazi, to'garak",
+      'data-action="school-folder"'
+    ),
+    isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
+  ];
+  return `
+    ${homeResumeHtml(homeData)}
+    ${codeHtml}
+    ${homePlacesHtml(homeData)}
+    <p class="section-label">TEZKOR AMALLAR</p>
+    <div class="quick-actions home-quick" style="--home-quick-cols:${quick.length}">
+      ${quick
+        .map(
+          (item) => `
+            <button type="button" class="quick-action" data-action="${item.target}">
+              <span class="quick-action-icon">${item.icon}</span>
+              <span>${item.label}</span>
+            </button>`
+        )
+        .join("")}
+    </div>
+    <p class="section-label">BARCHA BO'LIMLAR</p>
+    <div class="home-list">${sections.join("")}</div>`;
+}
+
+function drawHomeBody(container) {
+  const typed = document.getElementById("home-code-input")?.value || "";
+  container.innerHTML = homeBodyHtml();
+  const input = document.getElementById("home-code-input");
+  if (input) input.value = typed; // fonda yangilansa ham yozilgan kod o'chib ketmasin
   const dateLine = document.getElementById("home-date");
   if (dateLine && homeDateText(homeData)) dateLine.textContent = homeDateText(homeData);
-  container.querySelectorAll("[data-home-place]").forEach((element) =>
-    element.addEventListener("click", guarded(() => enterInstitution(element.dataset.homePlace)))
+}
+
+// Bitta tinglovchi: tana fonda qayta chizilsa ham tugmalar ishlayveradi
+function wireHomeBody(container) {
+  container.addEventListener(
+    "click",
+    guarded(async (event) => {
+      const place = event.target.closest("[data-home-place]");
+      if (place) return enterInstitution(place.dataset.homePlace);
+      const resume = event.target.closest("[data-resume-code]");
+      if (resume) return withChannelGate(() => startTest(resume.dataset.resumeCode));
+      const target = event.target.closest("[data-action]");
+      if (target && HOME_ACTIONS[target.dataset.action]) await HOME_ACTIONS[target.dataset.action]();
+    })
   );
+  // preventDefault guarded'dan tashqarida: tugma bosilganda click tinglovchisi konteynerni "band" qiladi,
+  // guarded esa submit'ni jim tashlab yuboradi — forma sahifani qayta yuklab yuborardi
+  const submitCode = guarded(async (code) => {
+    await withChannelGate(async () => renderTestFound(await api(`/api/tests/${encodeURIComponent(code)}`)));
+  });
+  container.addEventListener("submit", (event) => {
+    if (event.target.id !== "home-code-form") return;
+    event.preventDefault();
+    const code = document.getElementById("home-code-input").value.trim();
+    if (!code) showToast("Test kodini kiriting");
+    else submitCode(code);
+  });
 }
 
 async function refreshHomePlaces() {
@@ -1781,8 +1901,8 @@ async function refreshHomePlaces() {
     const fresh = await api("/api/home");
     const changed = JSON.stringify(fresh) !== JSON.stringify(homeData);
     homeData = fresh;
-    const container = document.getElementById("home-places");
-    if (container && changed) drawHomePlaces(container);
+    const container = document.getElementById("home-body");
+    if (container && changed) drawHomeBody(container);
   } catch (_) {
     /* internet yo'q — eslangan holat qoladi */
   }
@@ -1806,16 +1926,7 @@ function renderHome(userName, backendOk) {
       </button>
     </div>
 
-    <p class="section-label">BO'LIMLAR</p>
-    <div class="home-tiles home-menu">
-      ${homeTile('data-action="school-folder"', ROLE_ICONS.school, "Ta'lim muassasasi", "Maktab, kurs, to'garak")}
-      ${homeTile('data-action="teacher"', ROLE_ICONS.teacher, "O'qituvchi", "Testlar, titul, natijalar")}
-      ${homeTile('data-action="student"', ROLE_ICONS.student, "O'quvchi", "Test ishlash, natijalar")}
-      ${homeTile('data-action="ai-advisor"', ROLE_ICONS.advisor, "AI maslahatchi", "Esse va yozma ish tekshiruvi")}
-      ${isAdmin ? homeTile('data-action="admin"', ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv") : ""}
-    </div>
-
-    <section id="home-places" class="home-places"></section>
+    <section id="home-body" class="home-body"></section>
 
     ${statusHtml}
     ${supportCardHtml(undefined, { bottom: true })}
@@ -1824,20 +1935,10 @@ function renderHome(userName, backendOk) {
   document.getElementById("home-account-button").addEventListener("click", guarded(renderAccount));
   renderWebSidebar("home", userName);
 
-  // Rol bo'limlari — to'g'ridan-to'g'ri o'z bo'limiga; birinchi kirishda kanal obunasi so'raladi
-  document.querySelector('[data-action="school-folder"]').addEventListener("click", guarded(() => withChannelGate(renderSchoolFolder)));
-  document.querySelector('[data-action="teacher"]').addEventListener("click", guarded(() => withChannelGate(enterTeacherArea)));
-  document.querySelector('[data-action="student"]').addEventListener("click", guarded(() => withChannelGate(renderStudentHome)));
-  document.querySelector('[data-action="ai-advisor"]').addEventListener("click", guarded(() => withChannelGate(renderAiAdvisor)));
-  document.querySelector('[data-action="admin"]')?.addEventListener(
-    "click",
-    guarded(async () => {
-      await renderAdminDashboard();
-    })
-  );
-
-  // Mening maktabim: eslangani darhol, yangisi fonda
-  drawHomePlaces(document.getElementById("home-places"));
+  // Eslangani darhol chiziladi, "Mening maktabim" yangisi fonda olinadi
+  const body = document.getElementById("home-body");
+  drawHomeBody(body);
+  wireHomeBody(body);
   refreshHomePlaces();
   maybeGuide("home");
 }
@@ -22885,9 +22986,10 @@ async function deliverPdf(basePath, fileName, sentMessage) {
 const GUIDES = {
   home: [
     { hello: true, title: "Salom! Men Chittak", text: "Ilova bilan tanishtirib qo'yaman. Har bo'limga birinchi kirganingizda o'sha bo'limni ham ko'rsataman." },
-    { el: '[data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
-    { el: '[data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
-    { el: '[data-action="student"]', title: "O'quvchi", text: "O'qituvchi bergan kod bilan test ishlash va natijalarni ko'rish." },
+    { el: "#home-code-form", title: "Test ishlash", text: "O'qituvchi bergan kodni shu yerga yozing — test darhol ochiladi." },
+    { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
+    { el: '.home-list [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
+    { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
     { el: "#home-account-button", title: "Akkaunt", text: "Token, obuna va qurilmalar. Tanishtiruvni shu yerdan qayta ko'rasiz." },
     { done: true, title: "Barakalla! Tayyor", text: "Bo'limni tanlang — u yerda ham yordam beraman." },
   ],
