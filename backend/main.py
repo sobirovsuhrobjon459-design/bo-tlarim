@@ -170,6 +170,7 @@ from .database import (
     IS_SQLITE,
     InviteAcceptIn,
     PositionIn,
+    DailyProgress,
     KeyQuestion,
     LiveRegistration,
     NameUpdateIn,
@@ -326,7 +327,8 @@ def _add_missing_columns() -> None:
             "essay_ai_paid": "BOOLEAN DEFAULT FALSE",
         },
         "users": {"username": "VARCHAR(64)", "photo_url": "VARCHAR(500)", "deleted_at": "TIMESTAMP",
-                  "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE"},
+                  "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE",
+                  "xp": "INTEGER DEFAULT 0", "streak_freezes": "INTEGER DEFAULT 0", "streak_best": "INTEGER DEFAULT 0"},
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP"},
         "school_classes": {
@@ -7916,7 +7918,228 @@ def home_summary(user: User = Depends(get_current_user), db: Session = Depends(g
         "places": places,
         "in_progress": in_progress,
         "live_tests": live_tests,
+        "streak": _home_streak(db, user),
     }
+
+
+def _home_streak(db: Session, user: User) -> dict | None:
+    """Bosh sahifadagi seriya kartasi uchun qisqa ma'lumot (hech qachon test ishlamaganga — yo'q)."""
+    state = _streak_state(db, user)
+    if not state["visible"]:
+        return None
+    return {key: state[key] for key in ("streak", "today_active", "done_count", "freezes")} | {
+        "total": len(state["tasks"]), "chest_ready": state["chest"]["ready"] and not state["chest"]["opened"]}
+
+
+# ---------- Seriya, kunlik maqsad va sandiq ----------
+#
+# Seriya — ketma-ket kunlar (Toshkent vaqti), har kuni kamida bitta test yakunlangan. O'tkazib yuborilgan kun
+# zaxiradagi muzlatish bilan saqlanadi (ilova ochilganda o'zi ishlatiladi). Kunlik uchta vazifa XP beradi;
+# uchalasi bajarilgach sandiq ochiladi: 30–80 XP yoki muzlatish.
+
+STREAK_TASKS = (
+    # (kalit, bit, XP, nomi, maqsad)
+    ("test", 1, 10, "1 ta testni yakunlang", 1),
+    ("answers", 2, 15, "20 ta savolga javob bering", 20),
+    ("review", 4, 20, "Natijangizdagi xatolarni ko'rib chiqing", 1),
+)
+STREAK_MAX_FREEZES = 2
+STREAK_LOOKBACK_DAYS = 400
+WEEK_SHORT = ("Du", "Se", "Cho", "Pa", "Ju", "Sh", "Ya")
+
+
+def _local_today(now: datetime | None = None) -> date:
+    return ((now or utcnow()) + TASHKENT_OFFSET).date()
+
+
+def _day_bounds(day: date) -> tuple[datetime, datetime]:
+    """Toshkent kunining boshi va oxiri (UTC)."""
+    start = datetime.combine(day, datetime.min.time()) - TASHKENT_OFFSET
+    return start, start + timedelta(days=1)
+
+
+def _daily_row(db: Session, user_id: int, day: date) -> DailyProgress:
+    query = select(DailyProgress).where(DailyProgress.user_id == user_id, DailyProgress.day == day)
+    row = db.scalar(query)
+    if row:
+        return row
+    db.add(DailyProgress(user_id=user_id, day=day))
+    try:
+        db.commit()
+    except IntegrityError:  # parallel so'rov allaqachon yaratgan
+        db.rollback()
+    return db.scalar(query)
+
+
+def _streak_days(db: Session, user_id: int, today: date) -> tuple[set[date], set[date]]:
+    """(test yakunlangan kunlar, muzlatish bilan saqlangan kunlar)."""
+    since = today - timedelta(days=STREAK_LOOKBACK_DAYS)
+    finished = db.scalars(select(Attempt.finished_at).where(
+        Attempt.user_id == user_id, Attempt.status == "done", Attempt.finished_at >= _day_bounds(since)[0])).all()
+    test_days = {(moment + TASHKENT_OFFSET).date() for moment in finished if moment}
+    frozen_days = set(db.scalars(select(DailyProgress.day).where(
+        DailyProgress.user_id == user_id, DailyProgress.frozen.is_(True), DailyProgress.day >= since)).all())
+    return test_days, frozen_days
+
+
+def _streak_length(days: set[date], today: date) -> int:
+    """Bugun hali test ishlanmagan bo'lsa ham seriya kechagacha sanaladi (kun tugaguncha yo'qolmaydi)."""
+    day = today if today in days else today - timedelta(days=1)
+    count = 0
+    while day in days:
+        count += 1
+        day -= timedelta(days=1)
+    return count
+
+
+def _use_freezes(db: Session, user: User, test_days: set[date], frozen_days: set[date], today: date) -> set[date]:
+    """O'tkazib yuborilgan kunlarni muzlatish bilan yopadi — zaxira hammasiga yetsa. Yangi muzlatilgan kunlar qaytadi."""
+    days = test_days | frozen_days
+    if not user.streak_freezes or today - timedelta(days=1) in days:
+        return set()
+    past = [day for day in days if day < today]
+    if not past:
+        return set()
+    last = max(past)
+    missed = [last + timedelta(days=offset) for offset in range(1, (today - last).days)]
+    if not missed or len(missed) > user.streak_freezes:
+        return set()
+    # Zaxira atomik yechiladi — ikki so'rov bir vaqtda kelsa, ikki marta ketmaydi
+    taken = db.execute(update(User).where(User.id == user.id, User.streak_freezes >= len(missed))
+                       .values(streak_freezes=User.streak_freezes - len(missed))).rowcount
+    if not taken:
+        db.rollback()
+        return set()
+    for day in missed:
+        row = db.scalar(select(DailyProgress).where(DailyProgress.user_id == user.id, DailyProgress.day == day))
+        if row:
+            row.frozen = True
+        else:
+            db.add(DailyProgress(user_id=user.id, day=day, frozen=True))
+    db.commit()
+    db.refresh(user)
+    return set(missed)
+
+
+def _today_counts(db: Session, user_id: int, today: date) -> tuple[int, int]:
+    """Bugun yakunlangan testlar va javob berilgan savollar soni."""
+    start, end = _day_bounds(today)
+    attempt_ids = select(Attempt.id).where(Attempt.user_id == user_id, Attempt.status == "done",
+                                           Attempt.finished_at >= start, Attempt.finished_at < end)
+    tests = db.scalar(select(func.count()).select_from(attempt_ids.subquery())) or 0
+    answers = db.scalar(select(func.count(StudentAnswer.id)).where(
+        StudentAnswer.attempt_id.in_(attempt_ids), StudentAnswer.chosen.is_not(None), StudentAnswer.chosen != "")) or 0
+    return tests, answers
+
+
+def _credit_task_xp(db: Session, user: User, row: DailyProgress, tasks: list[dict]) -> None:
+    """Bajarilgan vazifaning XP'si bir marta beriladi (bit belgilanadi — parallel so'rovda ham ikki marta emas)."""
+    changed = False
+    for task in tasks:
+        bit = task["bit"]
+        if not task["done"] or row.xp_mask & bit:
+            continue
+        claimed = db.execute(update(DailyProgress).where(
+            DailyProgress.id == row.id, DailyProgress.xp_mask.op("&")(bit) == 0
+        ).values(xp_mask=DailyProgress.xp_mask.op("|")(bit))).rowcount
+        if claimed:
+            db.execute(update(User).where(User.id == user.id).values(xp=User.xp + task["xp"]))
+        changed = True
+    if changed:
+        db.commit()
+        db.refresh(row)
+        db.refresh(user)
+
+
+def _streak_state(db: Session, user: User, now: datetime | None = None) -> dict:
+    today = _local_today(now)
+    test_days, frozen_days = _streak_days(db, user.id, today)
+    frozen_days |= _use_freezes(db, user, test_days, frozen_days, today)
+    streak = _streak_length(test_days | frozen_days, today)
+    if streak > (user.streak_best or 0):
+        db.execute(update(User).where(User.id == user.id, User.streak_best < streak).values(streak_best=streak))
+        db.commit()
+        db.refresh(user)
+
+    row = _daily_row(db, user.id, today)
+    tests, answers = _today_counts(db, user.id, today)
+    values = {"test": tests, "answers": answers, "review": int(row.reviewed)}
+    tasks = [
+        {"key": key, "bit": bit, "xp": xp, "title": title, "target": target,
+         "progress": min(values[key], target), "done": values[key] >= target}
+        for key, bit, xp, title, target in STREAK_TASKS
+    ]
+    _credit_task_xp(db, user, row, tasks)
+    done_count = sum(task["done"] for task in tasks)
+
+    monday = today - timedelta(days=today.weekday())
+    week = []
+    for offset in range(7):
+        day = monday + timedelta(days=offset)
+        state = ("done" if day in test_days else "frozen" if day in frozen_days else
+                 "today" if day == today else "future" if day > today else "missed")
+        week.append({"label": WEEK_SHORT[offset], "date": day, "state": state})
+    saved = sorted(day for day in frozen_days if monday <= day < today)
+    return {
+        "streak": streak,
+        "best": max(user.streak_best or 0, streak),
+        "freezes": user.streak_freezes or 0,
+        "xp": user.xp or 0,
+        "today_active": today in test_days,
+        "week": week,
+        "frozen_note": f"{WEEKDAYS[saved[-1].weekday()]} muzlatish bilan saqlandi" if saved else "",
+        "tasks": [{key: task[key] for key in ("key", "xp", "title", "target", "progress", "done")} for task in tasks],
+        "done_count": done_count,
+        "chest": {"ready": done_count == len(tasks), "opened": row.chest_opened,
+                  "xp": row.chest_xp, "freeze": row.chest_freeze},
+        # Bosh sahifada ko'rsatish kerakmi: hech qachon test ishlamagan odamga (ko'pincha o'qituvchi) — yo'q
+        "visible": bool(test_days or frozen_days or user.xp),
+    }
+
+
+def _chest_roll(can_freeze: bool) -> tuple[int, bool]:
+    """Sandiqdan nima chiqadi: (XP, muzlatish). Muzlatish — 4 tadan 1 holatda, zaxira to'lmagan bo'lsa."""
+    if can_freeze and secrets.randbelow(4) == 0:
+        return 0, True
+    return 30 + 5 * secrets.randbelow(11), False
+
+
+def _mark_reviewed(db: Session, user: User) -> None:
+    row = _daily_row(db, user.id, _local_today())
+    if not row.reviewed:
+        row.reviewed = True
+        db.commit()
+
+
+@app.get("/api/streak")
+def my_streak(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """«Bugungi maqsad» sahifasi: seriya, hafta, kunlik vazifalar, sandiq."""
+    return _streak_state(db, user)
+
+
+@app.post("/api/streak/chest")
+def open_daily_chest(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Kunlik sandiq: uchala vazifa bajarilgach, kuniga bir marta."""
+    state = _streak_state(db, user)
+    if not state["chest"]["ready"]:
+        raise HTTPException(status_code=400, detail="Sandiq uchala vazifa bajarilgach ochiladi")
+    xp, freeze = _chest_roll((user.streak_freezes or 0) < STREAK_MAX_FREEZES)
+    row = _daily_row(db, user.id, _local_today())
+    claimed = db.execute(update(DailyProgress).where(
+        DailyProgress.id == row.id, DailyProgress.chest_opened.is_(False)
+    ).values(chest_opened=True, chest_xp=xp, chest_freeze=freeze)).rowcount
+    if not claimed:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Bugungi sandiq ochilgan — ertaga yana keling")
+    if freeze:
+        db.execute(update(User).where(User.id == user.id, User.streak_freezes < STREAK_MAX_FREEZES)
+                   .values(streak_freezes=User.streak_freezes + 1))
+    else:
+        db.execute(update(User).where(User.id == user.id).values(xp=User.xp + xp))
+    db.commit()
+    db.refresh(user)
+    db.refresh(row)
+    return {"xp": xp, "freeze": freeze, "state": _streak_state(db, user)}
 
 
 @app.get("/api/me/attempts/{attempt_id}/review")
@@ -7938,6 +8161,7 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
     if test.status != "closed":
         raise HTTPException(status_code=403, detail="Natija test yakunlangach ochiladi — biroz kuting")
 
+    _mark_reviewed(db, user)  # kunlik vazifa: «xatolarni ko'rib chiqing»
     review = _attempt_review(db, test, attempt)
     report = build_rasch_report(db, test)
     row = next((row for row in report["rows"] if row["attempt_id"] == attempt.id), None)

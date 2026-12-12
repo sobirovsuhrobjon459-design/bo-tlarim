@@ -1752,6 +1752,148 @@ function homeResumeHtml(data) {
   return `<p class="section-label">DAVOM ETTIRISH</p><div class="home-list home-resume">${cards.join("")}</div>`;
 }
 
+// Seriya kartasi: necha kun ketma-ket va bugungi vazifalar; bosilsa «Bugungi maqsad» sahifasi
+function homeStreakHtml(data) {
+  const streak = data?.streak;
+  if (!streak) return "";
+  const note = streak.today_active
+    ? `Bugun saqlandi · vazifalar ${streak.done_count}/${streak.total}`
+    : streak.streak
+      ? "Bugun 1 ta test ishlang — seriya davom etadi"
+      : "Bugun test ishlab, seriyani boshlang";
+  const side = streak.chest_ready
+    ? `<span class="streak-card-side is-chest" aria-label="Sandiq tayyor">${phIcon("gift")}</span>`
+    : `<span class="streak-card-side">${streak.done_count}/${streak.total}</span>`;
+  return `
+    <button type="button" class="streak-card" data-action="streak">
+      <span class="streak-flame${streak.today_active ? "" : " is-idle"}">${phIcon("fire")}</span>
+      <span class="streak-card-body"><b><span class="streak-num">${streak.streak}</span> kun ketma-ket</b><small>${note}</small></span>
+      ${side}
+    </button>`;
+}
+
+/*
+  «Bugungi maqsad»: seriya (hafta nuqtalari, muzlatish), kunlik uchta vazifa (XP) va kunlik sandiq.
+  Ma'lumot: /api/streak. Sandiq: POST /api/streak/chest — 30–80 XP yoki muzlatish.
+*/
+const STREAK_CHEST_SVG = `
+  <svg class="streak-chest-svg" viewBox="0 0 64 56" role="img" aria-label="Sandiq">
+    <rect x="4" y="22" width="56" height="30" rx="6" fill="#0b1f2a"></rect>
+    <path class="streak-chest-lid" d="M4 22c0-10 8-18 18-18h20c10 0 18 8 18 18z" fill="#00a844"></path>
+    <rect x="4" y="20" width="56" height="6" fill="#a8f063"></rect>
+    <rect x="26" y="22" width="12" height="14" rx="3" fill="#a8f063"></rect>
+    <circle cx="32" cy="29" r="2.5" fill="#0b1f2a"></circle>
+  </svg>`;
+const SNOWFLAKE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7"/></svg>`;
+
+function streakWeekHtml(week) {
+  return week
+    .map((day) => {
+      const inner =
+        day.state === "done" ? phIcon("check") : day.state === "frozen" ? SNOWFLAKE_SVG : "";
+      return `<div class="streak-day is-${day.state}"><span class="streak-dot">${inner}</span>${day.label}</div>`;
+    })
+    .join("");
+}
+
+function streakTaskHtml(task) {
+  const bar =
+    task.target > 1 && !task.done
+      ? `<div class="streak-bar"><span style="width:${Math.round((task.progress / task.target) * 100)}%"></span></div>
+         <small class="streak-task-count">${task.progress} / ${task.target}</small>`
+      : "";
+  return `
+    <div class="streak-task${task.done ? " is-done" : ""}">
+      <span class="streak-check">${task.done ? phIcon("check") : ""}</span>
+      <div class="streak-task-body"><b>${escapeHtml(task.title)}</b>${bar}</div>
+      <span class="streak-xp">+${task.xp} XP</span>
+    </div>`;
+}
+
+function streakChestHtml(state) {
+  const chest = state.chest;
+  const left = state.tasks.length - state.done_count;
+  let action;
+  if (chest.opened) {
+    action = `<span class="streak-chip">${chest.freeze ? "Chiqdi: muzlatish +1" : `Chiqdi: +${chest.xp} XP`}</span>`;
+  } else if (chest.ready) {
+    action = `<button type="button" class="btn" id="open-chest-button">${phIcon("gift")} Sandiqni ochish</button>`;
+  } else {
+    action = `<span class="streak-chip">${left} ta vazifa qoldi</span>`;
+  }
+  return `
+    <div class="streak-chest${chest.ready && !chest.opened ? " is-ready" : ""}${chest.opened ? " is-opened" : ""}">
+      ${STREAK_CHEST_SVG}
+      <div class="streak-chest-body">
+        <b>Kunlik sandiq</b>
+        <p>Uchala vazifadan keyin ochiladi: 30–80 XP yoki seriya muzlatish</p>
+        ${action}
+      </div>
+    </div>`;
+}
+
+async function renderStreakPage() {
+  const state = await api("/api/streak");
+  const tasks = Object.fromEntries(state.tasks.map((task) => [task.key, task]));
+  const sub = state.today_active
+    ? "Bugun saqlandi — ertaga ham keling"
+    : `Bugun 1 ta test ishlasangiz — ${state.streak + 1} kun`;
+  // Pastdagi tugma — keyingi bajarilmagan vazifaga olib boradi
+  const next = !tasks.test?.done || !tasks.answers?.done
+    ? { id: "streak-next-test", label: "Test ishlash" }
+    : !tasks.review?.done
+      ? { id: "streak-next-review", label: "Natijalarimni ko'rish" }
+      : null;
+
+  showPage(`
+    ${pageHeader("Bugungi maqsad")}
+    <section class="streak-hero">
+      <div class="streak-hero-top">
+        <span class="streak-hero-flame${state.today_active ? "" : " is-idle"}">${phIcon("fire")}</span>
+        <div>
+          <div class="streak-hero-num"><b>${state.streak}</b><span>kun ketma-ket</span></div>
+          <small>${sub}</small>
+        </div>
+      </div>
+      <div class="streak-week">${streakWeekHtml(state.week)}</div>
+      <div class="streak-hero-foot">
+        <span>${escapeHtml(state.frozen_note || `Eng uzun seriya: ${state.best} kun · ${state.xp} XP`)}</span>
+        <span class="streak-chip is-ice">${SNOWFLAKE_SVG} Muzlatish: ${state.freezes} ta</span>
+      </div>
+    </section>
+
+    <div class="streak-tasks">
+      <div class="streak-tasks-head"><span class="section-label" style="margin:0">KUNLIK VAZIFALAR</span>
+        <b>${state.done_count} / ${state.tasks.length}</b></div>
+      ${state.tasks.map(streakTaskHtml).join("")}
+    </div>
+
+    ${streakChestHtml(state)}
+
+    ${next ? `<button type="button" class="btn streak-next" id="${next.id}">${next.label} ›</button>` : ""}
+    <p class="subtitle" style="margin:10px 4px 0;font-size:12px">
+      Seriya har kuni kamida bitta test yakunlansa davom etadi. O'tkazib yuborilgan kunni zaxiradagi muzlatish saqlaydi.
+    </p>
+  `);
+
+  document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
+  document.getElementById("streak-next-test")?.addEventListener("click", () => renderTestCodeSearch());
+  document.getElementById("streak-next-review")?.addEventListener("click", guarded(renderStudentHome));
+  document.getElementById("open-chest-button")?.addEventListener(
+    "click",
+    guarded(async () => {
+      document.querySelector(".streak-chest")?.classList.add("is-opening");
+      const [result] = await Promise.all([
+        api("/api/streak/chest", { method: "POST" }),
+        new Promise((resolve) => setTimeout(resolve, 700)), // sandiq bir oz silkinadi
+      ]);
+      showToast(result.freeze ? "❄️ Muzlatish yutdingiz — bir kunni o'tkazib yuborsangiz ham seriya saqlanadi" : `🎉 +${result.xp} XP`);
+      homeData = null;
+      await renderStreakPage();
+    })
+  );
+}
+
 // "Jonli testlar": o'quvchi yozilgan, hali tugamagan jonli testlar — sanoq bilan; bosilsa test sahifasi ochiladi
 function homeLiveHtml(data) {
   const items = data?.live_tests || [];
@@ -1809,6 +1951,7 @@ const HOME_ACTIONS = {
   "my-tests": () => withChannelGate(renderTeacherTests),
   "test-code": () => withChannelGate(async () => renderTestCodeSearch()),
   "pupil-cabinet": () => withChannelGate(async () => renderPupilEntry()),
+  streak: () => renderStreakPage(),
 };
 
 // Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
@@ -1860,6 +2003,7 @@ function homeBodyHtml() {
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
   ];
   return `
+    ${homeStreakHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
     ${codeHtml}

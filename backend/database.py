@@ -149,6 +149,11 @@ class User(Base):
     # Har tongi «Bugungi missiya» xabari: mission_off — o'zi o'chirgan; mission_on — oxirgi yuborilgan kun
     mission_off: Mapped[bool] = mapped_column(default=False)
     mission_on: Mapped[date | None] = mapped_column(default=None)
+    # Seriya: xp — kunlik vazifa va sandiqdan yig'ilgan ochko; streak_freezes — zaxiradagi muzlatishlar
+    # (o'tkazib yuborilgan kunni saqlaydi, ko'pi bilan 2 ta); streak_best — eng uzun seriya
+    xp: Mapped[int] = mapped_column(default=0)
+    streak_freezes: Mapped[int] = mapped_column(default=0)
+    streak_best: Mapped[int] = mapped_column(default=0)
 
 
 def tg_fingerprint(tg_id: int) -> str:
@@ -356,6 +361,29 @@ class LiveRegistration(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     reminded_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class DailyProgress(Base):
+    """
+    O'quvchining bir kunlik (Toshkent vaqti) maqsad yozuvi.
+
+    Test ishlangani test_attempts dan sanaladi; bu yerda faqat o'sha jadvalda yo'q narsalar:
+    reviewed — natijadagi xatolarni ko'rdi; xp_mask — qaysi vazifaning XP'si berib bo'lingan (bitlar);
+    chest_* — kunlik sandiq ochildimi va nima chiqdi; frozen — o'tkazib yuborilgan kun muzlatish bilan saqlangan.
+    """
+
+    __tablename__ = "daily_progress"
+    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_daily_progress"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    day: Mapped[date] = mapped_column(index=True)
+    reviewed: Mapped[bool] = mapped_column(default=False)
+    xp_mask: Mapped[int] = mapped_column(default=0)
+    chest_opened: Mapped[bool] = mapped_column(default=False)
+    chest_xp: Mapped[int] = mapped_column(default=0)
+    chest_freeze: Mapped[bool] = mapped_column(default=False)
+    frozen: Mapped[bool] = mapped_column(default=False)
 
 
 class Question(Base):
