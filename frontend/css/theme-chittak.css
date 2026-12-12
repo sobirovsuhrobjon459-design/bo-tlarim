@@ -7724,3 +7724,540 @@ body {
   border: 1px solid var(--cm-hair);
   border-radius: 22px;
 }
+
+/* ---------- Liga ----------
+   Asosiy belgi — darajalar zinasi: to'rtta olti burchakli nishon, joriy darajaniki katta.
+   Ranglar: Jo'ja — sariq, Chittak — lime, Lochin — ko'k, Burgut — siyoh va oltin. */
+
+.is-t0 { --tier: #f5c542; --tier-ink: #5a4300; --tier-tint: #fff6d9; }
+.is-t1 { --tier: #7fd13b; --tier-ink: #23460a; --tier-tint: #eefadf; }
+.is-t2 { --tier: #4f9fbd; --tier-ink: #0f3a4a; --tier-tint: #e3f1f6; }
+.is-t3 { --tier: #1d2a44; --tier-ink: #f5c542; --tier-tint: #e8e9f0; }
+
+.league-badge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  color: var(--tier-ink);
+  background: var(--tier);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+.league-badge b {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.league-badge.is-big {
+  width: 64px;
+  height: 72px;
+}
+
+.league-badge.is-big b {
+  font-size: 26px;
+}
+
+.league-home,
+.league-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 22px;
+  cursor: pointer;
+}
+
+.league-home-body,
+.league-link span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.league-home-body b,
+.league-link b {
+  font-size: 15px;
+}
+
+.league-home-body small,
+.league-link small {
+  font-size: 13px;
+  color: var(--cm-muted);
+}
+
+.league-home-go,
+.league-link i {
+  font-size: 22px;
+  font-style: normal;
+  color: var(--cm-quiet);
+}
+
+.league-link {
+  margin-top: 14px;
+}
+
+.league-link .ph-icon,
+.league-link svg {
+  width: 30px;
+  height: 30px;
+  color: #b8860b;
+}
+
+.league-hero {
+  padding: 20px 16px 16px;
+  text-align: center;
+  background: var(--tier-tint);
+  border-radius: 26px;
+}
+
+.league-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: end;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.league-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.45;
+}
+
+.league-step.is-passed {
+  opacity: 0.8;
+}
+
+.league-step.is-current {
+  opacity: 1;
+}
+
+.league-step.is-current .league-badge {
+  animation: league-pop 600ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+
+.league-step small {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cm-ink);
+}
+
+@keyframes league-pop {
+  from { transform: scale(0.6); }
+  to { transform: scale(1); }
+}
+
+.league-title {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.league-time {
+  margin: 4px 0 14px;
+  font-size: 13.5px;
+  color: var(--cm-muted);
+}
+
+.league-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.league-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  background: #ffffff;
+  border-radius: 16px;
+}
+
+.league-stats b {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--cm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.league-stats b i {
+  font-size: 16px;
+  font-style: normal;
+  color: var(--cm-muted);
+}
+
+.league-stats small {
+  font-size: 12.5px;
+  color: var(--cm-muted);
+}
+
+.league-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.league-row {
+  display: grid;
+  grid-template-columns: 26px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 14px;
+}
+
+.league-row.is-me {
+  color: #ffffff;
+  background: var(--cm-ink);
+}
+
+.league-rank {
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--cm-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.league-row.is-me .league-rank {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.league-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--cm-ink);
+  background: var(--cm-quiet-tint);
+  border-radius: 50%;
+}
+
+.league-row.is-me .league-avatar {
+  background: var(--cm-student);
+}
+
+.league-name {
+  overflow: hidden;
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.league-xp {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.league-zone-label {
+  margin: 4px 0 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.league-zone-label.is-up { color: #2f8f12; }
+.league-zone-label.is-down { color: #c23b2e; margin-top: 2px; }
+
+.league-line {
+  height: 0;
+  margin: 8px 0;
+  border-top: 2px dashed;
+}
+
+.league-line.is-up { border-color: var(--cm-student); }
+.league-line.is-down { border-color: var(--cm-debt); }
+
+.league-last {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border-radius: 20px;
+}
+
+.league-last b { font-size: 16px; }
+.league-last small { font-size: 13px; color: var(--cm-muted); }
+.league-last.is-up { background: var(--cm-student-tint); }
+.league-last.is-down { background: var(--cm-debt-tint); }
+.league-last.is-stay { background: var(--cm-quiet-tint); }
+
+.league-empty {
+  text-align: center;
+}
+
+.league-empty h3 {
+  margin: 4px 0 6px;
+}
+
+.league-empty p {
+  max-width: 34ch;
+  margin: 0 auto 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--cm-muted);
+}
+
+.league-rule {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 14px;
+  border-top: 1px solid var(--cm-hair);
+}
+
+.cm-card-head + .league-rule {
+  border-top: 0;
+}
+
+.league-rule b {
+  color: #2f8f12;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .league-step.is-current .league-badge {
+    animation: none;
+  }
+}
+
+/* ---------- Test yechuvchining bosh sahifasi ----------
+   Asosiy belgi — test kodi kartasi: to'q siyoh fonda katta, harflari keng kod maydoni.
+   Qolgani tinch: bugungi uchta plitka (seriya, xatolar, liga) va oxirgi natijalar. */
+
+.solver-code {
+  margin: 0 0 16px;
+  padding: 18px 16px 14px;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 26px;
+}
+
+.solver-code label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.solver-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.solver-code input {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  outline: none;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.solver-code input::placeholder {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.solver-code input:focus {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--cm-student);
+}
+
+html:root .solver-code .btn {
+  flex: none;
+  width: auto;
+  height: 54px;
+  margin: 0;
+  padding: 0 18px;
+  color: var(--cm-ink);
+  background: var(--cm-student);
+  border-radius: 16px;
+}
+
+.solver-code small {
+  display: block;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.solver-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 18px 2px 8px;
+}
+
+.solver-head h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.solver-today {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.solver-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 12px 11px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+}
+
+.solver-tile-icon {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  margin-bottom: 4px;
+}
+
+.solver-tile-icon > svg,
+.solver-tile-icon > .ph-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.solver-tile b {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.solver-tile small {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--cm-muted);
+}
+
+.solver-tile.is-fire { background: #fff0dc; }
+.solver-tile.is-fire .solver-tile-icon { color: #f07a12; }
+.solver-tile.is-fire.is-idle .solver-tile-icon { color: var(--cm-quiet); }
+.solver-tile.is-mistake { background: var(--cm-debt-tint); }
+.solver-tile.is-mistake .solver-tile-icon { color: var(--cm-debt); }
+.solver-tile.is-mistake.is-clear { background: var(--cm-quiet-tint); }
+.solver-tile.is-mistake.is-clear .solver-tile-icon { color: var(--cm-quiet); }
+.solver-tile.is-league { background: var(--tier-tint); }
+
+.solver-recent {
+  overflow: hidden;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 22px;
+}
+
+.solver-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--cm-hair);
+  cursor: pointer;
+}
+
+.solver-result:first-child {
+  border-top: 0;
+}
+
+.solver-result-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.solver-result-body b {
+  overflow: hidden;
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.solver-result-body small {
+  font-size: 12.5px;
+  color: var(--cm-muted);
+}
+
+.solver-score {
+  flex: none;
+  min-width: 52px;
+  padding: 6px 10px;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.solver-score.is-good { color: #23460a; background: var(--cm-student-tint); }
+.solver-score.is-mid { color: #6b4a00; background: var(--cm-trial-tint); }
+.solver-score.is-low { color: #8c2219; background: var(--cm-debt-tint); }
+
+.solver-score.is-wait {
+  max-width: 92px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--cm-muted);
+  background: var(--cm-quiet-tint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solver-code input {
+    transition: none;
+  }
+}

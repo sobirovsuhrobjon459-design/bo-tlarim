@@ -1870,6 +1870,8 @@ async function renderStreakPage() {
 
     ${streakChestHtml(state)}
 
+    <button type="button" class="league-link" id="streak-league">${phIcon("trophy")}<span><b>Haftalik liga</b><small>XP bo'yicha guruhdagi o'rningiz</small></span><i aria-hidden="true">›</i></button>
+
     ${next ? `<button type="button" class="btn streak-next" id="${next.id}">${next.label} ›</button>` : ""}
     <p class="subtitle" style="margin:10px 4px 0;font-size:12px">
       Seriya har kuni kamida bitta test yakunlansa davom etadi. O'tkazib yuborilgan kunni zaxiradagi muzlatish saqlaydi.
@@ -1879,6 +1881,7 @@ async function renderStreakPage() {
   document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
   document.getElementById("streak-next-test")?.addEventListener("click", () => renderTestCodeSearch());
   document.getElementById("streak-next-review")?.addEventListener("click", guarded(renderMistakes));
+  document.getElementById("streak-league")?.addEventListener("click", guarded(renderLeague));
   document.getElementById("open-chest-button")?.addEventListener(
     "click",
     guarded(async () => {
@@ -2170,6 +2173,137 @@ async function renderMistakeSummary() {
   document.getElementById("drill-home").addEventListener("click", () => loadHome());
 }
 
+/* ---------- Liga ----------
+  Haftalik XP musobaqasi: Jo'ja → Chittak → Lochin → Burgut. Guruhda 30 kishigacha; hafta yakunida
+  birinchilari ko'tariladi, oxirgilari tushadi. Sahifaning asosiy belgisi — darajalar zinasi va
+  ko'tarilish / tushish chiziqlari bilan bo'lingan reyting. Ma'lumot: /api/league.
+*/
+function leagueBadgeHtml(tier, size = "") {
+  return `<span class="league-badge is-t${tier}${size ? ` is-${size}` : ""}" aria-hidden="true"><b>${tier + 1}</b></span>`;
+}
+
+function homeLeagueHtml(data) {
+  const league = data?.league;
+  if (!league) return "";
+  return `
+    <button type="button" class="league-home" data-action="league">
+      ${leagueBadgeHtml(league.tier)}
+      <span class="league-home-body"><b>${escapeHtml(league.tier_name)} ligasi</b><small>${league.rank}-o'rin ${league.size} kishidan, bu hafta ${league.week_xp} XP</small></span>
+      <span class="league-home-go" aria-hidden="true">›</span>
+    </button>`;
+}
+
+function leagueTimeLeft(endsAt) {
+  const left = Math.max(0, new Date(endsAt).getTime() - Date.now());
+  const days = Math.floor(left / 86400000);
+  const hours = Math.floor((left % 86400000) / 3600000);
+  const minutes = Math.floor((left % 3600000) / 60000);
+  if (days) return `${days} kun ${hours} soat qoldi`;
+  if (hours) return `${hours} soat ${minutes} daqiqa qoldi`;
+  return `${minutes} daqiqa qoldi`;
+}
+
+function leagueInitials(name) {
+  return name
+    .replace(/\./g, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+function leagueRowHtml(row) {
+  return `
+    <li class="league-row${row.me ? " is-me" : ""}">
+      <span class="league-rank">${row.rank}</span>
+      <span class="league-avatar">${escapeHtml(leagueInitials(row.name))}</span>
+      <b class="league-name">${escapeHtml(row.name)}</b>
+      <span class="league-xp">${row.xp} XP</span>
+    </li>`;
+}
+
+function leagueLastHtml(last) {
+  if (!last) return "";
+  const text = {
+    up: { title: `${last.to} ligasiga ko'tarildingiz`, tone: "is-up" },
+    down: { title: `${last.to} ligasiga tushdingiz`, tone: "is-down" },
+    stay: { title: `${last.to} ligasida qoldingiz`, tone: "is-stay" },
+  }[last.result];
+  return `
+    <section class="league-last ${text.tone}">
+      <b>${escapeHtml(text.title)}</b>
+      <small>O'tgan hafta: ${last.rank}-o'rin, ${last.xp} XP</small>
+    </section>`;
+}
+
+async function renderLeague() {
+  const data = await api("/api/league");
+  const tiers = data.tiers;
+  const next = tiers[data.tier + 1];
+  const prev = tiers[data.tier - 1];
+  const rows = data.rows;
+  const upRows = rows.filter((row) => row.zone === "up");
+  const midRows = rows.filter((row) => !row.zone);
+  const downRows = rows.filter((row) => row.zone === "down");
+
+  const board = data.joined
+    ? `
+      <section class="cm-card league-board">
+        <div class="cm-card-head"><h3>Guruhingiz</h3><span>${data.rank}-o'rin ${data.size} kishidan</span></div>
+        <ol class="league-list">
+          ${upRows.length ? `<li class="league-zone-label is-up">Birinchi ${data.up} ta ${escapeHtml(next)} ligasiga ko'tariladi</li>` : ""}
+          ${upRows.map(leagueRowHtml).join("")}
+          ${upRows.length && (midRows.length || downRows.length) ? `<li class="league-line is-up" aria-hidden="true"></li>` : ""}
+          ${midRows.map(leagueRowHtml).join("")}
+          ${downRows.length ? `<li class="league-line is-down" aria-hidden="true"></li><li class="league-zone-label is-down">Oxirgi ${data.down} ta ${escapeHtml(prev)} ligasiga tushadi</li>` : ""}
+          ${downRows.map(leagueRowHtml).join("")}
+        </ol>
+        ${data.size < 2 ? `<p class="cm-hint">Guruhda hozircha faqat siz. Bu hafta XP olgan boshqa o'quvchilar ham shu guruhga qo'shiladi.</p>` : ""}
+      </section>`
+    : `
+      <section class="cm-card league-empty">
+        <h3>Bu hafta hali XP yo'q</h3>
+        <p>Kunlik vazifani bajaring: birinchi XP bilan ${escapeHtml(tiers[data.tier])} ligasidagi guruhga qo'shilasiz.</p>
+        <button class="btn" id="league-go-tasks">Kunlik vazifalar</button>
+      </section>`;
+
+  showPage(`
+    ${pageHeader("Liga")}
+    ${leagueLastHtml(data.last)}
+    <section class="league-hero is-t${data.tier}">
+      <div class="league-steps" role="list" aria-label="Ligalar">
+        ${tiers
+          .map(
+            (name, index) => `
+              <span class="league-step${index === data.tier ? " is-current" : index < data.tier ? " is-passed" : ""}" role="listitem" style="--i:${index}">
+                ${leagueBadgeHtml(index, index === data.tier ? "big" : "")}
+                <small>${escapeHtml(name)}</small>
+              </span>`
+          )
+          .join("")}
+      </div>
+      <h2 class="league-title">${escapeHtml(tiers[data.tier])} ligasi</h2>
+      <p class="league-time">Yakshanba 23:59 da yopiladi, ${leagueTimeLeft(data.ends_at)}</p>
+      <div class="league-stats">
+        <div><b>${data.week_xp}</b><small>XP bu hafta</small></div>
+        <div><b>${data.joined ? `${data.rank}<i>/${data.size}</i>` : "—"}</b><small>guruhdagi o'rningiz</small></div>
+      </div>
+    </section>
+
+    ${board}
+
+    <section class="cm-card">
+      <div class="cm-card-head"><h3>XP qanday yig'iladi</h3></div>
+      ${data.xp_rules
+        .map((rule) => `<div class="league-rule"><span>${escapeHtml(rule.title)}</span><b>+${escapeHtml(String(rule.xp))}</b></div>`)
+        .join("")}
+    </section>
+  `);
+  document.querySelector('[data-action="back"]').addEventListener("click", () => loadHome());
+  document.getElementById("league-go-tasks")?.addEventListener("click", guarded(renderStreakPage));
+}
+
 const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
   teacher: () => withChannelGate(enterTeacherArea),
@@ -2182,6 +2316,7 @@ const HOME_ACTIONS = {
   "pupil-cabinet": () => withChannelGate(async () => renderPupilEntry()),
   streak: () => renderStreakPage(),
   mistakes: () => renderMistakes(),
+  league: () => renderLeague(),
 };
 
 // Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
@@ -2208,7 +2343,101 @@ function homeQuickActions(hasPlaces) {
       ];
 }
 
+/*
+  Test yechuvchining bosh sahifasi (o'qituvchi emas). Foydalanuvchilarning ko'pi shu: shuning uchun
+  birinchi qatorda test kodi, keyin tugallanmagan va jonli testlar, bugungi progress (seriya, xatolar,
+  liga) va oxirgi natijalar. Boshqa bo'limlar sahifa oxirida ixcham ro'yxatda.
+*/
+function solverCodeHtml() {
+  return `
+    <form class="solver-code" id="home-code-form" autocomplete="off">
+      <label for="home-code-input">Test ishlash</label>
+      <div class="solver-code-row">
+        <input id="home-code-input" placeholder="Test kodi" enterkeyhint="go" autocapitalize="characters" spellcheck="false" />
+        <button class="btn" type="submit">Boshlash</button>
+      </div>
+      <small>Kodni ustozingiz yoki kanal beradi</small>
+    </form>`;
+}
+
+function solverTodayHtml(data) {
+  const streak = data?.streak;
+  const due = data?.mistakes?.due || 0;
+  const league = data?.league;
+  const tile = (action, tone, icon, value, label) => `
+    <button type="button" class="solver-tile ${tone}" data-action="${action}">
+      <span class="solver-tile-icon">${icon}</span>
+      <b>${value}</b>
+      <small>${label}</small>
+    </button>`;
+  return `
+    <div class="solver-today">
+      ${tile("streak", streak?.today_active ? "is-fire" : "is-fire is-idle", phIcon("fire"), streak?.streak || 0, "kun ketma-ket")}
+      ${tile("mistakes", due ? "is-mistake" : "is-mistake is-clear", phIcon("arrows-clockwise"), due, due ? "savol takrorlash" : "takrorlash yo'q")}
+      ${tile(
+        "league",
+        `is-league is-t${league ? league.tier : 0}`,
+        leagueBadgeHtml(league ? league.tier : 0),
+        league ? `${league.rank}-o'rin` : "—",
+        league ? `${escapeHtml(league.tier_name)} ligasi` : "liga"
+      )}
+    </div>`;
+}
+
+function solverRecentHtml(data) {
+  const items = data?.recent || [];
+  if (!items.length) return "";
+  return `
+    <div class="solver-head"><h3>Oxirgi testlarim</h3><button type="button" class="link-button" data-action="student">Hammasi</button></div>
+    <div class="solver-recent">
+      ${items
+        .map(
+          (item) => `
+            <button type="button" class="solver-result" data-recent-id="${item.attempt_id}" data-can-review="${item.can_review ? 1 : 0}">
+              <span class="solver-result-body">
+                <b>${escapeHtml(item.title)}</b>
+                <small>${escapeHtml([item.subject, formatDate(item.finished_at)].filter(Boolean).join(", "))}</small>
+              </span>
+              ${
+                item.percent === null
+                  ? `<span class="solver-score is-wait">Natija test yopilgach</span>`
+                  : `<span class="solver-score${item.percent >= 80 ? " is-good" : item.percent >= 50 ? " is-mid" : " is-low"}">${item.percent}%</span>`
+              }
+            </button>`
+        )
+        .join("")}
+    </div>`;
+}
+
+function solverBodyHtml() {
+  const hasPlaces = Boolean(homeData?.places?.length);
+  const more = [
+    homeCard(ROLE_ICONS.student, "Natijalarim", "Topshirgan va boshlangan testlarim", 'data-action="student"'),
+    homeCard(svgIcon("cap"), "Maktab kabineti", "Baholar, davomat, to'lovlar", 'data-action="pupil-cabinet"'),
+    homeCard(ROLE_ICONS.advisor, "AI maslahatchi", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
+    homeCard(ROLE_ICONS.teacher, "Test tuzish", "O'zingiz test yaratib, ulashing", 'data-action="teacher"'),
+    homeCard(
+      ROLE_ICONS.school,
+      "Ta'lim muassasasi",
+      hasPlaces ? "Yangi muassasa ochish yoki boshqasiga qo'shilish" : "Maktab, o'quv markazi, to'garak",
+      'data-action="school-folder"'
+    ),
+    isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
+  ];
+  return `
+    ${solverCodeHtml()}
+    ${homeResumeHtml(homeData)}
+    ${homeLiveHtml(homeData)}
+    <div class="solver-head"><h3>Bugun</h3></div>
+    ${solverTodayHtml(homeData)}
+    ${solverRecentHtml(homeData)}
+    ${homePlacesHtml(homeData)}
+    <p class="section-label">BOSHQA BO'LIMLAR</p>
+    <div class="home-list">${more.join("")}</div>`;
+}
+
 function homeBodyHtml() {
+  if (!isTeacher) return solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
   // Muassasaga a'zo bo'lmaganlar (asosan o'quvchilar) uchun eng kerakli narsa — test kodi, sahifaning o'zida
@@ -2235,6 +2464,7 @@ function homeBodyHtml() {
   return `
     ${homeStreakHtml(homeData)}
     ${homeMistakesHtml(homeData)}
+    ${homeLeagueHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
     ${codeHtml}
@@ -2272,6 +2502,11 @@ function wireHomeBody(container) {
     guarded(async (event) => {
       const place = event.target.closest("[data-home-place]");
       if (place) return enterInstitution(place.dataset.homePlace);
+      const recent = event.target.closest("[data-recent-id]");
+      if (recent) {
+        if (recent.dataset.canReview === "1") return renderMyAttemptReview(recent.dataset.recentId);
+        return showToast("Natija test yopilgach ochiladi");
+      }
       const resume = event.target.closest("[data-resume-code]");
       if (resume) return withChannelGate(() => startTest(resume.dataset.resumeCode));
       const live = event.target.closest("[data-live-code]");

@@ -154,6 +154,8 @@ class User(Base):
     xp: Mapped[int] = mapped_column(default=0)
     streak_freezes: Mapped[int] = mapped_column(default=0)
     streak_best: Mapped[int] = mapped_column(default=0)
+    # Liga: hozirgi daraja (0 Jo'ja, 1 Chittak, 2 Lochin, 3 Burgut); hafta yakunida o'zgaradi
+    league_tier: Mapped[int] = mapped_column(default=0)
 
 
 def tg_fingerprint(tg_id: int) -> str:
@@ -385,6 +387,32 @@ class MistakeCard(Base):
     last_practiced_at: Mapped[datetime | None] = mapped_column(default=None)
     retired_at: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+LEAGUE_TIERS = ("Jo'ja", "Chittak", "Lochin", "Burgut")
+
+
+class LeagueEntry(Base):
+    """
+    Bir haftalik liga qatnashuvi. Hafta (dushanba–yakshanba, Toshkent vaqti) davomida birinchi XP
+    olgan o'quvchi o'z darajasidagi 30 kishilik guruhga tushadi. Hafta yopilgach guruh bir marta
+    yakunlanadi: final_rank va result (up / down / stay) yoziladi, users.league_tier o'zgaradi.
+    """
+
+    __tablename__ = "league_entries"
+    __table_args__ = (UniqueConstraint("user_id", "week", name="uq_league_user_week"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    week: Mapped[date] = mapped_column(index=True)  # haftaning dushanbasi
+    tier: Mapped[int] = mapped_column(default=0)
+    group_no: Mapped[int] = mapped_column(default=1, index=True)
+    xp: Mapped[int] = mapped_column(default=0)
+    reached_at: Mapped[datetime] = mapped_column(default=utcnow)  # teng XP'da oldin yetgan yuqorida
+    final_rank: Mapped[int | None] = mapped_column(default=None)
+    result: Mapped[str | None] = mapped_column(String(8), default=None)
+    seen: Mapped[bool] = mapped_column(default=False)  # hafta natijasi o'quvchiga ko'rsatildimi
+    joined_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class DailyProgress(Base):

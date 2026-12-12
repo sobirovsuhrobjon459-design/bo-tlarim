@@ -171,6 +171,8 @@ from .database import (
     InviteAcceptIn,
     PositionIn,
     DailyProgress,
+    LEAGUE_TIERS,
+    LeagueEntry,
     MistakeAnswerIn,
     MistakeCard,
     LEAD_SOURCES,
@@ -342,7 +344,8 @@ def _add_missing_columns() -> None:
         },
         "users": {"username": "VARCHAR(64)", "photo_url": "VARCHAR(500)", "deleted_at": "TIMESTAMP",
                   "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE",
-                  "xp": "INTEGER DEFAULT 0", "streak_freezes": "INTEGER DEFAULT 0", "streak_best": "INTEGER DEFAULT 0"},
+                  "xp": "INTEGER DEFAULT 0", "streak_freezes": "INTEGER DEFAULT 0", "streak_best": "INTEGER DEFAULT 0",
+                  "league_tier": "INTEGER DEFAULT 0"},
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP"},
         "school_classes": {
@@ -7936,7 +7939,23 @@ def home_summary(user: User = Depends(get_current_user), db: Session = Depends(g
         "live_tests": live_tests,
         "streak": _home_streak(db, user),
         "mistakes": _home_mistakes(db, user),
+        "league": _home_league(db, user),
+        "recent": _home_recent(db, user),
     }
+
+
+def _home_recent(db: Session, user: User) -> list[dict]:
+    """Oxirgi 3 ta topshirilgan test. Foiz faqat test yopilgach (natija ochilgach) beriladi."""
+    rows = db.execute(
+        select(Attempt, Test).join(Test, Test.id == Attempt.test_id)
+        .where(Attempt.user_id == user.id, Attempt.status == "done", Test.deleted_at.is_(None))
+        .order_by(Attempt.finished_at.desc(), Attempt.id.desc()).limit(3)
+    ).all()
+    return [{
+        "attempt_id": attempt.id, "title": test.title, "subject": test.subject, "finished_at": attempt.finished_at,
+        "can_review": test.status == "closed",
+        "percent": round(attempt.percent or 0) if test.status == "closed" else None,
+    } for attempt, test in rows]
 
 
 def _home_streak(db: Session, user: User) -> dict | None:
@@ -8051,6 +8070,9 @@ def _today_counts(db: Session, user_id: int, today: date) -> tuple[int, int]:
 
 def _credit_task_xp(db: Session, user: User, row: DailyProgress, tasks: list[dict]) -> None:
     """Bajarilgan vazifaning XP'si bir marta beriladi (bit belgilanadi — parallel so'rovda ham ikki marta emas)."""
+    if not any(task["done"] and not row.xp_mask & task["bit"] for task in tasks):
+        return
+    entry = _league_entry(db, user)
     changed = False
     for task in tasks:
         bit = task["bit"]
@@ -8060,7 +8082,7 @@ def _credit_task_xp(db: Session, user: User, row: DailyProgress, tasks: list[dic
             DailyProgress.id == row.id, DailyProgress.xp_mask.op("&")(bit) == 0
         ).values(xp_mask=DailyProgress.xp_mask.op("|")(bit))).rowcount
         if claimed:
-            db.execute(update(User).where(User.id == user.id).values(xp=User.xp + task["xp"]))
+            _add_xp(db, user.id, task["xp"], entry)
         changed = True
     if changed:
         db.commit()
@@ -8140,6 +8162,7 @@ def open_daily_chest(user: User = Depends(get_current_user), db: Session = Depen
     state = _streak_state(db, user)
     if not state["chest"]["ready"]:
         raise HTTPException(status_code=400, detail="Sandiq uchala vazifa bajarilgach ochiladi")
+    entry = _league_entry(db, user)
     xp, freeze = _chest_roll((user.streak_freezes or 0) < STREAK_MAX_FREEZES)
     row = _daily_row(db, user.id, _local_today())
     claimed = db.execute(update(DailyProgress).where(
@@ -8152,7 +8175,7 @@ def open_daily_chest(user: User = Depends(get_current_user), db: Session = Depen
         db.execute(update(User).where(User.id == user.id, User.streak_freezes < STREAK_MAX_FREEZES)
                    .values(streak_freezes=User.streak_freezes + 1))
     else:
-        db.execute(update(User).where(User.id == user.id).values(xp=User.xp + xp))
+        _add_xp(db, user.id, xp, entry)
     db.commit()
     db.refresh(user)
     db.refresh(row)
@@ -8308,6 +8331,8 @@ def answer_mistake(card_id: int, body: MistakeAnswerIn, user: User = Depends(get
     if not question:
         raise HTTPException(status_code=404, detail="Savol o'chirilgan")
     is_correct = body.chosen == (question.correct or "").upper()
+    if is_correct:
+        _add_xp(db, user.id, MISTAKE_XP, _league_entry(db, user))
     days: int | None
     if is_correct:
         if card.stage >= 3:
@@ -8327,6 +8352,168 @@ def answer_mistake(card_id: int, body: MistakeAnswerIn, user: User = Depends(get
     return {"is_correct": is_correct, "correct": question.correct, "correct_text": _option_text(question, question.correct),
             "stage": card.stage, "retired": card.retired_at is not None, "next_days": days,
             "next_label": _mistake_next_label(days)}
+
+
+# ---------- Liga ----------
+#
+# Hafta davomida yig'ilgan XP bo'yicha musobaqa. O'quvchi haftaning birinchi XP'sini olganda o'z darajasidagi
+# (Jo'ja → Chittak → Lochin → Burgut) 30 kishilik guruhga tushadi. Hafta (Toshkent vaqti bilan yakshanba
+# 23:59) yopilgach, guruhning birinchi beshtasi bir daraja ko'tariladi, oxirgi beshtasi tushadi. Kichik guruhda
+# beshta o'rniga uchdan biri. Yakunlash dangasa: o'tgan haftaning guruhi birinchi kerak bo'lganda hisoblanadi.
+
+LEAGUE_GROUP_SIZE = 30
+LEAGUE_MOVE = 5
+MISTAKE_XP = 1  # xatolar mashqida har to'g'ri javob
+
+
+def _week_start(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def _league_moves(size: int) -> tuple[int, int]:
+    """Guruhdan nechta ko'tariladi va nechta tushadi: 30 kishida 5 tadan, kichik guruhda uchdan biri."""
+    up = max(1, min(LEAGUE_MOVE, size // 3)) if size >= 2 else 0
+    down = min(LEAGUE_MOVE, size // 3)
+    return up, down
+
+
+def _league_group_rows(db: Session, week: date, tier: int, group_no: int) -> list[LeagueEntry]:
+    return db.scalars(select(LeagueEntry).where(
+        LeagueEntry.week == week, LeagueEntry.tier == tier, LeagueEntry.group_no == group_no,
+    ).order_by(LeagueEntry.xp.desc(), LeagueEntry.reached_at, LeagueEntry.id)).all()
+
+
+def _settle_league_group(db: Session, week: date, tier: int, group_no: int) -> None:
+    """Yopilgan haftaning guruhini bir marta yakunlaydi: o'rinlar, ko'tarilish va tushish."""
+    rows = _league_group_rows(db, week, tier, group_no)
+    if not rows or all(row.result for row in rows):
+        return
+    up, down = _league_moves(len(rows))
+    top = len(LEAGUE_TIERS) - 1
+    for index, row in enumerate(rows):
+        if row.result:
+            continue
+        result = "stay"
+        if index < up and tier < top:
+            result = "up"
+        elif index >= len(rows) - down and tier > 0:
+            result = "down"
+        claimed = db.execute(update(LeagueEntry).where(LeagueEntry.id == row.id, LeagueEntry.result.is_(None))
+                             .values(result=result, final_rank=index + 1)).rowcount
+        if claimed and result != "stay":
+            db.execute(update(User).where(User.id == row.user_id)
+                       .values(league_tier=tier + (1 if result == "up" else -1)))
+    db.commit()
+
+
+def _settle_past_leagues(db: Session, user_id: int, week: date) -> None:
+    """O'quvchining o'tgan haftalardagi yakunlanmagan guruhlari (eskisidan boshlab)."""
+    pending = db.execute(select(LeagueEntry.week, LeagueEntry.tier, LeagueEntry.group_no).where(
+        LeagueEntry.user_id == user_id, LeagueEntry.week < week, LeagueEntry.result.is_(None),
+    ).order_by(LeagueEntry.week)).all()
+    for past_week, tier, group_no in pending:
+        _settle_league_group(db, past_week, tier, group_no)
+
+
+def _league_entry(db: Session, user: User, create: bool = True) -> LeagueEntry | None:
+    """Shu haftaning liga yozuvi; yo'q bo'lsa (create) — o'tganlarini yakunlab, bo'sh joyi bor guruhga qo'shadi."""
+    week = _week_start(_local_today())
+    entry = db.scalar(select(LeagueEntry).where(LeagueEntry.user_id == user.id, LeagueEntry.week == week))
+    if entry or not create:
+        return entry
+    _settle_past_leagues(db, user.id, week)
+    db.refresh(user)
+    tier = min(max(user.league_tier or 0, 0), len(LEAGUE_TIERS) - 1)
+    sizes = db.execute(select(LeagueEntry.group_no, func.count(LeagueEntry.id)).where(
+        LeagueEntry.week == week, LeagueEntry.tier == tier,
+    ).group_by(LeagueEntry.group_no).order_by(LeagueEntry.group_no)).all()
+    open_groups = [group for group, size in sizes if size < LEAGUE_GROUP_SIZE]
+    group_no = open_groups[-1] if open_groups else (sizes[-1][0] + 1 if sizes else 1)
+    db.add(LeagueEntry(user_id=user.id, week=week, tier=tier, group_no=group_no))
+    try:
+        db.commit()
+    except IntegrityError:  # parallel so'rov allaqachon qo'shib qo'ygan
+        db.rollback()
+    return db.scalar(select(LeagueEntry).where(LeagueEntry.user_id == user.id, LeagueEntry.week == week))
+
+
+def _add_xp(db: Session, user_id: int, amount: int, entry: LeagueEntry | None) -> None:
+    """XP beradi: umumiy hisobga va shu haftaning ligasiga. Commit chaqiruvchida."""
+    if amount <= 0:
+        return
+    db.execute(update(User).where(User.id == user_id).values(xp=User.xp + amount))
+    if entry:
+        db.execute(update(LeagueEntry).where(LeagueEntry.id == entry.id)
+                   .values(xp=LeagueEntry.xp + amount, reached_at=utcnow()))
+
+
+def _league_name(full_name: str | None) -> str:
+    """Reytingda ism qisqa: «Malika Karimova» → «Malika K.»."""
+    parts = (full_name or "").split()
+    if not parts:
+        return "O'quvchi"
+    return f"{parts[0]} {parts[1][0]}." if len(parts) > 1 and parts[1] else parts[0]
+
+
+def _league_ends_at(week: date) -> datetime:
+    """Hafta yopiladigan payt (keyingi dushanba 00:00, Toshkent) — UTC'da."""
+    return datetime.combine(week + timedelta(days=7), datetime.min.time()) - TASHKENT_OFFSET
+
+
+def _home_league(db: Session, user: User) -> dict | None:
+    entry = _league_entry(db, user, create=False)
+    if not entry:
+        return None
+    rows = _league_group_rows(db, entry.week, entry.tier, entry.group_no)
+    rank = next((index + 1 for index, row in enumerate(rows) if row.id == entry.id), len(rows))
+    return {"tier": entry.tier, "tier_name": LEAGUE_TIERS[entry.tier], "rank": rank, "size": len(rows),
+            "week_xp": entry.xp or 0}
+
+
+@app.get("/api/league")
+def my_league(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Liga sahifasi: daraja, guruhdagi reyting va o'tgan hafta natijasi (bir marta ko'rsatiladi)."""
+    week = _week_start(_local_today())
+    _settle_past_leagues(db, user.id, week)
+    db.refresh(user)
+    last = None
+    previous = db.scalar(select(LeagueEntry).where(
+        LeagueEntry.user_id == user.id, LeagueEntry.week < week, LeagueEntry.result.is_not(None),
+        LeagueEntry.seen.is_(False),
+    ).order_by(LeagueEntry.week.desc()))
+    if previous:
+        to_tier = previous.tier + {"up": 1, "down": -1}.get(previous.result, 0)
+        last = {"result": previous.result, "rank": previous.final_rank, "xp": previous.xp or 0,
+                "from": LEAGUE_TIERS[previous.tier], "to": LEAGUE_TIERS[to_tier]}
+        db.execute(update(LeagueEntry).where(LeagueEntry.user_id == user.id, LeagueEntry.week < week)
+                   .values(seen=True))
+        db.commit()
+
+    entry = _league_entry(db, user, create=False)
+    tier = entry.tier if entry else min(user.league_tier or 0, len(LEAGUE_TIERS) - 1)
+    payload = {
+        "tier": tier, "tiers": list(LEAGUE_TIERS), "joined": bool(entry), "week_xp": entry.xp if entry else 0,
+        "ends_at": _league_ends_at(week).isoformat() + "Z", "last": last,
+        "rank": None, "size": 0, "up": 0, "down": 0, "rows": [],
+        "xp_rules": [{"title": title, "xp": xp} for _, _, xp, title, _ in STREAK_TASKS]
+                    + [{"title": "Kunlik sandiq", "xp": "30–80"}, {"title": "Xatolar mashqida to'g'ri javob", "xp": MISTAKE_XP}],
+    }
+    if not entry:
+        return payload
+    rows = _league_group_rows(db, entry.week, entry.tier, entry.group_no)
+    names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_([row.user_id for row in rows]))).all())
+    up, down = _league_moves(len(rows))
+    if entry.tier >= len(LEAGUE_TIERS) - 1:
+        up = 0
+    if entry.tier == 0:
+        down = 0
+    payload.update(rank=next(index + 1 for index, row in enumerate(rows) if row.id == entry.id),
+                   size=len(rows), up=up, down=down, rows=[
+                       {"rank": index + 1, "name": "Siz" if row.user_id == user.id else _league_name(names.get(row.user_id)),
+                        "xp": row.xp or 0, "me": row.user_id == user.id,
+                        "zone": "up" if index < up else "down" if index >= len(rows) - down else None}
+                       for index, row in enumerate(rows)])
+    return payload
 
 
 @app.get("/api/me/attempts/{attempt_id}/review")
