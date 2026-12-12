@@ -171,6 +171,8 @@ from .database import (
     InviteAcceptIn,
     PositionIn,
     DailyProgress,
+    MistakeAnswerIn,
+    MistakeCard,
     LEAD_SOURCES,
     LEAD_STAGES,
     Lead,
@@ -7933,6 +7935,7 @@ def home_summary(user: User = Depends(get_current_user), db: Session = Depends(g
         "in_progress": in_progress,
         "live_tests": live_tests,
         "streak": _home_streak(db, user),
+        "mistakes": _home_mistakes(db, user),
     }
 
 
@@ -8154,6 +8157,176 @@ def open_daily_chest(user: User = Depends(get_current_user), db: Session = Depen
     db.refresh(user)
     db.refresh(row)
     return {"xp": xp, "freeze": freeze, "state": _streak_state(db, user)}
+
+
+# ---------- Xatolar ustida mashq ----------
+#
+# O'quvchi yakunlangan (natijasi ochilgan) «full» testda xato qilgan savollar kartaga aylanadi va zinapoya
+# bo'yicha qaytib keladi: xato → ertaga, to'g'ri → 3 kun, yana → 7 kun, yana → «o'zlashtirildi» (30 kundan
+# keyin bir marta tekshiriladi). Xato — boshiga. «Key» testlarda savol matni yo'q — ular mashqqa kirmaydi.
+
+MISTAKE_NEXT_DAYS = {0: 1, 1: 3, 2: 7, 3: 30}  # bosqich → necha kundan keyin qaytadi
+MISTAKE_SESSION = 15
+
+
+def _mistake_next_label(days: int | None) -> str:
+    if days is None:
+        return "navbatdan chiqdi"
+    return "ertaga" if days == 1 else f"{days} kundan keyin"
+
+
+def _sync_mistakes(db: Session, user: User) -> None:
+    """Yangi yakunlangan testlardagi xatolarni kartaga qo'shadi (bir savol — bir karta)."""
+    known = select(MistakeCard.question_id).where(MistakeCard.user_id == user.id)
+    rows = db.execute(
+        select(StudentAnswer.question_ref, StudentAnswer.chosen, Attempt.test_id, Attempt.finished_at)
+        .join(Attempt, Attempt.id == StudentAnswer.attempt_id)
+        .join(Test, Test.id == Attempt.test_id)
+        .join(Question, (Question.id == StudentAnswer.question_ref) & (Question.test_id == Attempt.test_id))
+        .where(Attempt.user_id == user.id, Attempt.status == "done", Test.mode == "full", Test.status == "closed",
+               Test.deleted_at.is_(None), StudentAnswer.is_correct.is_(False),
+               StudentAnswer.question_ref.not_in(known))
+        .order_by(Attempt.finished_at)
+    ).all()
+    if not rows:
+        return
+    seen: set[int] = set()
+    for question_id, chosen, test_id, finished_at in rows:
+        if question_id in seen:
+            continue
+        seen.add(question_id)
+        finished = ((finished_at or utcnow()) + TASHKENT_OFFSET).date()
+        db.add(MistakeCard(user_id=user.id, question_id=question_id, test_id=test_id, stage=0,
+                           due_on=finished + timedelta(days=1), first_chosen=(chosen or "")[:10] or None))
+    try:
+        db.commit()
+    except IntegrityError:  # parallel so'rov allaqachon qo'shgan
+        db.rollback()
+
+
+def _home_mistakes(db: Session, user: User) -> dict | None:
+    _sync_mistakes(db, user)
+    today = _local_today()
+    due = db.scalar(select(func.count(MistakeCard.id)).where(
+        MistakeCard.user_id == user.id, MistakeCard.retired_at.is_(None), MistakeCard.due_on <= today)) or 0
+    return {"due": due} if due else None
+
+
+def _option_text(question: Question, letter: str | None) -> str:
+    return getattr(question, (letter or "").lower(), "") if letter and letter.upper() in "ABCD" and len(letter) == 1 else ""
+
+
+@app.get("/api/mistakes")
+def my_mistakes(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Xatolar ustida mashq: bugungi navbat, zinapoya holati, mavzular va oxirgi xato."""
+    _sync_mistakes(db, user)
+    today = _local_today()
+    cards = db.scalars(select(MistakeCard).where(MistakeCard.user_id == user.id)).all()
+    active = [card for card in cards if card.retired_at is None]
+    due = [card for card in active if card.due_on and card.due_on <= today]
+    later = sorted(card.due_on for card in active if card.due_on and card.due_on > today)
+    mastered = sum(1 for card in cards if card.retired_at is not None or card.stage >= 3)
+
+    tests = {test.id: test for test in db.scalars(select(Test).where(Test.id.in_({card.test_id for card in cards}))).all()} if cards else {}
+    topics: dict[str, dict] = {}
+    for card in cards:
+        test = tests.get(card.test_id)
+        name = ((test.topic or "").strip() or test.title) if test else "Test"
+        row = topics.setdefault(name, {"name": name, "subject": test.subject if test else "", "total": 0, "mastered": 0})
+        row["total"] += 1
+        row["mastered"] += card.retired_at is not None or card.stage >= 3
+    topic_rows = sorted(({**row, "open": row["total"] - row["mastered"],
+                          "percent": round(row["mastered"] * 100 / row["total"])} for row in topics.values()),
+                        key=lambda row: (row["percent"], -row["total"]))[:8]
+
+    last = None
+    newest = max(cards, key=lambda card: card.created_at, default=None)
+    if newest:
+        question = db.get(Question, newest.question_id)
+        test = tests.get(newest.test_id)
+        if question:
+            last = {"test_title": test.title if test else "", "created_at": newest.created_at, "text": question.text,
+                    "chosen": newest.first_chosen, "chosen_text": _option_text(question, newest.first_chosen),
+                    "correct": question.correct, "correct_text": _option_text(question, question.correct)}
+
+    key_mistakes = db.scalar(
+        select(func.count(StudentAnswer.id)).join(Attempt, Attempt.id == StudentAnswer.attempt_id)
+        .join(Test, Test.id == Attempt.test_id)
+        .where(Attempt.user_id == user.id, Attempt.status == "done", Test.mode == "key", Test.status == "closed",
+               Test.deleted_at.is_(None), StudentAnswer.is_correct.is_(False))
+    ) or 0
+    return {
+        "due": len(due),
+        "new": sum(1 for card in due if card.stage == 0),
+        "returning": sum(1 for card in due if card.stage > 0),
+        "mastered": mastered,
+        "total": len(cards),
+        "in_queue": len(active),
+        # Zinapoya: har pog'onada nechta savol turibdi (3 — o'zlashtirildi, 30 kundan keyin tekshiriladi)
+        "stages": [sum(1 for card in active if card.stage == stage) for stage in range(4)],
+        "retired": sum(1 for card in cards if card.retired_at is not None),
+        "minutes": max(1, round(min(len(due), MISTAKE_SESSION) * 0.8)) if due else 0,
+        "next_due": later[0] if later else None,
+        "next_label": _mistake_next_label((later[0] - today).days) if later else None,
+        "topics": topic_rows,
+        "last": last,
+        "key_mistakes": key_mistakes,
+    }
+
+
+@app.get("/api/mistakes/practice")
+def mistakes_practice(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bugungi mashq: vaqti kelgan savollar (to'g'ri javobsiz — u javobdan keyin ochiladi)."""
+    _sync_mistakes(db, user)
+    cards = db.scalars(
+        select(MistakeCard).where(MistakeCard.user_id == user.id, MistakeCard.retired_at.is_(None),
+                                  MistakeCard.due_on <= _local_today())
+        .order_by(MistakeCard.stage, MistakeCard.due_on, MistakeCard.id).limit(MISTAKE_SESSION)
+    ).all()
+    items = []
+    for card in cards:
+        question = db.get(Question, card.question_id)
+        test = db.get(Test, card.test_id)
+        if not question:
+            continue
+        items.append({"id": card.id, "stage": card.stage, "test_title": test.title if test else "",
+                      "subject": test.subject if test else "", "text": question.text,
+                      "options": {letter: _option_text(question, letter) for letter in "ABCD"}})
+    return {"items": items}
+
+
+@app.post("/api/mistakes/{card_id}/answer")
+def answer_mistake(card_id: int, body: MistakeAnswerIn, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    card = db.get(MistakeCard, card_id)
+    if not card or card.user_id != user.id or card.retired_at is not None:
+        raise HTTPException(status_code=404, detail="Savol topilmadi")
+    today = _local_today()
+    if card.due_on and card.due_on > today:
+        raise HTTPException(status_code=409, detail="Bu savolning vaqti hali kelmagan")
+    question = db.get(Question, card.question_id)
+    if not question:
+        raise HTTPException(status_code=404, detail="Savol o'chirilgan")
+    is_correct = body.chosen == (question.correct or "").upper()
+    days: int | None
+    if is_correct:
+        if card.stage >= 3:
+            card.retired_at, card.due_on, days = utcnow(), None, None
+        else:
+            card.stage += 1
+            days = MISTAKE_NEXT_DAYS[card.stage]
+            card.due_on = today + timedelta(days=days)
+    else:
+        card.stage, card.wrong_count = 0, (card.wrong_count or 0) + 1
+        days = MISTAKE_NEXT_DAYS[0]
+        card.due_on = today + timedelta(days=days)
+    card.practiced = (card.practiced or 0) + 1
+    card.last_practiced_at = utcnow()
+    db.commit()
+    _mark_reviewed(db, user)  # kunlik vazifa: «xatolarni ko'rib chiqing»
+    return {"is_correct": is_correct, "correct": question.correct, "correct_text": _option_text(question, question.correct),
+            "stage": card.stage, "retired": card.retired_at is not None, "next_days": days,
+            "next_label": _mistake_next_label(days)}
 
 
 @app.get("/api/me/attempts/{attempt_id}/review")

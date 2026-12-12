@@ -1842,7 +1842,7 @@ async function renderStreakPage() {
   const next = !tasks.test?.done || !tasks.answers?.done
     ? { id: "streak-next-test", label: "Test ishlash" }
     : !tasks.review?.done
-      ? { id: "streak-next-review", label: "Natijalarimni ko'rish" }
+      ? { id: "streak-next-review", label: "Xatolar ustida mashq" }
       : null;
 
   showPage(`
@@ -1878,7 +1878,7 @@ async function renderStreakPage() {
 
   document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
   document.getElementById("streak-next-test")?.addEventListener("click", () => renderTestCodeSearch());
-  document.getElementById("streak-next-review")?.addEventListener("click", guarded(renderStudentHome));
+  document.getElementById("streak-next-review")?.addEventListener("click", guarded(renderMistakes));
   document.getElementById("open-chest-button")?.addEventListener(
     "click",
     guarded(async () => {
@@ -1941,6 +1941,235 @@ function homePlacesHtml(data) {
 }
 
 // Bosh sahifa tugmalari: data-action → nima ochiladi (birinchi kirishda kanal obunasi so'raladi)
+/* ---------- Xatolar ustida mashq ----------
+  Xato qilingan savollar zinapoya bo'yicha qaytadi: xato → ertaga, to'g'ri → 3 kun, yana → 7 kun,
+  yana → «o'zlashtirildi» (30 kundan keyin bir marta tekshiriladi). Sahifaning asosiy belgisi — shu zinapoya:
+  har pog'onada hozir nechta savol turgani ko'rinadi. Ma'lumot: /api/mistakes, mashq: /api/mistakes/practice.
+*/
+const MISTAKE_STEPS = [
+  { name: "Xato", when: "ertaga" },
+  { name: "To'g'ri", when: "3 kundan keyin" },
+  { name: "Yana to'g'ri", when: "7 kundan keyin" },
+  { name: "O'zlashtirildi", when: "30 kun dam" },
+];
+let mistakeSession = null;
+
+function homeMistakesHtml(data) {
+  const due = data?.mistakes?.due;
+  if (!due) return "";
+  return `
+    <button type="button" class="mistake-home" data-action="mistakes">
+      <span class="mistake-home-stack" aria-hidden="true"><i></i><i></i><i>${due}</i></span>
+      <span class="mistake-home-body"><b>Xatolar ustida mashq</b><small>Bugun ${due} ta savol qaytib keldi</small></span>
+      <span class="mistake-home-go" aria-hidden="true">›</span>
+    </button>`;
+}
+
+function mistakeLadderHtml(stages, active = null) {
+  const max = Math.max(1, ...stages);
+  return `
+    <ol class="ladder" aria-label="Savol qachon qaytib keladi">
+      ${MISTAKE_STEPS.map(
+        (step, index) => `
+          <li class="ladder-step is-s${index}${active === index ? " is-active" : ""}" style="--i:${index}">
+            <span class="ladder-count${stages[index] ? "" : " is-zero"}">${stages[index]}</span>
+            <span class="ladder-block" style="--fill:${Math.round((stages[index] / max) * 100)}%"></span>
+            <b>${step.name}</b>
+            <small>${step.when}</small>
+          </li>`
+      ).join("")}
+    </ol>`;
+}
+
+async function renderMistakes() {
+  const data = await api("/api/mistakes");
+  if (!data.total) {
+    showPage(`
+      ${pageHeader("Xatolar ustida mashq")}
+      <section class="mistake-empty">
+        ${mistakeLadderHtml([0, 0, 0, 0])}
+        <h3>Hali xato yig'ilmagan</h3>
+        <p>Test ishlang: xato qilgan savollaringiz shu yerga tushadi va kerakli kunda qayta so'raladi. Uch marta to'g'ri topsangiz, savol o'zlashtirilgan hisoblanadi.</p>
+        ${
+          data.key_mistakes
+            ? `<p class="cm-hint">Kalit bilan tuzilgan testlarda savol matni ilovada saqlanmaydi, shuning uchun ularning ${data.key_mistakes} ta xatosi bu yerga tushmaydi. Ularni natija sahifasida ko'ring.</p>`
+            : ""
+        }
+        <button class="btn" id="mistakes-go-test">Test ishlash</button>
+      </section>
+    `);
+    document.querySelector('[data-action="back"]').addEventListener("click", () => loadHome());
+    document.getElementById("mistakes-go-test").addEventListener("click", () => renderTestCodeSearch());
+    return;
+  }
+
+  const last = data.last;
+  showPage(`
+    ${pageHeader("Xatolar ustida mashq")}
+    <section class="mistake-hero${data.due ? "" : " is-rest"}">
+      ${
+        data.due
+          ? `<p class="mistake-hero-kicker">Bugun takrorlash uchun</p>
+             <div class="mistake-hero-count"><b>${data.due}</b><span>savol</span></div>
+             <p class="mistake-hero-split">${data.new ? `${data.new} ta yangi xato` : ""}${data.new && data.returning ? ", " : ""}${
+               data.returning ? `${data.returning} tasining vaqti keldi` : ""
+             }</p>
+             <button class="btn mistake-start" id="mistakes-start">Boshlash<small>taxminan ${data.minutes} daqiqa</small></button>`
+          : `<p class="mistake-hero-kicker">Bugungi takrorlash tugadi</p>
+             <div class="mistake-hero-count"><b>0</b><span>savol</span></div>
+             <p class="mistake-hero-split">${data.next_label ? `Keyingi savol ${escapeHtml(data.next_label)} qaytadi` : "Navbatda savol yo'q"}</p>`
+      }
+    </section>
+
+    <section class="cm-card">
+      <div class="cm-card-head"><h3>Savol qachon qaytib keladi</h3><span>${data.in_queue} ta navbatda</span></div>
+      ${mistakeLadderHtml(data.stages)}
+      <p class="cm-hint">Xato qilsangiz, savol zinapoya boshiga qaytadi.${data.retired ? ` ${data.retired} ta savol butunlay o'zlashtirildi.` : ""}</p>
+    </section>
+
+    ${
+      data.topics.length
+        ? `<section class="cm-card">
+             <div class="cm-card-head"><h3>Mavzular bo'yicha</h3><span>o'zlashtirildi</span></div>
+             ${data.topics
+               .map(
+                 (topic) => `
+                   <div class="topic-row">
+                     <span class="topic-name"><b>${escapeHtml(topic.name)}</b><small>${topic.open ? `${topic.open} ta xato qoldi` : "Toza"}</small></span>
+                     <span class="topic-meter${topic.percent >= 80 ? " is-good" : topic.percent >= 50 ? " is-mid" : ""}" style="--w:${topic.percent}%"></span>
+                     <b class="topic-percent">${topic.percent}%</b>
+                   </div>`
+               )
+               .join("")}
+           </section>`
+        : ""
+    }
+
+    ${
+      last
+        ? `<section class="cm-card mistake-last">
+             <div class="cm-card-head"><h3>Oxirgi xato</h3><span>${escapeHtml(last.test_title)}</span></div>
+             <p class="mistake-last-text">${escapeHtml(last.text)}</p>
+             <div class="mistake-answer is-wrong"><span>Siz</span><b>${last.chosen ? `${escapeHtml(last.chosen)}) ${escapeHtml(last.chosen_text)}` : "Javob berilmagan"}</b></div>
+             <div class="mistake-answer is-right"><span>To'g'ri</span><b>${escapeHtml(last.correct)}) ${escapeHtml(last.correct_text)}</b></div>
+           </section>`
+        : ""
+    }
+  `);
+  document.querySelector('[data-action="back"]').addEventListener("click", () => loadHome());
+  document.getElementById("mistakes-start")?.addEventListener("click", guarded(startMistakeSession));
+}
+
+async function startMistakeSession() {
+  const { items } = await api("/api/mistakes/practice");
+  if (!items.length) {
+    showToast("Bugun takrorlanadigan savol qolmadi");
+    await renderMistakes();
+    return;
+  }
+  mistakeSession = { items, index: 0, right: 0, mastered: 0, answered: false };
+  renderMistakeQuestion();
+}
+
+function renderMistakeQuestion() {
+  const session = mistakeSession;
+  const item = session.items[session.index];
+  const total = session.items.length;
+  showPage(`
+    <div class="drill">
+      <div class="drill-top">
+        <button type="button" class="drill-close" id="drill-close" aria-label="Mashqni to'xtatish">✕</button>
+        <div class="drill-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${session.index}">
+          <span style="width:${Math.round((session.index / total) * 100)}%"></span>
+        </div>
+        <b class="drill-count">${session.index + 1}/${total}</b>
+      </div>
+      <p class="drill-source">${escapeHtml([item.subject, item.test_title].filter(Boolean).join(", "))}</p>
+      <h2 class="drill-question">${escapeHtml(item.text)}</h2>
+      <div class="drill-options" id="drill-options">
+        ${["A", "B", "C", "D"]
+          .map(
+            (letter) => `
+              <button type="button" class="drill-option" data-letter="${letter}">
+                <span class="drill-letter">${letter}</span><span class="drill-text">${escapeHtml(item.options[letter])}</span>
+              </button>`
+          )
+          .join("")}
+      </div>
+      <div id="drill-feedback" aria-live="polite"></div>
+    </div>
+  `);
+  document.getElementById("drill-close").addEventListener("click", guarded(renderMistakes));
+  const buttons = [...document.querySelectorAll(".drill-option")];
+  buttons.forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        if (session.answered) return;
+        session.answered = true;
+        buttons.forEach((other) => (other.disabled = true));
+        let result;
+        try {
+          result = await api(`/api/mistakes/${item.id}/answer`, { method: "POST", body: { chosen: button.dataset.letter } });
+        } catch (error) {
+          session.answered = false;
+          buttons.forEach((other) => (other.disabled = false));
+          throw error;
+        }
+        if (result.is_correct) session.right += 1;
+        if (result.retired || (result.is_correct && result.stage === 3)) session.mastered += 1;
+        buttons.forEach((other) => {
+          if (other.dataset.letter === result.correct) other.classList.add("is-right");
+          else if (other === button) other.classList.add("is-wrong");
+          else other.classList.add("is-dim");
+        });
+        const isLast = session.index === total - 1;
+        const stageIndex = result.retired ? 3 : result.stage;
+        document.getElementById("drill-feedback").innerHTML = `
+          <div class="drill-feedback ${result.is_correct ? "is-right" : "is-wrong"}">
+            <b>${result.is_correct ? (result.retired ? "To'g'ri. Savol butunlay o'zlashtirildi" : "To'g'ri") : `To'g'ri javob: ${escapeHtml(result.correct)}) ${escapeHtml(result.correct_text)}`}</b>
+            <small>${result.retired ? "Endi bu savol qaytib kelmaydi." : `Bu savol ${escapeHtml(result.next_label)} yana so'raladi.`}</small>
+            <div class="drill-steps" aria-hidden="true">${MISTAKE_STEPS.map((_, index) => `<i class="${index <= stageIndex ? "is-on" : ""}${index === stageIndex ? " is-now" : ""}"></i>`).join("")}</div>
+          </div>
+          <button class="btn" id="drill-next">${isLast ? "Natijani ko'rish" : "Keyingi savol"}</button>`;
+        document.getElementById("drill-next").addEventListener("click", async () => {
+          if (isLast) {
+            await renderMistakeSummary();
+            return;
+          }
+          session.index += 1;
+          session.answered = false;
+          renderMistakeQuestion();
+        });
+        document.getElementById("drill-next").focus();
+      })
+    )
+  );
+}
+
+async function renderMistakeSummary() {
+  const session = mistakeSession;
+  const total = session.items.length;
+  const wrong = total - session.right;
+  homeData = null; // bosh sahifadagi «Bugun N savol» kartasi yangilansin
+  const after = await api("/api/mistakes").catch(() => null);
+  showPage(`
+    <section class="drill-done">
+      <div class="drill-done-score"><b>${session.right}</b><span>/ ${total}</span></div>
+      <h2>${session.right === total ? "Hammasi to'g'ri" : "Mashq tugadi"}</h2>
+      <p>${session.right ? `${session.right} ta savol zinapoyada bir pog'ona ko'tarildi.` : ""} ${
+        wrong ? `${wrong} tasi ertaga yana so'raladi.` : "Ertaga yangi savollar keladi."
+      }${session.mastered ? ` ${session.mastered} ta savol o'zlashtirildi.` : ""}</p>
+      ${after ? `<div class="drill-done-ladder">${mistakeLadderHtml(after.stages)}</div>` : ""}
+      <button class="btn" id="drill-back">Xatolar sahifasi</button>
+      <button class="btn btn-ghost" id="drill-home">Bosh sahifa</button>
+    </section>
+  `);
+  mistakeSession = null;
+  document.getElementById("drill-back").addEventListener("click", guarded(renderMistakes));
+  document.getElementById("drill-home").addEventListener("click", () => loadHome());
+}
+
 const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
   teacher: () => withChannelGate(enterTeacherArea),
@@ -1952,6 +2181,7 @@ const HOME_ACTIONS = {
   "test-code": () => withChannelGate(async () => renderTestCodeSearch()),
   "pupil-cabinet": () => withChannelGate(async () => renderPupilEntry()),
   streak: () => renderStreakPage(),
+  mistakes: () => renderMistakes(),
 };
 
 // Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
@@ -2004,6 +2234,7 @@ function homeBodyHtml() {
   ];
   return `
     ${homeStreakHtml(homeData)}
+    ${homeMistakesHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
     ${codeHtml}

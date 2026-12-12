@@ -363,6 +363,30 @@ class LiveRegistration(Base):
     reminded_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
+class MistakeCard(Base):
+    """
+    Xatolar ustida mashq: o'quvchi xato qilgan savol (faqat savol matni bazada bo'lgan «full» testlarda).
+    Zinapoya: xato → ertaga; to'g'ri → 3 kun; yana to'g'ri → 7 kun; yana → «o'zlashtirildi», 30 kundan keyin
+    bir marta tekshiriladi va to'g'ri bo'lsa navbatdan chiqadi (retired_at). Xato — zinapoya boshiga qaytadi.
+    """
+
+    __tablename__ = "mistake_cards"
+    __table_args__ = (UniqueConstraint("user_id", "question_id", name="uq_mistake_user_question"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id"), index=True)
+    test_id: Mapped[int] = mapped_column(index=True)
+    stage: Mapped[int] = mapped_column(default=0)  # 0 — yangi xato, 1 — 3 kun, 2 — 7 kun, 3 — o'zlashtirildi
+    due_on: Mapped[date | None] = mapped_column(default=None, index=True)
+    first_chosen: Mapped[str | None] = mapped_column(String(10), default=None)  # testda belgilagani
+    wrong_count: Mapped[int] = mapped_column(default=1)
+    practiced: Mapped[int] = mapped_column(default=0)
+    last_practiced_at: Mapped[datetime | None] = mapped_column(default=None)
+    retired_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class DailyProgress(Base):
     """
     O'quvchining bir kunlik (Toshkent vaqti) maqsad yozuvi.
@@ -2710,6 +2734,10 @@ class ExpenseIn(BaseModel):
     spent_on: date = Field(default_factory=date.today)
     note: str = Field(default="", max_length=300)
     staff_user_id: int | None = None
+
+
+class MistakeAnswerIn(BaseModel):
+    chosen: Literal["A", "B", "C", "D"]
 
 
 class FreezeIn(BaseModel):
