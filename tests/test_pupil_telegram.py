@@ -86,6 +86,8 @@ def test_telegram_ulash_va_eslatmalar(monkeypatch):
     sent.clear()
     evening = datetime.combine(local_today, time(19, 0)) - timedelta(hours=5)
     main._pupil_reminders_once(evening)
+    # Test yakshanba kuni ishlasa, 19:00 da haftalik hisobot ham ketadi — u alohida testda tekshiriladi
+    sent[:] = [message for message in sent if "Haftalik hisobot" not in message[1]]
     assert len(sent) == 2 and "Ertaga muddat tugaydi" in sent[0][1] and "«Tenglamalar»" in sent[0][1]
     sent.clear()
     main._pupil_reminders_once(evening + timedelta(minutes=5))
