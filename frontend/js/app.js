@@ -2560,126 +2560,6 @@ async function renderTeacherToday() {
   );
 }
 
-/* ---------- Kanal avtopiloti: bot o'qituvchi kanaliga har kuni savol va javob joylaydi ----------
-   Ma'lumot: /api/channel-autopilot (GET — holat, POST — ulash, PUT — sozlama, DELETE — uzish). */
-
-async function renderAutopilot() {
-  const data = await api("/api/channel-autopilot");
-  if (!data.connected) {
-    showPage(`
-      ${pageHeader("Kanal avtopiloti")}
-      <section class="autopilot-intro">
-        <b>Kanalingiz har kuni o'zi jonlanadi</b>
-        <p>Bot har kuni ${data.question_time} da «Kun savoli»ni tugmali variantlar bilan joylaydi, ${data.answer_time} da esa
-           to'g'ri javobni, nechta kishi javob berganini va birinchi topganlarni e'lon qiladi.</p>
-      </section>
-      <p class="section-label">ULASH — 2 QADAM</p>
-      <div class="panel autopilot-steps">
-        <p><i>1</i><span>Kanal sozlamalarida <b>Administratorlar → Admin qo'shish</b> bo'limidan Chittak botini qo'shing va
-          unga <b>«Xabar yozish»</b> huquqini bering.</span></p>
-        <p><i>2</i><span>Kanal manzilini yozing:</span></p>
-        <form id="autopilot-form" class="autopilot-form" autocomplete="off">
-          <input class="input" id="autopilot-channel" placeholder="@kanalingiz yoki t.me/kanalingiz" autocapitalize="off" spellcheck="false" />
-          <button class="btn" type="submit">Ulash</button>
-        </form>
-      </div>
-    `);
-    document.getElementById("autopilot-form").addEventListener(
-      "submit",
-      guarded(async (event) => {
-        event.preventDefault();
-        await api("/api/channel-autopilot", { method: "POST", body: { channel: document.getElementById("autopilot-channel").value } });
-        showToast("✅ Kanal ulandi");
-        await renderAutopilot();
-      })
-    );
-    return;
-  }
-  const channelName = data.channel.username ? `@${data.channel.username}` : data.channel.title;
-  const row = (name, time, title, note) => `
-    <label class="autopilot-row">
-      <span class="autopilot-time">${time}</span>
-      <span class="autopilot-row-body"><b>${title}</b><small>${note}</small></span>
-      <input type="checkbox" class="tg-switch" data-autopilot="${name}" ${data[name] ? "checked" : ""} />
-    </label>`;
-  showPage(`
-    ${pageHeader("Kanal avtopiloti")}
-    <div class="panel autopilot-channel">
-      <span class="autopilot-avatar">${escapeHtml(initialsOf(data.channel.title))}</span>
-      <span class="autopilot-row-body"><b>${escapeHtml(channelName)}</b><small>${
-        data.paused ? "To'xtatilgan" : "Bot kanalda admin · har kuni avtomatik post"
-      }</small></span>
-      <span class="ttoday-chip${data.paused ? "" : " is-ok"}">${data.paused ? "Pauza" : "Yoqilgan"}</span>
-    </div>
-
-    <p class="section-label">JADVAL</p>
-    <div class="panel autopilot-list">
-      ${row("daily_question", data.question_time, "Kun savoli", "Har kuni · 4 ta tugmali variant")}
-      ${row("evening_answer", data.answer_time, "Javob va kim topdi", "Har kuni · savolga javob sifatida")}
-    </div>
-
-    <p class="section-label">MAVZU</p>
-    <select class="input" id="autopilot-topic">
-      ${Object.entries(data.topics)
-        .map(([key, label]) => `<option value="${key}" ${key === data.topic ? "selected" : ""}>${escapeHtml(label)}</option>`)
-        .join("")}
-    </select>
-
-    <p class="section-label">KANALDA SHUNDAY KO'RINADI</p>
-    <div class="autopilot-preview">
-      <div class="autopilot-bubble">
-        <small>${escapeHtml(data.preview.title)}</small>
-        <p>${escapeHtml(data.preview.text)}</p>
-        <i>Javob ${data.answer_time} da</i>
-      </div>
-      <div class="autopilot-options">${data.preview.options.map((option) => `<span>${escapeHtml(option)}</span>`).join("")}</div>
-      <div class="autopilot-open">📲 Chittak'da mashq qilish</div>
-    </div>
-
-    ${
-      data.recent.length
-        ? `<p class="section-label">OXIRGI SAVOLLAR</p>
-           <div class="panel autopilot-list">
-             ${data.recent
-               .map(
-                 (item) => `
-                   <div class="autopilot-row">
-                     <span class="autopilot-time">${formatDate(item.day).slice(0, 5)}</span>
-                     <span class="autopilot-row-body"><b>${escapeHtml(item.text)}</b><small>${
-                       item.sent ? `${item.votes} ta javob · ${item.right} tasi to'g'ri` : "Yuborilmadi — bot adminligini tekshiring"
-                     }</small></span>
-                   </div>`
-               )
-               .join("")}
-           </div>`
-        : ""
-    }
-
-    <div class="wizard-nav">
-      <button type="button" class="btn btn-ghost" id="autopilot-pause">${data.paused ? "▶️ Davom ettirish" : "⏸ To'xtatish"}</button>
-      <button type="button" class="btn btn-ghost danger-text" id="autopilot-remove">Kanalni uzish</button>
-    </div>
-  `);
-  const save = guarded(async (body) => {
-    await api("/api/channel-autopilot", { method: "PUT", body });
-    await renderAutopilot();
-  });
-  document.querySelectorAll("[data-autopilot]").forEach((input) =>
-    input.addEventListener("change", () => save({ [input.dataset.autopilot]: input.checked }))
-  );
-  document.getElementById("autopilot-topic").addEventListener("change", (event) => save({ topic: event.target.value }));
-  document.getElementById("autopilot-pause").addEventListener("click", () => save({ paused: !data.paused }));
-  document.getElementById("autopilot-remove").addEventListener(
-    "click",
-    guarded(async () => {
-      if (!(await askConfirm("Kanal avtopilotdan uzilsinmi? Savollar tarixi o'chadi."))) return;
-      await api("/api/channel-autopilot", { method: "DELETE" });
-      showToast("Kanal uzildi");
-      await renderAutopilot();
-    })
-  );
-}
-
 /* ---------- Ustozlar bozori: test to'plamlari ----------
    Katalog (/api/market) — hamma uchun; to'plam sahifasi — xarid (Payme/Click) yoki ochilgan testlar;
    «Do'konim» (/api/teacher/bundles) — o'qituvchi to'plam tuzadi, narx qo'yadi, sotuvini ko'radi. */
@@ -2887,24 +2767,24 @@ function renderBundleForm(shop, bundle) {
       </div>
       <p class="subtitle" id="bundle-share" style="margin:0"></p>
       <p class="section-label" style="margin:6px 0 0">TESTLAR (KAMIDA 2 TA)</p>
-      <div class="panel autopilot-list">
+      <div class="panel pick-list">
         ${
           tests.length
             ? tests
                 .map(
                   (test) => `
-                    <label class="autopilot-row">
-                      <span class="autopilot-row-body"><b>${escapeHtml(test.title)}</b><small>${escapeHtml(test.subject || "")} · ${test.count} ta savol${test.price ? ` · o'z narxi ${formatNumber(test.price)}` : ""}</small></span>
+                    <label class="pick-row">
+                      <span class="pick-row-body"><b>${escapeHtml(test.title)}</b><small>${escapeHtml(test.subject || "")} · ${test.count} ta savol${test.price ? ` · o'z narxi ${formatNumber(test.price)}` : ""}</small></span>
                       <input type="checkbox" class="tg-switch" data-bundle-test-id="${test.id}" ${chosen.has(test.id) ? "checked" : ""} />
                     </label>`
                 )
                 .join("")
-            : `<div class="autopilot-row">Hali online testingiz yo'q</div>`
+            : `<div class="pick-row">Hali online testingiz yo'q</div>`
         }
       </div>
       <div class="wizard-note">🔒 Sotuvdagi to'plamga kirgan testlarni faqat sotib olganlar ishlay oladi (bepul bo'lsa ham). Sinfingizga beradigan testni alohida qoldiring.</div>
-      <label class="autopilot-row panel">
-        <span class="autopilot-row-body"><b>Sotuvda</b><small>O'chirsangiz — katalogda ko'rinmaydi, testlar yana ochiq bo'ladi</small></span>
+      <label class="pick-row panel">
+        <span class="pick-row-body"><b>Sotuvda</b><small>O'chirsangiz — katalogda ko'rinmaydi, testlar yana ochiq bo'ladi</small></span>
         <input type="checkbox" class="tg-switch" id="bundle-published" ${bundle?.published === false ? "" : "checked"} />
       </label>
     </div>
@@ -3547,7 +3427,6 @@ const HOME_ACTIONS = {
   "teacher-today": () => renderTeacherToday(),
   market: () => renderMarket(),
   "my-shop": () => withChannelGate(renderMyShop),
-  autopilot: () => renderAutopilot(),
 };
 
 // Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
@@ -3556,10 +3435,10 @@ function homeQuickActions(hasPlaces) {
   if (isTeacher) {
     return [
       action("new-test", svgIcon("plus"), "Yangi test"),
-      action("my-tests", svgIcon("exam"), "Testlarim"),
-      // Muassasadagi o'qituvchiga — «Ustoz kuni» (AI tekshiruv pastdagi «Barcha bo'limlar»da ham bor)
-      hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("ai-advisor", phIcon("sparkle"), "AI tekshiruv"),
-      action("autopilot", phIcon("megaphone"), "Avtopilot"),
+      action("ai-advisor", phIcon("sparkle"), "AI ustoz"),
+      // Muassasadagi o'qituvchiga — «Ustoz kuni», qolganlarga — «Testlarim»
+      hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("my-tests", svgIcon("exam"), "Testlarim"),
+      action("market", phIcon("books"), "Test bozori"),
       // Test kodi maydoni bosh sahifaning o'zida turadi — alohida tugma kerak emas
     ].filter(Boolean);
   }
@@ -3688,9 +3567,7 @@ function homeBodyHtml() {
   const quick = homeQuickActions(hasPlaces);
   const sections = [
     homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar, do'kon", 'data-action="teacher"'),
-    homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
     homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
-    homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
