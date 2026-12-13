@@ -953,6 +953,9 @@ class CreditPurchase(Base):
     payme_time: Mapped[int | None] = mapped_column(BigInteger, default=None)
     payme_cancel_reason: Mapped[int | None] = mapped_column(default=None)
     click_trans_id: Mapped[str | None] = mapped_column(String(50), default=None, index=True)
+    # "bundle" — bozordagi test to'plami (bundle_id); seller_share — muallif balansiga yozilgan ulush
+    bundle_id: Mapped[int | None] = mapped_column(default=None, index=True)
+    seller_share: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     performed_at: Mapped[datetime | None] = mapped_column(default=None)
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -3128,3 +3131,46 @@ class ChannelAutopilotSettingsIn(BaseModel):
     daily_question: bool | None = None
     evening_answer: bool | None = None
     paused: bool | None = None
+
+
+class TestBundle(Base):
+    """
+    Ustozlar bozori: o'qituvchining test to'plami — bir nechta testi bitta narxda. O'quvchi
+    Payme/Click orqali sotib oladi (CreditPurchase, kind="bundle"); platforma ulushi 30%, qolgani
+    muallif balansiga. Sotuvdagi (published) to'plamga kirgan testlar faqat xaridorlarga ochiladi.
+    """
+
+    __tablename__ = "test_bundles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    subject: Mapped[str] = mapped_column(String(100), default="")
+    price: Mapped[int] = mapped_column(default=0)
+    published: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+    teacher: Mapped["Teacher"] = relationship()
+
+
+class TestBundleItem(Base):
+    """To'plamdagi test (tartibi position bo'yicha)."""
+
+    __tablename__ = "test_bundle_items"
+    __table_args__ = (UniqueConstraint("bundle_id", "test_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("test_bundles.id"), index=True)
+    test_id: Mapped[int] = mapped_column(ForeignKey("tests.id"), index=True)
+    position: Mapped[int] = mapped_column(default=0)
+
+
+class TestBundleIn(BaseModel):
+    title: str = Field(min_length=2, max_length=200)
+    description: str = Field(default="", max_length=3000)
+    subject: str = Field(default="", max_length=100)
+    price: int = Field(ge=1000, le=1_000_000)
+    test_ids: list[int] = Field(min_length=2, max_length=100)
+    published: bool = True

@@ -2675,6 +2675,275 @@ async function renderAutopilot() {
   );
 }
 
+/* ---------- Ustozlar bozori: test to'plamlari ----------
+   Katalog (/api/market) — hamma uchun; to'plam sahifasi — xarid (Payme/Click) yoki ochilgan testlar;
+   «Do'konim» (/api/teacher/bundles) — o'qituvchi to'plam tuzadi, narx qo'yadi, sotuvini ko'radi. */
+
+async function openTestByCode(code) {
+  renderTestCodeSearch();
+  document.getElementById("test-code-input").value = code;
+  renderTestFound(await api(`/api/tests/${encodeURIComponent(code)}`));
+}
+
+function bundleCardHtml(item) {
+  return `
+    <button type="button" class="market-card" data-bundle="${item.id}">
+      <span class="market-card-icon">${phIcon("books")}</span>
+      <span class="market-card-body">
+        <b>${escapeHtml(item.title)}</b>
+        <small>${escapeHtml([item.author, item.subject].filter(Boolean).join(" · "))}</small>
+        <small>${item.tests} ta test · ${item.questions} ta savol${item.sales ? ` · ${item.sales} marta sotilgan` : ""}</small>
+      </span>
+      <span class="market-price${item.owned ? " is-owned" : ""}">${item.owned ? "Sizda bor" : `${formatNumber(item.price)} so'm`}</span>
+    </button>`;
+}
+
+async function renderMarket(subject = "") {
+  const data = await api(`/api/market${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`);
+  showPage(`
+    ${pageHeader("Test bozori")}
+    <p class="subtitle" style="margin:-6px 0 12px">Ustozlar tuzgan test to'plamlari — bir marta to'lab, hammasini ishlaysiz.</p>
+    ${
+      data.subjects.length > 1
+        ? `<div class="wizard-pills" style="margin:0 0 12px">
+             <button type="button" class="${subject ? "" : "active"}" data-market-subject="">Hammasi</button>
+             ${data.subjects
+               .map((item) => `<button type="button" class="${item === subject ? "active" : ""}" data-market-subject="${escapeHtml(item)}">${escapeHtml(item)}</button>`)
+               .join("")}
+           </div>`
+        : ""
+    }
+    <div class="market-list">
+      ${data.bundles.length ? data.bundles.map(bundleCardHtml).join("") : `<div class="panel" style="text-align:center">Hozircha to'plam yo'q</div>`}
+    </div>
+  `);
+  document.querySelectorAll("[data-market-subject]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderMarket(button.dataset.marketSubject)))
+  );
+  document.querySelectorAll("[data-bundle]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderBundle(Number(button.dataset.bundle))))
+  );
+}
+
+async function renderBundle(bundleId) {
+  const data = await api(`/api/market/${bundleId}`);
+  const open = data.owned;
+  showPage(`
+    ${pageHeader("Test to'plami")}
+    <section class="market-hero">
+      <small>${escapeHtml([data.subject, data.author].filter(Boolean).join(" · "))}</small>
+      <h2>${escapeHtml(data.title)}</h2>
+      ${data.description ? `<p>${escapeHtml(data.description)}</p>` : ""}
+      <div class="market-hero-stats">
+        <span><b>${data.tests}</b> test</span>
+        <span><b>${data.questions}</b> savol</span>
+        ${data.sales ? `<span><b>${data.sales}</b> xaridor</span>` : ""}
+      </div>
+      ${
+        open
+          ? `<div class="market-hero-owned">${data.mine ? "✏️ Bu sizning to'plamingiz" : "✅ Sotib olingan — testlarni ishlang"}</div>`
+          : `<div class="market-hero-price">${formatNumber(data.price)} so'm</div>
+             ${(data.payment_providers || [])
+               .map(
+                 (provider) =>
+                   `<button class="btn ${provider === "click" ? "btn-ghost" : ""}" data-bundle-pay="${provider}">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali sotib olish</button>`
+               )
+               .join("")}
+             ${
+               data.payment_providers?.length
+                 ? `<button class="btn btn-ghost" id="bundle-recheck">🔄 To'lovni tekshirish</button>`
+                 : `<p class="market-hero-note">To'lov tizimi hali ulanmagan</p>`
+             }`
+      }
+    </section>
+    <p class="section-label">TO'PLAMDAGI TESTLAR</p>
+    <div class="market-items">
+      ${data.items
+        .map(
+          (item, index) => `
+            <div class="market-item">
+              <span class="market-item-num">${index + 1}</span>
+              <span class="market-card-body"><b>${escapeHtml(item.title)}</b><small>${item.count} ta savol · ${item.duration} daqiqa</small></span>
+              ${
+                item.code
+                  ? `<button type="button" class="btn market-item-go" data-bundle-test="${escapeHtml(item.code)}">Boshlash</button>`
+                  : `<span class="market-item-lock">${phIcon("lock-simple")}</span>`
+              }
+            </div>`
+        )
+        .join("")}
+    </div>
+  `);
+  document.querySelectorAll("[data-bundle-pay]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const payment = await api(`/api/market/${bundleId}/buy?provider=${button.dataset.bundlePay}`, { method: "POST", body: {} });
+        if (payment.paid) {
+          await renderBundle(bundleId);
+          return;
+        }
+        openExternalLink(payment.checkout_url);
+        showToast("💳 To'lov sahifasi ochildi. To'lagach, «To'lovni tekshirish»ni bosing");
+      })
+    )
+  );
+  document.getElementById("bundle-recheck")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const fresh = await api(`/api/market/${bundleId}`);
+      showToast(fresh.owned ? "✅ To'lov tasdiqlandi" : "To'lov hali tasdiqlanmadi, bir oz kutib qayta tekshiring");
+      await renderBundle(bundleId);
+    })
+  );
+  document.querySelectorAll("[data-bundle-test]").forEach((button) =>
+    button.addEventListener("click", guarded(() => openTestByCode(button.dataset.bundleTest)))
+  );
+}
+
+async function renderMyShop() {
+  const data = await api("/api/teacher/bundles");
+  const month = data.month;
+  showPage(`
+    ${pageHeader("Do'konim")}
+    <p class="subtitle" style="margin:-6px 0 12px">Testlaringizdan to'plam tuzib soting</p>
+    <section class="shop-revenue">
+      <small>${escapeHtml(data.month_label)} daromadi</small>
+      <div class="shop-revenue-sum"><b>${formatNumber(month.revenue)}</b><span>so'm</span></div>
+      <div class="shop-revenue-grid">
+        <div><b>${month.sales}</b><small>sotuv</small></div>
+        <div><b>${formatNumber(month.platform)}</b><small>platforma ulushi</small></div>
+        <div class="is-dark"><b>${formatNumber(month.earned)}</b><small>sizga</small></div>
+      </div>
+      <button type="button" class="btn" id="shop-balance">Pul hisobi: ${formatNumber(data.balance)} so'm — yechish</button>
+    </section>
+    <div class="panel shop-rule">
+      <span class="ttoday-chip is-later">${data.commission_percent}%</span>
+      <span>Har sotuvdan platforma ulushi ${data.commission_percent}%, qolgan ${100 - data.commission_percent}% darhol pul hisobingizga tushadi.</span>
+    </div>
+    <div class="row-between" style="margin:16px 0 8px">
+      <p class="section-label" style="margin:0">TO'PLAMLARIM</p>
+      <button type="button" class="link-button" id="shop-new">＋ To'plam</button>
+    </div>
+    <div class="market-list">
+      ${
+        data.bundles.length
+          ? data.bundles
+              .map(
+                (item) => `
+                  <button type="button" class="market-card" data-edit-bundle="${item.id}">
+                    <span class="market-card-icon">${phIcon("books")}</span>
+                    <span class="market-card-body">
+                      <b>${escapeHtml(item.title)}</b>
+                      <small>${formatNumber(item.price)} so'm · ${item.tests} ta test · ${item.sales} sotuv</small>
+                    </span>
+                    <span class="ttoday-chip${item.published ? " is-ok" : " is-later"}">${item.published ? "Sotuvda" : "Yashirin"}</span>
+                  </button>`
+              )
+              .join("")
+          : `<div class="panel" style="text-align:center">Hali to'plam yo'q — «＋ To'plam» bilan boshlang</div>`
+      }
+    </div>
+    <button type="button" class="btn btn-ghost" id="shop-market" style="margin-top:14px">🛍 Test bozorini ko'rish</button>
+  `);
+  document.getElementById("shop-new").addEventListener("click", () => renderBundleForm(data, null));
+  document.querySelectorAll("[data-edit-bundle]").forEach((button) =>
+    button.addEventListener("click", () => renderBundleForm(data, data.bundles.find((item) => item.id === Number(button.dataset.editBundle))))
+  );
+  document.getElementById("shop-balance").addEventListener("click", guarded(() => renderTeacherDashboard()));
+  document.getElementById("shop-market").addEventListener("click", guarded(() => renderMarket()));
+}
+
+function renderBundleForm(shop, bundle) {
+  const chosen = new Set(bundle?.test_ids || []);
+  const tests = shop.my_tests.filter((test) => !test.closed);
+  showPage(`
+    ${pageHeader(bundle ? "To'plamni tahrirlash" : "Yangi to'plam")}
+    <div class="wizard-step">
+      <div>
+        <label class="field-label" for="bundle-title">Nomi</label>
+        <input class="input" id="bundle-title" maxlength="200" placeholder="Masalan: Kasrlar — 10 ta test" value="${escapeHtml(bundle?.title || "")}" />
+      </div>
+      <div>
+        <label class="field-label" for="bundle-description">Tavsif (ixtiyoriy)</label>
+        <textarea class="input" id="bundle-description" rows="3" maxlength="3000" placeholder="Kimga mo'ljallangan, nimani o'rgatadi">${escapeHtml(bundle?.description || "")}</textarea>
+      </div>
+      <div class="row-between" style="gap:10px">
+        <div style="flex:1">
+          <label class="field-label" for="bundle-price">Narxi (so'm)</label>
+          <input class="input" id="bundle-price" type="number" inputmode="numeric" min="1000" step="1000" value="${bundle?.price || 29000}" />
+        </div>
+        <div style="flex:1">
+          <label class="field-label" for="bundle-subject">Fan</label>
+          <input class="input" id="bundle-subject" maxlength="100" placeholder="Avtomatik" value="${escapeHtml(bundle?.subject || "")}" />
+        </div>
+      </div>
+      <p class="subtitle" id="bundle-share" style="margin:0"></p>
+      <p class="section-label" style="margin:6px 0 0">TESTLAR (KAMIDA 2 TA)</p>
+      <div class="panel autopilot-list">
+        ${
+          tests.length
+            ? tests
+                .map(
+                  (test) => `
+                    <label class="autopilot-row">
+                      <span class="autopilot-row-body"><b>${escapeHtml(test.title)}</b><small>${escapeHtml(test.subject || "")} · ${test.count} ta savol${test.price ? ` · o'z narxi ${formatNumber(test.price)}` : ""}</small></span>
+                      <input type="checkbox" class="tg-switch" data-bundle-test-id="${test.id}" ${chosen.has(test.id) ? "checked" : ""} />
+                    </label>`
+                )
+                .join("")
+            : `<div class="autopilot-row">Hali online testingiz yo'q</div>`
+        }
+      </div>
+      <div class="wizard-note">🔒 Sotuvdagi to'plamga kirgan testlarni faqat sotib olganlar ishlay oladi (bepul bo'lsa ham). Sinfingizga beradigan testni alohida qoldiring.</div>
+      <label class="autopilot-row panel">
+        <span class="autopilot-row-body"><b>Sotuvda</b><small>O'chirsangiz — katalogda ko'rinmaydi, testlar yana ochiq bo'ladi</small></span>
+        <input type="checkbox" class="tg-switch" id="bundle-published" ${bundle?.published === false ? "" : "checked"} />
+      </label>
+    </div>
+    <div class="wizard-nav">
+      ${bundle ? `<button type="button" class="btn btn-ghost danger-text" id="bundle-delete">O'chirish</button>` : ""}
+      <button type="button" class="btn" id="bundle-save">${bundle ? "Saqlash" : "Sotuvga chiqarish"}</button>
+    </div>
+  `);
+  const priceInput = document.getElementById("bundle-price");
+  const drawShare = () => {
+    const price = Number(priceInput.value) || 0;
+    const mine = Math.round((price * (100 - shop.commission_percent)) / 100);
+    document.getElementById("bundle-share").textContent = `Har sotuvdan sizga ${formatNumber(mine)} so'm (${100 - shop.commission_percent}%)`;
+  };
+  priceInput.addEventListener("input", drawShare);
+  drawShare();
+  document.getElementById("bundle-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const body = {
+        title: document.getElementById("bundle-title").value,
+        description: document.getElementById("bundle-description").value,
+        subject: document.getElementById("bundle-subject").value,
+        price: Number(priceInput.value) || 0,
+        test_ids: [...document.querySelectorAll("[data-bundle-test-id]:checked")].map((input) => Number(input.dataset.bundleTestId)),
+        published: document.getElementById("bundle-published").checked,
+      };
+      if (body.title.trim().length < 2) throw new Error("To'plam nomini yozing");
+      if (body.price < 1000) throw new Error("Narx kamida 1 000 so'm bo'lsin");
+      if (body.test_ids.length < 2) throw new Error("Kamida 2 ta testni belgilang");
+      await api(bundle ? `/api/teacher/bundles/${bundle.id}` : "/api/teacher/bundles", { method: bundle ? "PUT" : "POST", body });
+      showToast(bundle ? "✅ Saqlandi" : "✅ To'plam sotuvga chiqdi");
+      await renderMyShop();
+    })
+  );
+  document.getElementById("bundle-delete")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!(await askConfirm("To'plam o'chirilsinmi? Sotib olganlar testlarni ishlashda davom etadi."))) return;
+      await api(`/api/teacher/bundles/${bundle.id}`, { method: "DELETE" });
+      showToast("To'plam o'chirildi");
+      await renderMyShop();
+    })
+  );
+}
+
 async function renderGames() {
   stopGame();
   const data = await api("/api/games");
@@ -3269,6 +3538,8 @@ const HOME_ACTIONS = {
   league: () => renderLeague(),
   games: () => renderGames(),
   "teacher-today": () => renderTeacherToday(),
+  market: () => renderMarket(),
+  "my-shop": () => withChannelGate(renderMyShop),
   autopilot: () => renderAutopilot(),
 };
 
@@ -3381,6 +3652,7 @@ function solverBodyHtml() {
   const hasPlaces = Boolean(homeData?.places?.length);
   const more = [
     homeCard(ROLE_ICONS.student, "Natijalarim", "Topshirgan va boshlangan testlarim", 'data-action="student"'),
+    homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
     homeCard(svgIcon("cap"), "Maktab kabineti", "Baholar, davomat, to'lovlar", 'data-action="pupil-cabinet"'),
     homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
     homeCard(ROLE_ICONS.teacher, "Test tuzish", "O'zingiz test yaratib, ulashing", 'data-action="teacher"'),
@@ -3409,6 +3681,8 @@ function homeBodyHtml() {
   const quick = homeQuickActions(hasPlaces);
   const sections = [
     homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar", 'data-action="teacher"'),
+    homeCard(phIcon("tag"), "Do'konim", "Test to'plamlarini sotish", 'data-action="my-shop"'),
+    homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
     homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
     homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
     homeCard(
@@ -17670,7 +17944,9 @@ function renderTestFound(test) {
     ? `Esse AI tekshiruvi — ${formatNumber(test.price)} so'm`
     : test.price
       ? `${formatNumber(test.price)} so'm`
-      : "Bepul";
+      : test.bundle
+        ? "To'plamda"
+        : "Bepul";
 
   const now = new Date();
   let blockedMessage = "";
@@ -17689,11 +17965,17 @@ function renderTestFound(test) {
     blockedMessage = "⌛ Test vaqti tugagan.";
   }
 
+  // Ustozlar bozori: test sotuvdagi to'plamda — to'plamni sotib olish taklifi
+  const bundleOffer =
+    test.bundle && !test.paid
+      ? `<div class="notice">🛍 Bu test «${escapeHtml(test.bundle.title)}» to'plamida.</div>
+         <button class="btn btn-sun" id="open-bundle-button">To'plamni ko'rish — ${formatNumber(test.bundle.price)} so'm</button>`
+      : "";
   const actionButton = blockedMessage
     ? `<button class="btn btn-sun" disabled>▶️ TESTNI BOSHLASH</button>`
     : test.paid
       ? `<button class="btn btn-sun" id="start-test-button">▶️ TESTNI BOSHLASH</button>`
-      : studentPaymentHtml(test);
+      : bundleOffer + (test.price ? studentPaymentHtml(test) : "");
 
   document.getElementById("search-result").innerHTML = `
     <section class="hero-card test-found">
@@ -17718,6 +18000,7 @@ function renderTestFound(test) {
 
   wireChannelRows(test);
   if (live) wireLiveBox(test);
+  document.getElementById("open-bundle-button")?.addEventListener("click", guarded(() => renderBundle(test.bundle.id)));
 
   document.getElementById("start-test-button")?.addEventListener(
     "click",

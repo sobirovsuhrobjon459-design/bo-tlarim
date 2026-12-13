@@ -10319,3 +10319,256 @@ button.branch-card {
   font-size: 19px;
   white-space: nowrap;
 }
+
+/* ---------- Ustozlar bozori ---------- */
+.market-list,
+.market-items {
+  display: grid;
+  gap: 8px;
+}
+
+.market-card,
+.market-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--cm-hair);
+  cursor: pointer;
+}
+
+.market-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: #dcedf1;
+}
+
+.market-card-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.market-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.market-card-body b {
+  font-size: 14.5px;
+}
+
+.market-card-body small {
+  font-size: 12.5px;
+  opacity: 0.7;
+}
+
+.market-price {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  border-radius: 99px;
+  background: #a8f063;
+}
+
+.market-price.is-owned {
+  color: #0a7d3a;
+  background: #d4f3de;
+}
+
+.market-hero {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 18px;
+  color: #ffffff;
+  border-radius: 24px;
+  background: var(--cm-ink);
+}
+
+.market-hero small {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #a8f063;
+}
+
+.market-hero h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.market-hero p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+
+.market-hero-stats {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.market-hero-price {
+  margin-top: 4px;
+  font-size: 28px;
+  font-weight: 800;
+  color: #a8f063;
+}
+
+html:root .market-hero .btn {
+  margin: 0;
+}
+
+html:root .market-hero .btn-ghost {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+
+.market-hero-note {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.market-hero-owned {
+  padding: 10px 12px;
+  font-weight: 700;
+  border-radius: 14px;
+  background: rgba(168, 240, 99, 0.16);
+}
+
+.market-item {
+  cursor: default;
+}
+
+.market-item-num {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+  font-weight: 800;
+  border-radius: 50%;
+  background: #eef3f0;
+}
+
+.market-item-go {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+.market-item-lock {
+  display: grid;
+  flex: none;
+  place-items: center;
+  opacity: 0.45;
+}
+
+.market-item-lock svg {
+  width: 20px;
+  height: 20px;
+}
+
+.shop-revenue {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 24px;
+  background: #a8f063;
+}
+
+.shop-revenue > small {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.shop-revenue-sum {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: -8px;
+}
+
+.shop-revenue-sum b {
+  font-size: 34px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-revenue-sum span {
+  font-weight: 700;
+}
+
+.shop-revenue-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.shop-revenue-grid div {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.shop-revenue-grid div.is-dark {
+  color: #ffffff;
+  background: var(--cm-ink);
+}
+
+.shop-revenue-grid div.is-dark b {
+  color: #a8f063;
+}
+
+.shop-revenue-grid b {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.shop-revenue-grid small {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+html:root .shop-revenue .btn {
+  --btn-bg: var(--cm-ink);
+  margin: 0;
+  color: #ffffff;
+  background: var(--cm-ink);
+}
+
+.shop-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}

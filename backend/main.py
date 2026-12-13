@@ -221,6 +221,9 @@ from .database import (
     ChannelAutopilotSettingsIn,
     ChannelQuestion,
     ChannelVote,
+    TestBundle,
+    TestBundleIn,
+    TestBundleItem,
     AssignmentIn,
     AssignmentAnswerIn,
     AssignmentGradeIn,
@@ -431,6 +434,8 @@ def _add_missing_columns() -> None:
             "test_id": "INTEGER",
             "school_id": "INTEGER",
             "user_id": "INTEGER",
+            "bundle_id": "INTEGER",
+            "seller_share": "INTEGER",
         },
         # Yozma javoblarni AI o'qishi (jadval oldingi yangilanishda AI ustunlarisiz yaratilgan)
         "written_answers": {
@@ -6483,8 +6488,16 @@ def _student_price(test: Test) -> int:
 
 
 def _is_paid(db: Session, user: User, test: Test) -> bool:
-    if _student_price(test) == 0:
+    # Ustozlar bozori: sotuvdagi to'plamga kirgan test faqat xaridorga (va muallifga) ochiq
+    locks = _locking_bundle_ids(db, test)
+    if locks or test.price > 0:
+        bundle_ids = list(db.scalars(select(TestBundleItem.bundle_id).where(TestBundleItem.test_id == test.id)).all())
+        if bundle_ids and _owned_bundle_ids(db, user, bundle_ids):
+            return True
+    if locks and test.teacher and test.teacher.user_id == user.id:
         return True
+    if _student_price(test) == 0:
+        return not locks
     payment = db.scalar(
         select(Payment.id).where(Payment.user_id == user.id, Payment.test_id == test.id, Payment.status == "paid")
     )
@@ -6630,6 +6643,9 @@ def _purchase_label(purchase: CreditPurchase) -> str:
         return f"Chittak Pro — {purchase.months} oy"
     if purchase.kind in ("balance", "user_balance"):
         return f"Balansni to'ldirish — {purchase.amount:,} so'm".replace(",", " ")
+    if purchase.kind == "bundle":
+        bundle = object_session(purchase).get(TestBundle, purchase.bundle_id) if purchase.bundle_id else None
+        return f"«{bundle.title}» test to'plami" if bundle else "Test to'plami"
     return f"{purchase.credits} ta token"
 
 
@@ -6650,6 +6666,9 @@ def _grant_purchase(purchase: CreditPurchase) -> None:
     """To'langan xaridni kuchga kiritadi: token qo'shiladi yoki obuna muddati uzayadi."""
 
     teacher = purchase.teacher
+    if purchase.kind == "bundle":
+        _grant_bundle(purchase)
+        return
     if purchase.kind == "broadcast":
         _grant_broadcast(purchase)
         return
@@ -6678,6 +6697,9 @@ def _revoke_purchase(purchase: CreditPurchase) -> None:
     """Bekor qilingan (pul qaytarilgan) xarid: berilgan token yoki obuna kunlari olib qo'yiladi."""
 
     teacher = purchase.teacher
+    if purchase.kind == "bundle":
+        _revoke_bundle(purchase)
+        return
     if purchase.kind == "broadcast":
         # Yuborilgan e'lonni qaytarib bo'lmaydi — pul qaytarilgani faqat log'da qoladi
         logging.getLogger("backend").warning("Pullik e'lon to'lovi bekor qilindi: purchase=%s", purchase.id)
@@ -13925,6 +13947,7 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "price": _student_price(test),
         "essay_fee": _student_pays_essay(test),
         "paid": _is_paid(db, user, test),
+        "bundle": _test_bundle_offer(db, test),
         "author_pro": bool(test.teacher and _subscription_active(test.teacher)),  # ⭐ Pro belgisi
         # Karta orqali to'lov: o'qituvchi kartasi va o'quvchining tekshirilayotgan cheki
         # Click/Payme ulangan bo'lsa pul platformaga tushadi — karta ko'rsatilmaydi
@@ -13957,6 +13980,8 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
 
     price = _student_price(test)  # bepul testda — AI esse tekshiruvi puli (o'quvchi to'lasa)
     if price <= 0:
+        if _locking_bundle_ids(db, test):
+            raise HTTPException(status_code=402, detail="Bu test to'plamda — to'plamni sotib oling")
         return {"paid": True}  # bepul test — to'lovning hojati yo'q
 
     _require_provider(provider)
@@ -23918,6 +23943,12 @@ def _test_already_paid(db: Session, order) -> bool:
     if isinstance(order, CreditPurchase) and order.kind == "broadcast":
         # Pullik e'lon: test allaqachon e'lon qilingan, yakunlangan yoki o'chgan bo'lsa — pul yechilmaydi
         return _broadcast_blocker(db.get(Test, order.test_id) if order.test_id else None) is not None
+    if isinstance(order, CreditPurchase) and order.kind == "bundle":
+        # To'plam boshqa buyurtma bilan allaqachon sotib olingan — ikkinchi marta pul yechilmaydi
+        return db.scalar(select(CreditPurchase.id).where(
+            CreditPurchase.kind == "bundle", CreditPurchase.user_id == order.user_id,
+            CreditPurchase.bundle_id == order.bundle_id, CreditPurchase.status == "paid",
+            CreditPurchase.id != order.id).limit(1)) is not None
     if not isinstance(order, Payment):
         return False  # token/obunani ikki marta sotib olish — ikki alohida xarid, bu normal
     return db.scalar(
@@ -26766,6 +26797,259 @@ def serve_index(request: Request):
         html,
         headers={"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
     )
+
+
+# ---------- Ustozlar bozori: test to'plamlari ----------
+# O'qituvchi o'z testlaridan to'plam tuzadi va narx qo'yadi — hamma o'qituvchi sota oladi.
+# O'quvchi katalogdan sotib oladi: Payme/Click orqali CreditPurchase (kind="bundle", user_id — xaridor,
+# bundle_id — to'plam). Pul o'tganda platforma ulushi BUNDLE_COMMISSION_PERCENT, qolgani muallif
+# balansiga (seller_share — bekor qilinsa aynan shu summa qaytarib olinadi).
+# Sotuvdagi to'plamga kirgan test faqat xaridorlarga ochiladi (testning o'z narxi bo'lsa — u ham ochadi).
+
+BUNDLE_COMMISSION_PERCENT = 30
+
+
+def _locking_bundle_ids(db: Session, test: Test) -> list[int]:
+    """Testni yopib turgan to'plamlar: sotuvda, o'chirilmagan."""
+    return list(db.scalars(
+        select(TestBundle.id).join(TestBundleItem, TestBundleItem.bundle_id == TestBundle.id)
+        .where(TestBundleItem.test_id == test.id, TestBundle.published.is_(True), TestBundle.deleted_at.is_(None))
+    ).all())
+
+
+def _owned_bundle_ids(db: Session, user: User, bundle_ids: list[int] | None = None) -> set[int]:
+    query = select(CreditPurchase.bundle_id).where(
+        CreditPurchase.kind == "bundle", CreditPurchase.user_id == user.id, CreditPurchase.status == "paid")
+    if bundle_ids is not None:
+        query = query.where(CreditPurchase.bundle_id.in_(bundle_ids or [-1]))
+    return set(db.scalars(query).all())
+
+
+def _bundle_items(db: Session, bundle: TestBundle) -> list[Test]:
+    return [test for test in db.scalars(
+        select(Test).join(TestBundleItem, TestBundleItem.test_id == Test.id)
+        .where(TestBundleItem.bundle_id == bundle.id, Test.deleted_at.is_(None))
+        .order_by(TestBundleItem.position, TestBundleItem.id)
+    ).all()]
+
+
+def _bundle_sales(db: Session, bundle_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """To'plam → (sotuvlar soni, muallifga tushgan summa)."""
+    rows = db.execute(
+        select(CreditPurchase.bundle_id, func.count(CreditPurchase.id), func.coalesce(func.sum(CreditPurchase.seller_share), 0))
+        .where(CreditPurchase.kind == "bundle", CreditPurchase.status == "paid",
+               CreditPurchase.bundle_id.in_(bundle_ids or [-1]))
+        .group_by(CreditPurchase.bundle_id)
+    ).all()
+    return {bundle_id: (count, int(total)) for bundle_id, count, total in rows}
+
+
+def _author_name(teacher: Teacher | None) -> str:
+    user = teacher.user if teacher else None
+    return (user.full_name or "").strip() if user else ""
+
+
+def _bundle_card(db: Session, bundle: TestBundle, sales: dict, owned: set[int]) -> dict:
+    tests = _bundle_items(db, bundle)
+    count, _ = sales.get(bundle.id, (0, 0))
+    return {
+        "id": bundle.id, "title": bundle.title, "subject": bundle.subject, "price": bundle.price,
+        "author": _author_name(bundle.teacher), "tests": len(tests),
+        "questions": sum(_question_count(test) for test in tests), "sales": count, "owned": bundle.id in owned,
+    }
+
+
+@app.get("/api/market")
+def market_catalog(subject: str = "", user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bozor katalogi: sotuvdagi to'plamlar, ko'p sotilgani oldinda."""
+
+    query = select(TestBundle).where(TestBundle.published.is_(True), TestBundle.deleted_at.is_(None))
+    if subject:
+        query = query.where(TestBundle.subject == subject)
+    bundles = db.scalars(query.order_by(TestBundle.id.desc())).all()
+    sales = _bundle_sales(db, [item.id for item in bundles])
+    owned = _owned_bundle_ids(db, user)
+    cards = [_bundle_card(db, item, sales, owned) for item in bundles]
+    cards = [card for card in cards if card["tests"]]
+    cards.sort(key=lambda card: -card["sales"])
+    subjects = sorted({subject for (subject,) in db.execute(
+        select(TestBundle.subject).where(TestBundle.published.is_(True), TestBundle.deleted_at.is_(None),
+                                         TestBundle.subject != "")).all()})
+    return {"bundles": cards, "subjects": subjects}
+
+
+@app.get("/api/market/{bundle_id}")
+def market_bundle(bundle_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    bundle = db.get(TestBundle, bundle_id)
+    if not bundle or bundle.deleted_at:
+        raise HTTPException(status_code=404, detail="To'plam topilmadi")
+    mine = bool(bundle.teacher and bundle.teacher.user_id == user.id)
+    owned = mine or bundle.id in _owned_bundle_ids(db, user, [bundle.id])
+    if not bundle.published and not owned:
+        raise HTTPException(status_code=404, detail="To'plam sotuvda emas")
+    tests = _bundle_items(db, bundle)
+    sales = _bundle_sales(db, [bundle.id])
+    return {
+        **_bundle_card(db, bundle, sales, {bundle.id} if owned else set()),
+        "description": bundle.description,
+        "mine": mine,
+        "items": [{"title": test.title, "subject": test.subject, "count": _question_count(test),
+                   "duration": test.duration, "code": test.code if owned else None} for test in tests],
+        "payment_providers": _enabled_providers(),
+    }
+
+
+@app.post("/api/market/{bundle_id}/buy")
+def buy_bundle(bundle_id: int, provider: str = "payme", user: User = Depends(get_current_user),
+               db: Session = Depends(get_db)):
+    """To'plamni sotib olish: Payme/Click to'lov sahifasi havolasi. To'langach — webhook ochadi."""
+
+    bundle = db.get(TestBundle, bundle_id)
+    if not bundle or bundle.deleted_at or not bundle.published:
+        raise HTTPException(status_code=404, detail="To'plam sotuvda emas")
+    if bundle.teacher and bundle.teacher.user_id == user.id:
+        raise HTTPException(status_code=400, detail="O'z to'plamingizni sotib olish shart emas")
+    if _owned_bundle_ids(db, user, [bundle.id]):
+        return {"paid": True}
+    _require_provider(provider)
+    purchase = db.scalar(select(CreditPurchase).where(
+        CreditPurchase.kind == "bundle", CreditPurchase.user_id == user.id, CreditPurchase.bundle_id == bundle.id,
+        CreditPurchase.status == "pending", CreditPurchase.method == provider).order_by(CreditPurchase.id.desc()))
+    started = purchase is not None and bool(purchase.payme_transaction_id or purchase.click_trans_id)
+    if not purchase or purchase.amount != bundle.price or started:
+        purchase = CreditPurchase(user_id=user.id, kind="bundle", bundle_id=bundle.id, credits=0,
+                                  amount=bundle.price, method=provider)
+        db.add(purchase)
+        db.commit()
+    return {"paid": False, "amount": purchase.amount, "checkout_url": _checkout_url(provider, purchase, purchase.amount)}
+
+
+def _grant_bundle(purchase: CreditPurchase) -> None:
+    """To'plam puli o'tdi: muallifga ulushi (platforma ulushi — BUNDLE_COMMISSION_PERCENT)."""
+
+    db = object_session(purchase)
+    bundle = db.get(TestBundle, purchase.bundle_id) if purchase.bundle_id else None
+    if not bundle or not bundle.teacher:
+        purchase.seller_share = 0
+        return
+    share = _teacher_share(purchase.amount, BUNDLE_COMMISSION_PERCENT)
+    purchase.seller_share = share
+    add_balance(bundle.teacher, share)
+    if bundle.teacher.user:
+        _send_result_notice((bundle.teacher.user.tg_id, (
+            f"🛍 To'plam sotildi: «{bundle.title}» — {_format_sum(purchase.amount)} so'm\n"
+            f"Balansingizga: +{_format_sum(share)} so'm (platforma ulushi {BUNDLE_COMMISSION_PERCENT}%)\n"
+            "Pulni yechib olish: /pul"
+        )))
+
+
+def _revoke_bundle(purchase: CreditPurchase) -> None:
+    db = object_session(purchase)
+    bundle = db.get(TestBundle, purchase.bundle_id) if purchase.bundle_id else None
+    if bundle and bundle.teacher and purchase.seller_share:
+        add_balance(bundle.teacher, -purchase.seller_share)
+
+
+def _bundle_view(db: Session, bundle: TestBundle, sales: dict) -> dict:
+    tests = _bundle_items(db, bundle)
+    count, earned = sales.get(bundle.id, (0, 0))
+    return {
+        "id": bundle.id, "title": bundle.title, "description": bundle.description, "subject": bundle.subject,
+        "price": bundle.price, "published": bundle.published, "sales": count, "earned": earned,
+        "test_ids": [test.id for test in tests], "tests": len(tests),
+        "questions": sum(_question_count(test) for test in tests),
+    }
+
+
+@app.get("/api/teacher/bundles")
+def my_bundles(teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    """«Do'konim»: to'plamlarim, shu oydagi sotuv va testlarim (to'plamga qo'shish uchun)."""
+
+    bundles = db.scalars(select(TestBundle).where(TestBundle.teacher_id == teacher.id, TestBundle.deleted_at.is_(None))
+                         .order_by(TestBundle.id.desc())).all()
+    sales = _bundle_sales(db, [item.id for item in bundles])
+    local = utcnow() + TASHKENT_OFFSET
+    month_start = datetime(local.year, local.month, 1) - TASHKENT_OFFSET
+    month = db.execute(
+        select(func.count(CreditPurchase.id), func.coalesce(func.sum(CreditPurchase.amount), 0),
+               func.coalesce(func.sum(CreditPurchase.seller_share), 0))
+        .where(CreditPurchase.kind == "bundle", CreditPurchase.status == "paid",
+               CreditPurchase.bundle_id.in_([item.id for item in bundles] or [-1]),
+               CreditPurchase.performed_at >= month_start)
+    ).one()
+    tests = db.scalars(select(Test).where(Test.teacher_id == teacher.id, Test.deleted_at.is_(None))
+                       .order_by(Test.id.desc()).limit(200)).all()
+    return {
+        "commission_percent": BUNDLE_COMMISSION_PERCENT,
+        "balance": teacher.balance,
+        "month_label": MONTH_NAMES[local.month - 1],
+        "month": {"sales": month[0], "revenue": int(month[1]), "earned": int(month[2]),
+                  "platform": int(month[1]) - int(month[2])},
+        "bundles": [_bundle_view(db, item, sales) for item in bundles],
+        "my_tests": [{"id": test.id, "title": test.title, "subject": test.subject, "count": _question_count(test),
+                      "price": test.price, "closed": test.enrollment_type == "closed"} for test in tests],
+    }
+
+
+def _save_bundle(db: Session, teacher: Teacher, bundle: TestBundle, body: TestBundleIn) -> None:
+    ids = list(dict.fromkeys(body.test_ids))
+    tests = {test.id: test for test in db.scalars(select(Test).where(
+        Test.id.in_(ids), Test.teacher_id == teacher.id, Test.deleted_at.is_(None))).all()}
+    if len(tests) != len(ids):
+        raise HTTPException(status_code=422, detail="To'plamga faqat o'zingizning testlaringizni qo'shing")
+    if len(ids) < 2:
+        raise HTTPException(status_code=422, detail="To'plamda kamida 2 ta test bo'lsin")
+    if any(test.enrollment_type == "closed" for test in tests.values()):
+        raise HTTPException(status_code=422, detail="Titulli (offline) test to'plamga qo'shilmaydi")
+    bundle.title = body.title.strip()
+    bundle.description = body.description.strip()
+    bundle.subject = body.subject.strip() or next(iter(tests.values())).subject or ""
+    bundle.price = body.price
+    bundle.published = body.published
+    db.flush()
+    db.execute(delete(TestBundleItem).where(TestBundleItem.bundle_id == bundle.id))
+    for position, test_id in enumerate(ids):
+        db.add(TestBundleItem(bundle_id=bundle.id, test_id=test_id, position=position))
+    db.commit()
+
+
+@app.post("/api/teacher/bundles")
+def create_bundle(body: TestBundleIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    bundle = TestBundle(teacher_id=teacher.id, title=body.title)
+    db.add(bundle)
+    _save_bundle(db, teacher, bundle, body)
+    return _bundle_view(db, bundle, _bundle_sales(db, [bundle.id]))
+
+
+def _my_bundle(db: Session, teacher: Teacher, bundle_id: int) -> TestBundle:
+    bundle = db.get(TestBundle, bundle_id)
+    if not bundle or bundle.deleted_at or bundle.teacher_id != teacher.id:
+        raise HTTPException(status_code=404, detail="To'plam topilmadi")
+    return bundle
+
+
+@app.put("/api/teacher/bundles/{bundle_id}")
+def update_bundle(bundle_id: int, body: TestBundleIn, teacher: Teacher = Depends(get_current_teacher),
+                  db: Session = Depends(get_db)):
+    bundle = _my_bundle(db, teacher, bundle_id)
+    _save_bundle(db, teacher, bundle, body)
+    return _bundle_view(db, bundle, _bundle_sales(db, [bundle.id]))
+
+
+@app.delete("/api/teacher/bundles/{bundle_id}")
+def delete_bundle(bundle_id: int, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    """Sotuvdan olinadi; sotib olganlar testlarga kirishda davom etadi."""
+    bundle = _my_bundle(db, teacher, bundle_id)
+    bundle.deleted_at = utcnow()
+    db.commit()
+    return {"ok": True}
+
+
+def _test_bundle_offer(db: Session, test: Test) -> dict | None:
+    """Testni yopib turgan to'plam (test sahifasida «to'plamni sotib oling» uchun)."""
+    ids = _locking_bundle_ids(db, test)
+    bundle = db.get(TestBundle, ids[0]) if ids else None
+    return {"id": bundle.id, "title": bundle.title, "price": bundle.price} if bundle else None
 
 
 # ---------- Kanal avtopiloti: o'qituvchi kanaliga har kuni savol va javob ----------
