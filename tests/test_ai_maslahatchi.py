@@ -1,4 +1,4 @@
-"""AI maslahatchi: o'qituvchi yozma ishni yuboradi — Pro va balans talab qilinadi, AI xato bersa pul qaytadi."""
+"""AI ustoz: yozma ish yuboriladi — Pro shart emas, faqat balans talab qilinadi, AI xato bersa pul qaytadi."""
 
 from test_api import SessionLocal, as_user, balance_of, client, give_pro, main, register_teacher, reset_database
 
@@ -34,21 +34,19 @@ def test_ai_maslahatchi(monkeypatch):
     monkeypatch.setattr(ai_reader, "essay_ai_enabled", lambda: True)
     monkeypatch.setattr(ai_advisor, "review_work", fake_review)
 
-    # O'qituvchi emas — 403; Pro yo'q — 402; Pro bor, balans yetmaydi — 402
-    assert client.post("/api/ai-advisor", headers=as_user(9001), json=BODY).status_code == 403
-    assert client.post("/api/ai-advisor", headers=teacher, json=BODY).status_code == 402
-    give_pro()
+    # Balans yetmaydi — 402 (o'quvchida ham, o'qituvchida ham). Pro shart emas
+    assert client.post("/api/ai-advisor", headers=as_user(9001), json=BODY).status_code == 402
     _set_balance(100)
     assert client.post("/api/ai-advisor", headers=teacher, json=BODY).status_code == 402
     assert calls == []
 
-    _set_balance(1000)
+    _set_balance(1000)  # Pro'siz, faqat balans bilan
     done = client.post("/api/ai-advisor", headers=teacher, json=BODY)
     assert done.status_code == 200, done.text
     assert done.json()["score"] == 7 and done.json()["charged"] == 500 and balance_of() == 500
 
     home = client.get("/api/ai-advisor", headers=teacher).json()
-    assert home["pro"] is True and home["balance"] == 500 and len(home["history"]) == 1
+    assert "pro" not in home and home["balance"] == 500 and len(home["history"]) == 1
     review_id = home["history"][0]["id"]
     assert client.get(f"/api/ai-advisor/{review_id}", headers=teacher).json()["mistakes"] == REVIEW["mistakes"]
     assert client.get(f"/api/ai-advisor/{review_id}", headers=as_user(9001)).status_code == 404  # birovniki
@@ -57,6 +55,56 @@ def test_ai_maslahatchi(monkeypatch):
     failed = client.post("/api/ai-advisor", headers=teacher, json={**BODY, "text": "xato " * 10})
     assert failed.status_code == 502 and balance_of() == 500
     assert len(client.get("/api/ai-advisor", headers=teacher).json()["history"]) == 1
+
+
+def _user_balance(tg_id: int) -> int:
+    with SessionLocal() as session:
+        return session.query(main.User).filter_by(tg_id=tg_id).one().balance
+
+
+def test_ai_ustoz_oquvchi_balansi(monkeypatch):
+    """O'qituvchi bo'lmagan foydalanuvchi o'z balansini to'ldiradi va AI ustozdan foydalanadi."""
+
+    reset_database()
+    register_teacher()
+    pupil = as_user(9002)
+    monkeypatch.setattr(ai_reader, "essay_ai_enabled", lambda: True)
+    monkeypatch.setattr(ai_advisor, "review_work", lambda subject, task, text, max_score: REVIEW)
+    monkeypatch.setattr(main, "_enabled_providers", lambda: ["payme", "click"])
+
+    home = client.get("/api/ai-advisor", headers=pupil).json()
+    assert home["is_teacher"] is False and home["balance"] == 0 and home["providers"] == ["payme", "click"]
+    assert client.post("/api/ai-advisor", headers=pupil, json=BODY).status_code == 402
+
+    # To'ldirish: o'quvchi xaridi — user_balance, o'qituvchisiz; to'lov o'tgach balansga qo'shiladi
+    order = client.post("/api/ai-advisor/topup", headers=pupil, json={"amount": 5000, "provider": "payme"})
+    assert order.status_code == 200, order.text
+    assert order.json()["checkout_url"]
+    assert client.post("/api/ai-advisor/topup", headers=pupil, json={"amount": 100}).status_code == 422
+    with SessionLocal() as session:
+        purchase = session.query(main.CreditPurchase).order_by(main.CreditPurchase.id.desc()).first()
+        assert purchase.kind == "user_balance" and purchase.teacher_id is None and purchase.user.tg_id == 9002
+        assert main._purchase_label(purchase).startswith("Balansni to'ldirish")
+        main._grant_purchase(purchase)
+        session.commit()
+    assert _user_balance(9002) == 5000
+
+    done = client.post("/api/ai-advisor", headers=pupil, json=BODY)
+    assert done.status_code == 200, done.text
+    assert _user_balance(9002) == 4500 and balance_of() == 0  # o'qituvchi balansiga tegilmadi
+
+    # O'qituvchining to'ldirishi — avvalgidek o'qituvchi balansiga
+    client.post("/api/ai-advisor/topup", headers=as_user(555), json={"amount": 5000, "provider": "click"})
+    with SessionLocal() as session:
+        purchase = session.query(main.CreditPurchase).order_by(main.CreditPurchase.id.desc()).first()
+        assert purchase.kind == "balance" and purchase.teacher_id and purchase.user_id is None
+
+    # Pul qaytarilsa (Payme bekor qildi) — balansdan olinadi
+    with SessionLocal() as session:
+        purchase = session.query(main.CreditPurchase).filter_by(kind="user_balance").one()
+        main._revoke_purchase(purchase)
+        session.commit()
+    assert _user_balance(9002) == 0
 
 
 def test_ai_maslahatchi_javobni_tozalaydi(monkeypatch):
