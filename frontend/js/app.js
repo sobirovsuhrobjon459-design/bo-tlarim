@@ -1338,13 +1338,14 @@ const ICON_NAMES = {
 };
 const svgIcon = (name) => phIcon(ICON_NAMES[name] || name);
 
-// O'qituvchi bo'limining pastki menyusi: Bosh sahifa | Yaratish | Testlar | Do'konim.
+// O'qituvchi bo'limining pastki menyusi: Bosh sahifa | Testlar | Yaratish | Do'konim | Moliya.
 // Natijalar alohida bo'lim emas — har bir testning ichida («📊 Natijalar»).
 const TEACHER_TABS = [
   { id: "tests", label: "Bosh sahifa", icon: svgIcon("house") },
-  { id: "create", label: "Yaratish", icon: svgIcon("plus") },
   { id: "list", label: "Testlar", icon: svgIcon("exam") },
+  { id: "create", label: "Yaratish", icon: svgIcon("plus") },
   { id: "shop", label: "Do'konim", icon: phIcon("tag") },
+  { id: "finance", label: "Moliya", icon: phIcon("wallet") },
 ];
 
 function navMarkup() {
@@ -1392,6 +1393,7 @@ function showBottomNav(activeTab) {
         renderSkeleton(tab);
         if (tab === "tests") await renderTeacherDashboard();
         else if (tab === "shop") await renderMyShop();
+        else if (tab === "finance") await renderTeacherFinance();
         else await renderTeacherTests();
       })
     );
@@ -19269,9 +19271,7 @@ function drawTeacherDashboard(me, stats, tests) {
       <section class="teacher-home-side">
         <div class="t-section-head"><h3 class="t-section-title">Hisob</h3></div>
         <div class="t-list">
-          ${balanceRowHtml(stats)}
-          ${proCardHtml(stats)}
-          ${stats.referral ? referralCardHtml(stats.referral) : ""}
+          ${accountRowsHtml(stats)}
         </div>
       </section>
     </div>
@@ -19287,10 +19287,17 @@ function drawTeacherDashboard(me, stats, tests) {
     "click",
     guarded(() => renderEditName(me, renderTeacherDashboard))
   );
+  wireAccountRows(stats, renderTeacherDashboard);
+  document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
+  maybeGuide("teacher-home");
+}
+
+// «Hisob» qatorlari (pul hisobi, Pro/token, taklif) tugmalari — bosh sahifada ham, «Moliya»da ham
+function wireAccountRows(stats, onCardSaved) {
   document.getElementById("withdraw-button")?.addEventListener("click", guarded(renderWithdrawalForm));
   document.getElementById("topup-button")?.addEventListener("click", () => openBalanceTopUpSheet(stats.payment_providers));
   document.getElementById("test-payments-button")?.addEventListener("click", guarded(renderTestPaymentsPage));
-  document.getElementById("card-settings-button").addEventListener("click", () => openCardSettingsSheet(renderTeacherDashboard));
+  document.getElementById("card-settings-button").addEventListener("click", () => openCardSettingsSheet(onCardSaved));
   // Pro'si faol o'qituvchi uchun oyna Pro tabida ochiladi (uzaytirish uchun)
   document
     .getElementById("buy-credit-button")
@@ -19301,8 +19308,35 @@ function drawTeacherDashboard(me, stats, tests) {
     "click",
     () => copyToClipboard(stats.referral.link, "📋 Havola nusxalandi")
   );
-  document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
-  maybeGuide("teacher-home");
+}
+
+function accountRowsHtml(stats) {
+  return `
+    ${balanceRowHtml(stats)}
+    ${proCardHtml(stats)}
+    ${stats.referral ? referralCardHtml(stats.referral) : ""}`;
+}
+
+// «Moliya» bo'limi (pastki menyu): pul hisobi, karta, Pro va token, do'kon daromadi
+async function renderTeacherFinance() {
+  testForClass = null;
+  const [stats, shop] = await Promise.all([api("/api/teacher/stats"), api("/api/teacher/bundles").catch(() => null)]);
+  const month = shop?.month;
+  showPage(`
+    ${pageHeader("Moliya")}
+    <section class="shop-revenue">
+      <small>Pul hisobi</small>
+      <div class="shop-revenue-sum"><b>${formatNumber(stats.balance || 0)}</b><span>so'm</span></div>
+      <div class="shop-revenue-grid">
+        <div><b>${formatNumber(stats.credits || 0)}</b><small>token</small></div>
+        <div><b>${stats.subscription_active ? "Faol" : "Yo'q"}</b><small>Chittak Pro</small></div>
+        <div class="is-dark"><b>${month ? formatNumber(month.earned) : "—"}</b><small>${month ? `do'kon, ${escapeHtml(shop.month_label)}` : "do'kon"}</small></div>
+      </div>
+    </section>
+    <div class="t-list" style="margin-top:14px">${accountRowsHtml(stats)}</div>
+  `);
+  wireTeacherChrome("finance");
+  wireAccountRows(stats, renderTeacherFinance);
 }
 
 // «Testlar» bo'limi (pastki menyu): jarayondagi va yopilgan testlar. Natijalar — test ichida.
