@@ -2319,6 +2319,659 @@ async function renderLeague() {
   document.getElementById("league-go-tasks")?.addEventListener("click", guarded(renderStreakPage));
 }
 
+/* ---------- Mini o'yinlar va bellashuv ----------
+  Bir daqiqalik o'yinlar (tezkor 60 soniya, to'g'ri yoki noto'g'ri, juftini top) va do'st yoki tasodifiy
+  raqib bilan 5 raundli bellashuv. Savollar serverda urug'dan tuziladi; XP kuniga cheklangan.
+  Bellashuvda raqib avval o'ynagan bo'lsa, uning har raunddagi natijasi sizniki yonida ochiladi.
+*/
+const GAME_INFO = {
+  speed: { icon: "timer", text: "60 soniyada iloji boricha ko'p savol" },
+  truefalse: { icon: "check-circle", text: "Tenglik to'g'rimi? Bir bosishda javob" },
+  pairs: { icon: "puzzle-piece", text: "Ifodani javobi bilan juftlang" },
+};
+const DUEL_STATUS = {
+  your_turn: ["Sizning navbatingiz", "is-turn"],
+  join: ["Qo'shilish mumkin", "is-turn"],
+  waiting: ["Raqib kutilmoqda", ""],
+  won: ["G'alaba", "is-won"],
+  lost: ["Yutqazildi", "is-lost"],
+  draw: ["Durang", "is-draw"],
+  expired: ["Muddati o'tdi", ""],
+  full: ["Band", ""],
+  finished: ["Tugagan", ""],
+};
+let gameRun = null;
+let gamesHome = null;
+
+function stopGame() {
+  if (gameRun?.interval) clearInterval(gameRun.interval);
+  if (gameRun?.timeout) clearTimeout(gameRun.timeout);
+  gameRun = null;
+}
+
+// «2^5» → 2<sup>5</sup>; matn avval xavfsiz qilinadi
+function gameMath(text) {
+  return escapeHtml(String(text)).replace(/\^(\d+)/g, "<sup>$1</sup>");
+}
+
+function gameInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  return escapeHtml((parts.map((part) => part[0]).join("").slice(0, 2) || "?").toUpperCase());
+}
+
+function homeGameHtml(data) {
+  const game = data?.game;
+  if (!game) return "";
+  return `
+    <button type="button" class="game-home${game.done ? " is-done" : ""}" data-action="games">
+      <span class="game-home-icon">${phIcon(GAME_INFO[game.game]?.icon || "puzzle-piece")}</span>
+      <span class="game-home-body">
+        <b>${game.done ? "O'yinlar va bellashuv" : `Bugungi o'yin: ${escapeHtml(game.game_label)}`}</b>
+        <small>${game.done ? "Bugungi o'yin bajarildi. Do'stingizni bellashuvga chaqiring" : `${escapeHtml(game.topic_label)}, 1 daqiqa, +${game.bonus} XP`}</small>
+      </span>
+      <span class="game-home-go" aria-hidden="true">›</span>
+    </button>`;
+}
+
+function pickGameTopic(title, onPick) {
+  const topics = gamesHome?.topics || [];
+  const { sheet, close } = openSheet(`
+    <h3 class="game-sheet-title">${escapeHtml(title)}</h3>
+    <p class="cm-hint">Qaysi mavzudan?</p>
+    <div class="game-topics">
+      ${topics.map((topic) => `<button type="button" class="game-topic" data-topic="${topic.key}">${escapeHtml(topic.label)}</button>`).join("")}
+    </div>`);
+  sheet.querySelectorAll("[data-topic]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        close();
+        await onPick(button.dataset.topic);
+      })
+    )
+  );
+}
+
+function duelRowHtml(duel) {
+  const [label, tone] = DUEL_STATUS[duel.status] || [duel.status, ""];
+  const score =
+    duel.me?.played && duel.rival?.played ? `${duel.me.score}:${duel.rival.score}` : duel.me?.played ? `${duel.me.score}/5` : "";
+  return `
+    <button type="button" class="duel-row" data-duel="${escapeHtml(duel.code)}">
+      <span class="duel-row-body"><b>${escapeHtml(duel.rival?.name || "Raqib hali yo'q")}</b><small>${escapeHtml(duel.topic_label)}</small></span>
+      ${score ? `<span class="duel-row-score">${score}</span>` : ""}
+      <span class="duel-chip ${tone}">${label}</span>
+    </button>`;
+}
+
+async function renderGames() {
+  stopGame();
+  const data = await api("/api/games");
+  gamesHome = data;
+  const today = data.today;
+  const capPercent = Math.min(100, Math.round((data.xp_today / data.xp_cap) * 100));
+  const played = data.topics.filter((topic) => topic.accuracy !== null);
+  showPage(`
+    ${pageHeader("O'yinlar")}
+    <section class="game-hero${today.done ? " is-done" : ""}">
+      <div class="game-hero-top"><span>Bugungi o'yin</span><b>${today.done ? "Bajarildi" : `+${today.bonus} XP bonus`}</b></div>
+      <h2>${escapeHtml(today.game_label)}</h2>
+      <p>${escapeHtml(today.topic_label)}: ${today.reason === "weak" ? "oxirgi o'yinlardagi eng zaif mavzuingiz" : "bugungi mavzu"}</p>
+      <button type="button" class="btn game-hero-play" id="game-today">${today.done ? "Yana o'ynash" : "O'ynash"}</button>
+    </section>
+    <div class="game-cap">
+      <div class="game-cap-head"><span>Bugun o'yinlardan</span><b>${data.xp_today} / ${data.xp_cap} XP</b></div>
+      <div class="game-cap-bar"><span style="width:${capPercent}%"></span></div>
+    </div>
+
+    <p class="section-label">Mini o'yinlar</p>
+    <div class="game-list">
+      ${data.games
+        .map(
+          (game) => `
+            <button type="button" class="game-row" data-game="${game.key}">
+              <span class="game-row-icon is-${game.key}">${phIcon(GAME_INFO[game.key].icon)}</span>
+              <span class="game-row-body"><b>${escapeHtml(game.label)}</b><small>${GAME_INFO[game.key].text}</small></span>
+              <i aria-hidden="true">›</i>
+            </button>`
+        )
+        .join("")}
+    </div>
+
+    <section class="duel-card">
+      <div class="duel-card-head">
+        <span class="duel-vs" aria-hidden="true"><i>Siz</i><b>VS</b><i>?</i></span>
+        <div><h3>Bellashuv</h3><p>5 savol, har biriga 15 soniya. G'alaba +${data.duel_win_xp} XP</p></div>
+      </div>
+      <div class="duel-actions">
+        <button type="button" class="btn" id="duel-random">${phIcon("shuffle")}<span>Raqib topish</span></button>
+        <button type="button" class="btn btn-ghost" id="duel-friend">${phIcon("paper-plane-tilt")}<span>Do'stni chaqirish</span></button>
+      </div>
+      <small class="duel-hint">${
+        data.open_duels
+          ? `Hozir ${data.open_duels} kishi raqib kutmoqda`
+          : "Hozir kutayotgan yo'q: siz o'ynab qo'yasiz, keyingi o'yinchi sizga raqib bo'ladi"
+      }</small>
+    </section>
+
+    ${data.duels.length ? `<p class="section-label">Bellashuvlarim</p><div class="duel-list">${data.duels.map(duelRowHtml).join("")}</div>` : ""}
+
+    ${
+      played.length
+        ? `<p class="section-label">Mavzular bo'yicha aniqlik</p>
+           <div class="game-acc">
+             ${played
+               .map(
+                 (topic) => `
+                   <div class="game-acc-row">
+                     <span>${escapeHtml(topic.label)}</span>
+                     <div class="game-acc-bar${topic.accuracy < 50 ? " is-low" : topic.accuracy < 75 ? " is-mid" : ""}"><span style="width:${topic.accuracy}%"></span></div>
+                     <b>${topic.accuracy}%</b>
+                   </div>`
+               )
+               .join("")}
+           </div>
+           <p class="cm-hint">Oxirgi 30 kun. Eng past foizli mavzu «Bugungi o'yin»ga tushadi.</p>`
+        : ""
+    }
+  `);
+  document.querySelector('[data-action="back"]').addEventListener("click", () => loadHome());
+  document.getElementById("game-today").addEventListener("click", guarded(() => startGame(today.game, today.topic)));
+  document.querySelectorAll("[data-game]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const key = button.dataset.game;
+      const game = data.games.find((item) => item.key === key);
+      pickGameTopic(game.label, (topic) => startGame(key, topic));
+    })
+  );
+  const createDuel = (open) => async (topic) => {
+    const duel = await api("/api/games/duels", { method: "POST", body: { topic, open } });
+    if (duel.matched) showToast(`Raqib topildi: ${duel.rival?.name || ""}`);
+    await renderDuel(duel.code, duel);
+  };
+  document.getElementById("duel-random").addEventListener("click", () => pickGameTopic("Raqib topish", createDuel(true)));
+  document.getElementById("duel-friend").addEventListener("click", () => pickGameTopic("Do'stni chaqirish", createDuel(false)));
+  document.querySelectorAll("[data-duel]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderDuel(button.dataset.duel)))
+  );
+}
+
+async function startGame(game, topic) {
+  const data = await api(`/api/games/start?game=${encodeURIComponent(game)}&topic=${encodeURIComponent(topic)}`);
+  if (game === "pairs") renderPairsGame(data);
+  else renderQuizGame(data);
+}
+
+// Vaqt chizig'i: qisqarib boradi, rangi vaqt bilan yashil → sariq → qizil (fuse-burn)
+function runFuse(ms) {
+  const fuse = document.getElementById("game-fuse");
+  if (!fuse) return;
+  fuse.style.transition = "none";
+  fuse.style.animation = "none";
+  fuse.style.width = "100%";
+  fuse.getBoundingClientRect();
+  fuse.style.transition = `width ${ms}ms linear`;
+  fuse.style.animation = `fuse-burn ${ms}ms linear forwards`;
+  fuse.style.width = "0%";
+}
+
+function freezeFuse() {
+  const fuse = document.getElementById("game-fuse");
+  if (!fuse) return;
+  fuse.style.width = getComputedStyle(fuse).width;
+  fuse.style.transition = "none";
+  fuse.style.animationPlayState = "paused";
+}
+
+function bindSwipe(element, onSwipe) {
+  let startX = null;
+  element.addEventListener("pointerdown", (event) => {
+    startX = event.clientX;
+  });
+  element.addEventListener("pointermove", (event) => {
+    if (startX === null) return;
+    const dx = event.clientX - startX;
+    element.style.transform = `translateX(${dx * 0.6}px) rotate(${dx / 30}deg)`;
+  });
+  const end = (event) => {
+    if (startX === null) return;
+    const dx = event.clientX - startX;
+    startX = null;
+    element.style.transform = "";
+    if (Math.abs(dx) > 70) onSwipe(dx);
+  };
+  element.addEventListener("pointerup", end);
+  element.addEventListener("pointercancel", () => {
+    startX = null;
+    element.style.transform = "";
+  });
+}
+
+function renderQuizGame(data) {
+  stopGame();
+  const isTf = data.game === "truefalse";
+  showPage(`
+    <div class="drill game-shell" id="game-shell">
+      <div class="drill-top">
+        <button type="button" class="drill-close" id="game-close" aria-label="O'yinni to'xtatish">✕</button>
+        <div class="game-fuse" aria-hidden="true"><span id="game-fuse"></span></div>
+        <b class="game-clock" id="game-clock" role="timer" aria-label="Qolgan soniya">${data.seconds}</b>
+      </div>
+      <div class="game-score-line"><span>${escapeHtml(data.game_label)}, ${escapeHtml(data.topic_label)}</span><b id="game-score" aria-live="polite">0</b></div>
+      <div class="game-stage" id="game-stage"></div>
+      ${isTf ? `<p class="cm-hint game-swipe-hint">Kartani chapga (noto'g'ri) yoki o'ngga (to'g'ri) suring</p>` : ""}
+    </div>`);
+  const run = (gameRun = { data, index: 0, choices: [], right: 0, wrong: 0, startedAt: Date.now(), locked: false, finished: false });
+  runFuse(data.seconds * 1000);
+  run.interval = setInterval(() => {
+    if (!document.getElementById("game-shell")) return stopGame();
+    const left = Math.max(0, data.seconds - Math.floor((Date.now() - run.startedAt) / 1000));
+    const clock = document.getElementById("game-clock");
+    clock.textContent = left;
+    clock.classList.toggle("is-low", left <= 10);
+    if (left <= 0) finishQuizGame(run);
+  }, 250);
+  document.getElementById("game-close").addEventListener(
+    "click",
+    guarded(async () => {
+      stopGame();
+      await renderGames();
+    })
+  );
+  showQuizQuestion(run);
+}
+
+function showQuizQuestion(run) {
+  const question = run.data.questions[run.index];
+  if (!question) return finishQuizGame(run);
+  const stage = document.getElementById("game-stage");
+  if (!stage) return;
+  if (run.data.game === "truefalse") {
+    stage.innerHTML = `
+      <div class="tf-card" id="tf-card"><span class="tf-num">${run.index + 1}</span><h2>${gameMath(question.text)}</h2></div>
+      <div class="tf-buttons">
+        <button type="button" class="tf-btn is-no" data-choice="0">Noto'g'ri</button>
+        <button type="button" class="tf-btn is-yes" data-choice="1">To'g'ri</button>
+      </div>`;
+    bindSwipe(document.getElementById("tf-card"), (dx) => answerQuiz(run, dx > 0 ? 1 : 0));
+  } else {
+    stage.innerHTML = `
+      <h2 class="game-question">${gameMath(question.text)}</h2>
+      <div class="game-options">
+        ${question.options.map((option, index) => `<button type="button" class="game-option" data-choice="${index}">${gameMath(option)}</button>`).join("")}
+      </div>`;
+  }
+  stage.querySelectorAll("[data-choice]").forEach((button) =>
+    button.addEventListener("click", () => answerQuiz(run, Number(button.dataset.choice)))
+  );
+}
+
+function answerQuiz(run, choice) {
+  if (run.locked || run.finished) return;
+  run.locked = true;
+  const question = run.data.questions[run.index];
+  const right = choice === question.answer;
+  run.choices.push(choice);
+  if (right) run.right += 1;
+  else run.wrong += 1;
+  document.getElementById("game-score").textContent = run.right;
+  telegram?.HapticFeedback?.notificationOccurred?.(right ? "success" : "error");
+  const stage = document.getElementById("game-stage");
+  stage.querySelector(`[data-choice="${choice}"]`)?.classList.add(right ? "is-right" : "is-wrong");
+  if (!right) stage.querySelector(`[data-choice="${question.answer}"]`)?.classList.add("is-right");
+  document.getElementById("tf-card")?.classList.add(right ? "is-right" : "is-wrong", choice ? "fly-right" : "fly-left");
+  run.timeout = setTimeout(() => {
+    run.locked = false;
+    run.index += 1;
+    showQuizQuestion(run);
+  }, right ? 280 : 700);
+}
+
+async function finishQuizGame(run) {
+  if (run.finished) return;
+  run.finished = true;
+  const seconds = Math.min(900, Math.max(1, Math.round((Date.now() - run.startedAt) / 1000)));
+  stopGame();
+  const { data } = run;
+  const body = { game: data.game, topic: data.topic, seed: data.seed, seconds };
+  if (data.game === "pairs") body.mistakes = run.wrong;
+  else body.choices = run.choices;
+  let result = null;
+  try {
+    result = await api("/api/games/finish", { method: "POST", body });
+  } catch (error) {
+    showToast(error.message || "Natijani saqlab bo'lmadi");
+  }
+  renderGameResult(data, result, run, seconds);
+}
+
+function renderGameResult(data, result, run, seconds) {
+  const isPairs = data.game === "pairs";
+  const total = run.right + run.wrong;
+  const accuracy = total ? Math.round((run.right / total) * 100) : 0;
+  const notes = [];
+  if (result?.daily) notes.push(`<p class="game-result-note is-bonus">Bugungi o'yin bajarildi: +${gamesHome?.today?.bonus || 20} XP bonus</p>`);
+  if (result?.record) notes.push(`<p class="game-result-note is-record">Shu mavzudagi yangi rekordingiz</p>`);
+  if (result && !result.xp) {
+    notes.push(
+      result.xp_today >= result.xp_cap
+        ? `<p class="game-result-note">Bugungi o'yin XP'si to'ldi (${result.xp_cap} XP). Ertaga yana yig'iladi, o'ynash esa cheklanmagan.</p>`
+        : `<p class="game-result-note">XP uchun to'g'ri javoblar xatolardan kamida 2 ta ko'p bo'lishi kerak.</p>`
+    );
+  }
+  showPage(`
+    <section class="game-result">
+      <p class="game-result-kind">${escapeHtml(data.game_label)}, ${escapeHtml(data.topic_label)}</p>
+      <div class="game-result-big">
+        <b>${isPairs ? `${seconds}<i>s</i>` : run.right}</b>
+        <small>${isPairs ? `${data.board.left.length} ta juftlik topildi` : "to'g'ri javob"}</small>
+      </div>
+      <div class="game-result-facts">
+        <div><b>${run.wrong}</b><small>${isPairs ? "xato juftlash" : "xato"}</small></div>
+        <div><b>${isPairs ? `${Math.round((data.board.left.length / (data.board.left.length + run.wrong)) * 100)}%` : `${accuracy}%`}</b><small>aniqlik</small></div>
+        <div class="is-xp"><b>+${result?.xp ?? 0}</b><small>XP</small></div>
+      </div>
+      ${notes.join("")}
+      <div class="game-result-actions">
+        <button type="button" class="btn" id="game-again">Yana o'ynash</button>
+        <button type="button" class="btn btn-ghost" id="game-back">O'yinlar</button>
+      </div>
+    </section>`);
+  document.getElementById("game-again").addEventListener("click", guarded(() => startGame(data.game, data.topic)));
+  document.getElementById("game-back").addEventListener("click", guarded(renderGames));
+}
+
+function renderPairsGame(data) {
+  stopGame();
+  const board = data.board;
+  // Tenglamada «x = ?» o'ng ustundagi son bilan tushunarli — chapda qisqa yoziladi
+  const leftText = (text) => text.replace(/,\s+x = \?$/, "");
+  showPage(`
+    <div class="drill game-shell" id="game-shell">
+      <div class="drill-top">
+        <button type="button" class="drill-close" id="game-close" aria-label="O'yinni to'xtatish">✕</button>
+        <div class="drill-progress" aria-hidden="true"><span id="pairs-progress" style="width:0%"></span></div>
+        <b class="game-clock" id="game-clock">0:00</b>
+      </div>
+      <div class="game-score-line"><span>${escapeHtml(data.game_label)}, ${escapeHtml(data.topic_label)}</span><b id="pairs-mistakes">0 xato</b></div>
+      <p class="pairs-hint">Chapdan ifodani, o'ngdan uning javobini bosing</p>
+      <div class="pairs-board">
+        <div class="pairs-col">${board.left.map((text, index) => `<button type="button" class="pair-tile" data-left="${index}">${gameMath(leftText(text))}</button>`).join("")}</div>
+        <div class="pairs-col">${board.right.map((text, index) => `<button type="button" class="pair-tile is-answer" data-right="${index}">${gameMath(text)}</button>`).join("")}</div>
+      </div>
+    </div>`);
+  const run = (gameRun = { data, right: 0, wrong: 0, startedAt: Date.now(), finished: false, left: null, rightPick: null });
+  run.interval = setInterval(() => {
+    if (!document.getElementById("game-shell")) return stopGame();
+    const passed = Math.floor((Date.now() - run.startedAt) / 1000);
+    document.getElementById("game-clock").textContent = `${Math.floor(passed / 60)}:${String(passed % 60).padStart(2, "0")}`;
+  }, 500);
+  document.getElementById("game-close").addEventListener(
+    "click",
+    guarded(async () => {
+      stopGame();
+      await renderGames();
+    })
+  );
+  const check = () => {
+    if (run.left === null || run.rightPick === null) return;
+    const leftTile = document.querySelector(`[data-left="${run.left}"]`);
+    const rightTile = document.querySelector(`[data-right="${run.rightPick}"]`);
+    const hit = board.answer[run.left] === run.rightPick;
+    run.left = run.rightPick = null;
+    [leftTile, rightTile].forEach((tile) => tile.classList.remove("is-picked"));
+    if (hit) {
+      run.right += 1;
+      [leftTile, rightTile].forEach((tile) => {
+        tile.classList.add("is-matched");
+        tile.disabled = true;
+      });
+      telegram?.HapticFeedback?.notificationOccurred?.("success");
+      document.getElementById("pairs-progress").style.width = `${Math.round((run.right / board.left.length) * 100)}%`;
+      if (run.right === board.left.length) run.timeout = setTimeout(() => finishQuizGame(run), 450);
+    } else {
+      run.wrong += 1;
+      telegram?.HapticFeedback?.notificationOccurred?.("error");
+      document.getElementById("pairs-mistakes").textContent = `${run.wrong} xato`;
+      [leftTile, rightTile].forEach((tile) => tile.classList.add("is-miss"));
+      setTimeout(() => [leftTile, rightTile].forEach((tile) => tile.classList.remove("is-miss")), 420);
+    }
+  };
+  document.querySelectorAll(".pair-tile").forEach((tile) =>
+    tile.addEventListener("click", () => {
+      if (tile.disabled || run.finished) return;
+      const isLeft = tile.dataset.left !== undefined;
+      const key = isLeft ? "left" : "rightPick";
+      const value = Number(isLeft ? tile.dataset.left : tile.dataset.right);
+      document.querySelectorAll(isLeft ? "[data-left]" : "[data-right]").forEach((other) => other.classList.remove("is-picked"));
+      if (run[key] === value) {
+        run[key] = null;
+        return;
+      }
+      run[key] = value;
+      tile.classList.add("is-picked");
+      telegram?.HapticFeedback?.selectionChanged?.();
+      check();
+    })
+  );
+}
+
+/* Bellashuv */
+function duelBoardHtml(duel, myMarks, revealed, current = -1) {
+  const rounds = duel.rounds || 5;
+  const dots = (marks, count, active) =>
+    Array.from({ length: rounds }, (_, index) => {
+      const state = marks && index < count ? (marks[index] ? " is-hit" : " is-miss") : "";
+      return `<i class="${state}${index === active ? " is-now" : ""}"></i>`;
+    }).join("");
+  const rival = duel.rival;
+  const rivalShown = rival?.played ? Math.min(revealed, rival.marks.length) : 0;
+  const rivalScore = rival?.played ? rival.marks.slice(0, rivalShown).filter(Boolean).length : null;
+  const myName = duel.me?.name || homeSnapshot?.full_name || "Siz";
+  return `
+    <div class="duel-board">
+      <div class="duel-side">
+        <span class="duel-avatar">${gameInitials(myName)}</span>
+        <b>${myMarks.filter(Boolean).length}</b>
+        <div class="duel-dots">${dots(myMarks, myMarks.length, current)}</div>
+        <small>Siz</small>
+      </div>
+      <span class="duel-mid">VS</span>
+      <div class="duel-side is-rival">
+        <span class="duel-avatar">${rival ? gameInitials(rival.name) : "?"}</span>
+        <b>${rivalScore ?? "—"}</b>
+        <div class="duel-dots">${dots(rival?.marks, rivalShown, -1)}</div>
+        <small>${rival ? escapeHtml(rival.name) : "Raqib yo'q"}</small>
+      </div>
+    </div>`;
+}
+
+async function renderDuel(code, preloaded = null) {
+  stopGame();
+  const duel = preloaded || (await api(`/api/games/duels/${encodeURIComponent(code)}`));
+  if (duel.status === "your_turn" || duel.status === "join") renderDuelIntro(duel);
+  else renderDuelResult(duel);
+}
+
+function renderDuelIntro(duel) {
+  const rival = duel.rival;
+  const text = rival?.played
+    ? `${escapeHtml(rival.name)} ${rival.score}/${duel.rounds} to'pladi. Har raundda uning natijasi sizniki yonida ochiladi.`
+    : rival
+      ? `${escapeHtml(rival.name)} hali o'ynamagan. Siz birinchi bo'lasiz.`
+      : "Avval siz o'ynaysiz, keyin raqib xuddi shu savollarni yechadi.";
+  showPage(`
+    ${pageHeader("Bellashuv")}
+    <section class="duel-intro">
+      ${duelBoardHtml(duel, [], rival?.played ? duel.rounds : 0)}
+      <h2>${escapeHtml(duel.topic_label)}</h2>
+      <p>${text}</p>
+      <ul class="duel-rules">
+        <li>${duel.rounds} ta savol, har biriga ${Math.round(duel.round_ms / 1000)} soniya</li>
+        <li>Ko'p to'g'ri javob yutadi, teng bo'lsa tezrog'i</li>
+        <li>G'alaba +${duel.win_xp} XP</li>
+      </ul>
+      <button type="button" class="btn" id="duel-start">Boshlash</button>
+    </section>`);
+  document.querySelector('[data-action="back"]').addEventListener("click", guarded(renderGames));
+  document.getElementById("duel-start").addEventListener("click", () => playDuel(duel));
+}
+
+function playDuel(duel) {
+  stopGame();
+  showPage(`
+    <div class="drill game-shell duel-play" id="game-shell">
+      <div class="drill-top">
+        <button type="button" class="drill-close" id="game-close" aria-label="Bellashuvni to'xtatish">✕</button>
+        <b class="duel-round" id="duel-round">1-raund</b>
+        <b class="game-clock" id="game-clock" role="timer" aria-label="Qolgan soniya">${Math.round(duel.round_ms / 1000)}</b>
+      </div>
+      <div id="duel-board"></div>
+      <div class="game-fuse" aria-hidden="true"><span id="game-fuse"></span></div>
+      <div class="game-stage" id="game-stage"></div>
+    </div>`);
+  gameRun = { duel, index: 0, choices: [], times: [], marks: [], locked: false };
+  document.getElementById("game-close").addEventListener(
+    "click",
+    guarded(async () => {
+      stopGame();
+      await renderGames();
+    })
+  );
+  nextDuelRound(gameRun);
+}
+
+function nextDuelRound(run) {
+  const { duel } = run;
+  const question = duel.questions[run.index];
+  document.getElementById("duel-round").textContent = `${run.index + 1}-raund`;
+  document.getElementById("duel-board").innerHTML = duelBoardHtml(duel, run.marks, run.index, run.index);
+  const stage = document.getElementById("game-stage");
+  stage.innerHTML = `
+    <h2 class="game-question">${gameMath(question.text)}</h2>
+    <div class="game-options">
+      ${question.options.map((option, index) => `<button type="button" class="game-option" data-choice="${index}">${gameMath(option)}</button>`).join("")}
+    </div>`;
+  stage.querySelectorAll("[data-choice]").forEach((button) =>
+    button.addEventListener("click", () => answerDuel(run, Number(button.dataset.choice)))
+  );
+  runFuse(duel.round_ms);
+  run.roundStart = Date.now();
+  if (run.interval) clearInterval(run.interval);
+  run.interval = setInterval(() => {
+    if (!document.getElementById("game-shell")) return stopGame();
+    const passed = Date.now() - run.roundStart;
+    const clock = document.getElementById("game-clock");
+    const left = Math.max(0, Math.ceil((duel.round_ms - passed) / 1000));
+    clock.textContent = left;
+    clock.classList.toggle("is-low", left <= 5);
+    if (passed >= duel.round_ms) answerDuel(run, -1);
+  }, 200);
+}
+
+function answerDuel(run, choice) {
+  if (run.locked) return;
+  run.locked = true;
+  clearInterval(run.interval);
+  run.interval = null;
+  freezeFuse();
+  const { duel } = run;
+  const question = duel.questions[run.index];
+  const hit = choice === question.answer;
+  run.choices.push(choice);
+  run.times.push(Math.min(duel.round_ms, Date.now() - run.roundStart));
+  run.marks.push(hit ? 1 : 0);
+  telegram?.HapticFeedback?.notificationOccurred?.(hit ? "success" : "error");
+  const stage = document.getElementById("game-stage");
+  stage.querySelectorAll("[data-choice]").forEach((button) => (button.disabled = true));
+  stage.querySelector(`[data-choice="${choice}"]`)?.classList.add(hit ? "is-right" : "is-wrong");
+  if (!hit) stage.querySelector(`[data-choice="${question.answer}"]`)?.classList.add("is-right");
+  // Raqibning shu raunddagi natijasi endi ochiladi
+  document.getElementById("duel-board").innerHTML = duelBoardHtml(duel, run.marks, run.index + 1);
+  run.timeout = setTimeout(() => {
+    run.locked = false;
+    run.index += 1;
+    if (run.index >= duel.questions.length) finishDuel(run);
+    else nextDuelRound(run);
+  }, 1200);
+}
+
+async function finishDuel(run) {
+  const { duel } = run;
+  const body = { choices: run.choices, times: run.times };
+  stopGame();
+  let result;
+  try {
+    result = await api(`/api/games/duels/${encodeURIComponent(duel.code)}/answers`, { method: "POST", body });
+  } catch (error) {
+    showToast(error.message || "Natijani saqlab bo'lmadi");
+    await renderGames();
+    return;
+  }
+  renderDuelResult(result, true);
+}
+
+function renderDuelResult(duel, fresh = false) {
+  const verdict = {
+    won: "G'alaba!",
+    lost: "Bu safar raqib kuchliroq",
+    draw: "Durang",
+    waiting: "Natijangiz saqlandi",
+    expired: "Bellashuv muddati o'tdi",
+    full: "Bu bellashuvda ikki o'yinchi bor",
+    finished: "Bellashuv tugagan",
+  }[duel.status] || "";
+  const waitingText = duel.rival
+    ? `${escapeHtml(duel.rival.name)} hali o'ynamadi. U o'ynab bo'lgach, natija shu yerda va botda chiqadi.`
+    : duel.is_open
+      ? "Keyingi «Raqib topish»ni bosgan o'yinchi sizga raqib bo'ladi. Do'stingizni ham chaqirishingiz mumkin."
+      : "Havolani do'stingizga yuboring: u o'ynab bo'lgach, natija shu yerda va botda chiqadi.";
+  const myMarks = duel.me?.marks || [];
+  const seconds = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+  const tieByTime =
+    ["won", "lost"].includes(duel.status) && duel.me?.played && duel.rival?.played && duel.me.score === duel.rival.score;
+  const review =
+    duel.questions && duel.me?.marks
+      ? `<div class="duel-review">
+          ${duel.questions
+            .map(
+              (question, index) => `
+                <div class="duel-review-row${myMarks[index] ? "" : " is-miss"}">
+                  <span>${gameMath(question.text)}</span>
+                  <b>${gameMath(question.options[question.answer])}</b>
+                </div>`
+            )
+            .join("")}
+        </div>`
+      : "";
+  showPage(`
+    ${pageHeader("Bellashuv")}
+    <section class="duel-result is-${duel.status}">
+      <p class="duel-result-verdict">${verdict}</p>
+      ${tieByTime ? `<p class="duel-result-text">Ball teng, tezroq javob bergan yutdi: siz ${seconds(duel.me.ms)}, raqib ${seconds(duel.rival.ms)}</p>` : ""}
+      ${duelBoardHtml(duel, myMarks, duel.rounds || 5)}
+      ${fresh && duel.xp ? `<p class="game-result-note is-bonus">+${duel.xp} XP</p>` : ""}
+      ${
+        duel.status === "waiting"
+          ? `<p class="duel-result-text">${waitingText}</p>
+             <button type="button" class="btn" id="duel-share">${phIcon("paper-plane-tilt")}<span>Do'stga yuborish</span></button>
+             <button type="button" class="btn btn-ghost" id="duel-copy">Kodni nusxalash: ${escapeHtml(duel.code)}</button>`
+          : ""
+      }
+      ${review ? `<p class="section-label">Savollar va to'g'ri javoblar</p>${review}` : ""}
+      <button type="button" class="btn btn-ghost" id="duel-new">Yangi bellashuv</button>
+    </section>`);
+  document.querySelector('[data-action="back"]').addEventListener("click", guarded(renderGames));
+  document.getElementById("duel-new").addEventListener("click", guarded(renderGames));
+  document.getElementById("duel-share")?.addEventListener("click", () =>
+    shareText(
+      `Matematik bellashuv: ${duel.topic_label}. 5 savol, har biriga 15 soniya. Meni yuta olasizmi?\n${duel.link}`,
+      "Havola nusxalandi"
+    )
+  );
+  document.getElementById("duel-copy")?.addEventListener("click", () => copyToClipboard(duel.code, "Kod nusxalandi"));
+}
+
 const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
   teacher: () => withChannelGate(enterTeacherArea),
@@ -2332,6 +2985,7 @@ const HOME_ACTIONS = {
   streak: () => renderStreakPage(),
   mistakes: () => renderMistakes(),
   league: () => renderLeague(),
+  games: () => renderGames(),
 };
 
 // Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
@@ -2445,6 +3099,7 @@ function solverBodyHtml() {
     ${homeLiveHtml(homeData)}
     <div class="solver-head"><h3>Bugun</h3></div>
     ${solverTodayHtml(homeData)}
+    ${homeGameHtml(homeData)}
     ${solverRecentHtml(homeData)}
     ${homePlacesHtml(homeData)}
     <p class="section-label">BOSHQA BO'LIMLAR</p>
@@ -25654,6 +26309,20 @@ function guideChalkConfetti() {
 async function openPendingSchoolInvite() {
   const params = new URLSearchParams(window.location.search);
 
+  // Do'st yuborgan bellashuv (?duel=KOD) — bellashuv sahifasi ochiladi (bir marta)
+  const duelCode = (params.get("duel") || "").trim().toUpperCase();
+  if (/^[A-Z0-9]{4,10}$/.test(duelCode)) {
+    params.delete("duel");
+    const rest = params.toString();
+    history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+    try {
+      await renderDuel(duelCode);
+    } catch (error) {
+      showToast(error.message || "Bellashuvni ochib bo'lmadi");
+    }
+    return;
+  }
+
   // E'londagi "▶️ Testni ochish" (?test_code=KOD) — test qidiruvi kod bilan ochiladi (bir marta)
   const testCode = (params.get("test_code") || "").trim().toUpperCase();
   if (/^[A-Z0-9]{3,20}$/.test(testCode)) {
@@ -26599,7 +27268,7 @@ function startApp() {
       prefetchChannelGate();
       // Taklif/test havolasi bilan kelgan — bu ham rol tanlash, shuning uchun obuna shu yerda so'raladi
       const params = new URLSearchParams(window.location.search);
-      if (["test_code", "invite", "school_code"].some((key) => params.has(key))) {
+      if (["test_code", "invite", "school_code", "duel"].some((key) => params.has(key))) {
         return withChannelGate(openPendingSchoolInvite);
       }
     });

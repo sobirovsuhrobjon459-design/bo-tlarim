@@ -8696,3 +8696,881 @@ button.branch-card {
   font-size: 12px;
   color: var(--cm-muted);
 }
+
+/* ---------- Mini o'yinlar va bellashuv ----------
+   Asosiy narsa — vaqt chizig'i («pilik»): qisqargan sari yashil → sariq → qizil bo'ladi.
+   Qolgani sokin: oq bloklar, bitta to'q «Bugungi o'yin» kartasi. */
+
+.game-home {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 12px 16px 12px 12px;
+  font: inherit;
+  text-align: left;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border: 0;
+  border-radius: 22px;
+  cursor: pointer;
+}
+
+.game-home.is-done {
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  box-shadow: inset 0 0 0 1px var(--cm-hair);
+}
+
+.game-home-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--cm-ink);
+  background: var(--cm-student);
+  border-radius: 14px;
+}
+
+.game-home-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.game-home-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.game-home-body b {
+  font-size: 15px;
+}
+
+.game-home-body small {
+  font-size: 13px;
+  opacity: 0.72;
+}
+
+.game-home-go {
+  font-size: 22px;
+  opacity: 0.55;
+}
+
+.game-hero {
+  margin: 4px 0 10px;
+  padding: 18px;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 24px;
+}
+
+.game-hero-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.game-hero-top b {
+  color: var(--cm-student);
+}
+
+.game-hero h2 {
+  margin: 10px 0 4px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.game-hero p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.game-hero .btn.game-hero-play {
+  width: 100%;
+  color: var(--cm-ink);
+  background: var(--cm-student);
+}
+
+.game-hero.is-done .btn.game-hero-play {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.game-cap {
+  margin: 0 0 18px;
+  padding: 0 4px;
+}
+
+.game-cap-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--cm-muted);
+}
+
+.game-cap-head b {
+  color: var(--cm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-cap-bar,
+.game-acc-bar {
+  height: 8px;
+  overflow: hidden;
+  background: var(--cm-quiet-tint);
+  border-radius: 4px;
+}
+
+.game-cap-bar span,
+.game-acc-bar span {
+  display: block;
+  height: 100%;
+  background: var(--cm-trial);
+  border-radius: 4px;
+}
+
+.game-list,
+.duel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.game-row,
+.duel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 18px;
+  cursor: pointer;
+}
+
+.game-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.game-row-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.game-row-icon.is-speed { color: #a15c00; background: var(--cm-trial-tint); }
+.game-row-icon.is-truefalse { color: #2c6f88; background: var(--cm-lead-tint); }
+.game-row-icon.is-pairs { color: #3b7414; background: var(--cm-student-tint); }
+
+.game-row-body,
+.duel-row-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.game-row-body b,
+.duel-row-body b {
+  font-size: 15px;
+}
+
+.game-row-body small,
+.duel-row-body small {
+  font-size: 13px;
+  color: var(--cm-muted);
+}
+
+.game-row > i {
+  font-size: 20px;
+  font-style: normal;
+  color: var(--cm-quiet);
+}
+
+.duel-card {
+  margin: 0 0 18px;
+  padding: 16px;
+  background: var(--cm-lead-tint);
+  border-radius: 22px;
+}
+
+.duel-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.duel-card-head h3 {
+  margin: 0 0 2px;
+  font-size: 17px;
+}
+
+.duel-card-head p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--cm-muted);
+}
+
+.duel-vs {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.duel-vs i {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+  background: var(--cm-paper);
+  border-radius: 50%;
+}
+
+.duel-vs b {
+  z-index: 1;
+  margin: 0 -7px;
+  padding: 3px 6px;
+  font-size: 10px;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 8px;
+}
+
+.duel-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.duel-actions .btn,
+.duel-result .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.duel-actions .btn {
+  padding: 12px 4px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.duel-actions .btn svg,
+.duel-result .btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.duel-hint {
+  display: block;
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--cm-muted);
+}
+
+.duel-row-score {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.duel-chip {
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--cm-quiet-tint);
+  border-radius: 999px;
+}
+
+.duel-chip.is-turn { color: #ffffff; background: var(--cm-ink); }
+.duel-chip.is-won { color: #2f6b0c; background: var(--cm-student-tint); }
+.duel-chip.is-lost { color: #b3261e; background: var(--cm-debt-tint); }
+.duel-chip.is-draw { color: #8a5a00; background: var(--cm-trial-tint); }
+
+.game-acc {
+  margin-bottom: 6px;
+  padding: 4px 14px;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 18px;
+}
+
+.game-acc-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  font-size: 13.5px;
+}
+
+.game-acc-row b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-acc-bar span { background: var(--cm-student); }
+.game-acc-bar.is-mid span { background: var(--cm-trial); }
+.game-acc-bar.is-low span { background: var(--cm-debt); }
+
+.game-sheet-title {
+  margin: 0 0 2px;
+}
+
+.game-topics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.game-topic {
+  padding: 15px 12px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cm-ink);
+  background: var(--cm-quiet-tint);
+  border: 0;
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.game-topic:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+/* O'yin ekrani */
+.game-fuse {
+  flex: 1;
+  height: 12px;
+  overflow: hidden;
+  background: var(--cm-quiet-tint);
+  border-radius: 6px;
+}
+
+.game-fuse span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--cm-student);
+  border-radius: 6px;
+}
+
+@keyframes fuse-burn {
+  0%, 55% { background: var(--cm-student); }
+  80% { background: var(--cm-trial); }
+  100% { background: var(--cm-debt); }
+}
+
+.duel-play > .game-fuse {
+  flex: none;
+  margin: 0 0 4px;
+}
+
+.game-clock {
+  min-width: 30px;
+  font-size: 17px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-clock.is-low {
+  color: var(--cm-debt);
+}
+
+.game-score-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--cm-muted);
+}
+
+.game-score-line b {
+  font-size: 22px;
+  color: var(--cm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-question {
+  margin: 26px 0 30px;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.game-question sup,
+.game-option sup,
+.tf-card sup,
+.pair-tile sup,
+.duel-review sup {
+  font-size: 0.6em;
+}
+
+.game-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.game-option {
+  min-height: 66px;
+  padding: 12px;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 2px solid var(--cm-hair);
+  border-radius: 18px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.game-option:active {
+  transform: scale(0.97);
+}
+
+.game-option.is-right,
+.pair-tile.is-matched {
+  color: #2f6b0c;
+  background: var(--cm-student-tint);
+  border-color: var(--cm-student);
+}
+
+.game-option.is-wrong,
+.pair-tile.is-miss {
+  background: var(--cm-debt-tint);
+  border-color: var(--cm-debt);
+  animation: game-shake 300ms ease;
+}
+
+.game-option[disabled] {
+  cursor: default;
+}
+
+.game-option:focus-visible,
+.tf-btn:focus-visible,
+.pair-tile:focus-visible,
+.game-topic:focus-visible {
+  outline: 3px solid var(--cm-lead);
+  outline-offset: 2px;
+}
+
+.tf-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 230px;
+  margin: 14px 0 18px;
+  padding: 28px 20px;
+  background: var(--cm-paper);
+  border: 2px solid var(--cm-hair);
+  border-radius: 26px;
+  touch-action: pan-y;
+  user-select: none;
+  transition: transform 220ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.tf-card h2 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tf-num {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cm-muted);
+}
+
+.tf-card.is-right { background: var(--cm-student-tint); border-color: var(--cm-student); }
+.tf-card.is-wrong { background: var(--cm-debt-tint); border-color: var(--cm-debt); }
+.tf-card.fly-left { transform: translateX(-28px) rotate(-4deg); }
+.tf-card.fly-right { transform: translateX(28px) rotate(4deg); }
+
+.tf-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.tf-btn {
+  padding: 17px 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  border: 0;
+  border-radius: 18px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tf-btn.is-no { color: #b3261e; background: var(--cm-debt-tint); }
+.tf-btn.is-yes { color: #2f6b0c; background: var(--cm-student-tint); }
+.tf-btn.is-right { box-shadow: inset 0 0 0 3px var(--cm-student); }
+.tf-btn.is-wrong { box-shadow: inset 0 0 0 3px var(--cm-debt); }
+
+.game-swipe-hint {
+  margin-top: 14px;
+  text-align: center;
+}
+
+.pairs-hint {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: var(--cm-muted);
+}
+
+.pairs-board {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pairs-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pair-tile {
+  min-height: 58px;
+  padding: 10px 8px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 2px solid var(--cm-hair);
+  border-radius: 16px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+  transition: background 140ms ease, border-color 140ms ease, opacity 200ms ease;
+}
+
+.pair-tile.is-answer {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.pair-tile.is-picked {
+  background: var(--cm-quiet-tint);
+  border-color: var(--cm-ink);
+}
+
+.pair-tile.is-matched {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Bellashuv */
+.duel-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 14px 10px;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 22px;
+}
+
+.duel-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.duel-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 50%;
+}
+
+.duel-side.is-rival .duel-avatar {
+  background: var(--cm-lead);
+}
+
+.duel-side > b {
+  font-size: 30px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.duel-side small {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--cm-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duel-mid {
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--cm-quiet-tint);
+  border-radius: 8px;
+}
+
+.duel-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.duel-dots i {
+  width: 11px;
+  height: 11px;
+  background: var(--cm-quiet-tint);
+  border-radius: 50%;
+  transition: background 200ms ease;
+}
+
+.duel-dots i.is-hit { background: var(--cm-student); }
+.duel-dots i.is-miss { background: var(--cm-debt); }
+.duel-dots i.is-now { box-shadow: 0 0 0 2px var(--cm-ink); }
+
+.duel-round {
+  flex: 1;
+  font-size: 16px;
+}
+
+.duel-play .game-question {
+  margin: 20px 0 24px;
+}
+
+.duel-intro,
+.duel-result {
+  text-align: center;
+}
+
+.duel-intro h2 {
+  margin: 6px 0;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.duel-intro > p,
+.duel-result-text {
+  margin: 0 0 14px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--cm-muted);
+}
+
+.duel-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 12px 14px 12px 30px;
+  font-size: 14px;
+  text-align: left;
+  background: var(--cm-quiet-tint);
+  border-radius: 16px;
+}
+
+.duel-intro .btn,
+.duel-result .btn {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.duel-result-verdict {
+  margin: 4px 0 14px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.duel-result.is-won .duel-result-verdict { color: #2f6b0c; }
+.duel-result.is-lost .duel-result-verdict { color: #b3261e; }
+
+.duel-review {
+  margin: 0 0 8px;
+  overflow: hidden;
+  text-align: left;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 18px;
+}
+
+.duel-review-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  border-top: 1px solid var(--cm-hair);
+  box-shadow: inset 3px 0 0 var(--cm-student);
+}
+
+.duel-review-row:first-child {
+  border-top: 0;
+}
+
+.duel-review-row.is-miss {
+  box-shadow: inset 3px 0 0 var(--cm-debt);
+}
+
+.duel-review-row b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Natija */
+.game-result {
+  padding-top: 28px;
+  text-align: center;
+}
+
+.game-result-kind {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--cm-muted);
+}
+
+.game-result-big b {
+  display: block;
+  font-size: 76px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-result-big b i {
+  font-size: 0.4em;
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+.game-result-big small {
+  font-size: 15px;
+  color: var(--cm-muted);
+}
+
+.game-result-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 24px 0 14px;
+}
+
+.game-result-facts div {
+  padding: 12px 6px;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 16px;
+}
+
+.game-result-facts div.is-xp {
+  background: var(--cm-student-tint);
+  border-color: transparent;
+}
+
+.game-result-facts b {
+  display: block;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-result-facts small {
+  font-size: 12px;
+  color: var(--cm-muted);
+}
+
+.game-result-note {
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  background: var(--cm-quiet-tint);
+  border-radius: 14px;
+}
+
+.game-result-note.is-bonus { background: var(--cm-student-tint); }
+.game-result-note.is-record { background: var(--cm-trial-tint); }
+
+.game-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+@keyframes game-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-option.is-wrong,
+  .pair-tile.is-miss {
+    animation: none;
+  }
+
+  .tf-card,
+  .tf-card.fly-left,
+  .tf-card.fly-right {
+    transform: none;
+    transition: none;
+  }
+}

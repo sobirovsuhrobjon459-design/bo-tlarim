@@ -209,6 +209,21 @@ async def _missing_channels(tg_id: int) -> list[str]:
     return await asyncio.to_thread(missing_default_channels, tg_id)
 
 
+async def _open_duel(message: Message, code: str) -> None:
+    """Do'st yuborgan bellashuv havolasi (start=duel_KOD): Mini App shu bellashuv bilan ochiladi."""
+
+    text = ("⚔️ <b>Sizni matematik bellashuvga chaqirishdi!</b>\n\n"
+            "5 ta savol, har biriga 15 soniya. Ko'proq to'g'ri javob bergan yutadi, teng bo'lsa — tezrog'i.")
+    if not WEBAPP_URL.startswith("https://"):
+        await message.answer(text, parse_mode="HTML")
+        return
+    separator = "&" if "?" in WEBAPP_URL else "?"
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="⚔️ Bellashuvni boshlash", web_app=WebAppInfo(url=f"{WEBAPP_URL}{separator}duel={code}"),
+    )]])
+    await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
+
+
 async def _open_bot(message: Message, payload: str) -> None:
     """PLAY tugmasi va salomlashish (yoki taklif, kirish tasdig'i)."""
 
@@ -236,6 +251,11 @@ async def _open_bot(message: Message, payload: str) -> None:
         code = payload[len("lead_"):].upper()
         if code.isalnum() and 4 <= len(code) <= 20:
             await _ask_lead_contact(message, code)
+            return
+    if payload.startswith("duel_"):
+        code = payload[len("duel_"):].upper()
+        if code.isalnum() and 4 <= len(code) <= 10:
+            await _open_duel(message, code)
             return
 
     welcome_text = (

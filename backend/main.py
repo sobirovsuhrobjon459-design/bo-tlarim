@@ -69,6 +69,7 @@ from . import keymath
 from .barcode import BAR_HEIGHT as BARCODE_HEIGHT, MODULE as BARCODE_MODULE, modules as barcode_modules
 from .barcode import parse_sheet_value, sheet_value as barcode_value
 from .memory import MEMORY_WARN_MB, limit_malloc_arenas, release_memory, rss_mb, storage_report
+from .games import TOPICS as GAME_TOPICS, choice_questions, pair_cards, truefalse_questions
 from .rasch import MIN_FOR_ANALYSIS, grade_for, item_analysis, rasch_scores
 from .timetable import ClassInput, Period, TeacherInput, build_timetable
 
@@ -175,6 +176,11 @@ from .database import (
     LeagueEntry,
     MistakeAnswerIn,
     MistakeCard,
+    GamePlay,
+    GameDuel,
+    GameFinishIn,
+    DuelIn,
+    DuelAnswerIn,
     LEAD_SOURCES,
     LEAD_STAGES,
     Lead,
@@ -7944,6 +7950,7 @@ def home_summary(user: User = Depends(get_current_user), db: Session = Depends(g
         "streak": _home_streak(db, user),
         "mistakes": _home_mistakes(db, user),
         "league": _home_league(db, user),
+        "game": _game_today(db, user),  # bugungi mini o'yin
         "recent": _home_recent(db, user),
     }
 
@@ -8560,6 +8567,324 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
         "cert_percent": row["cert_percent"] if row else None,
         "participants": report["summary"]["participants"],
     }
+
+
+# ---------- Mini o'yinlar va bellashuv ----------
+# Savollar backend/games.py da urug'dan (seed) tuziladi: server ularni saqlamaydi, natijani shu urug'dan
+# qayta tuzib tekshiradi. XP kuniga cheklangan — o'yinni «yodlab» ligani ko'tarib bo'lmaydi.
+
+GAME_LABELS = {"speed": "Tezkor 60 soniya", "truefalse": "To'g'ri yoki noto'g'ri", "pairs": "Juftini top"}
+GAME_ORDER = ("speed", "pairs", "truefalse")  # «Bugungi o'yin» shu tartibda almashadi
+GAME_QUESTIONS = 60
+GAME_SECONDS = 60
+GAME_XP_DAY = 60  # o'yinlardan bir kunda ko'pi bilan (bugungi o'yin bonusi ham shunga kiradi)
+GAME_DAILY_BONUS = 20
+DUEL_ROUNDS = 5
+DUEL_ROUND_MS = 15_000
+DUEL_WIN_XP = 30
+DUEL_DRAW_XP = 10
+DUEL_XP_PER_DAY = 3  # kuniga nechta bellashuv XP beradi
+DUEL_TTL = timedelta(days=3)
+DUEL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _game_questions(game: str, topic: str, seed: int) -> list[dict]:
+    maker = truefalse_questions if game == "truefalse" else choice_questions
+    return maker(topic, seed, GAME_QUESTIONS)
+
+
+def _game_today(db: Session, user: User) -> dict:
+    """
+    Bugungi o'yin: o'yin turi kun bo'yicha almashadi, mavzu — o'quvchining eng zaif mavzusi
+    (oxirgi 30 kun, bugungacha bo'lgan o'yinlardan — kun davomida o'zgarmaydi). Ma'lumot kam bo'lsa — kun mavzusi.
+    """
+    today = _local_today()
+    start, _ = _day_bounds(today)
+    rows = db.execute(
+        select(GamePlay.topic, func.sum(GamePlay.correct), func.sum(GamePlay.wrong))
+        .where(GamePlay.user_id == user.id, GamePlay.created_at < start,
+               GamePlay.created_at >= start - timedelta(days=30))
+        .group_by(GamePlay.topic)
+    ).all()
+    accuracy = {topic: correct / (correct + wrong) for topic, correct, wrong in rows
+                if topic in GAME_TOPICS and (correct or 0) + (wrong or 0) >= 5}
+    topics = list(GAME_TOPICS)
+    if len(accuracy) >= 2:
+        topic, reason = min(accuracy, key=lambda key: (accuracy[key], topics.index(key))), "weak"
+    else:
+        topic, reason = topics[today.toordinal() % len(topics)], "day"
+    game = GAME_ORDER[today.toordinal() % len(GAME_ORDER)]
+    done = db.scalar(select(func.count(GamePlay.id)).where(
+        GamePlay.user_id == user.id, GamePlay.is_daily.is_(True), GamePlay.created_at >= start)) > 0
+    return {"game": game, "game_label": GAME_LABELS[game], "topic": topic, "topic_label": GAME_TOPICS[topic],
+            "reason": reason, "done": done, "bonus": GAME_DAILY_BONUS}
+
+
+def _games_xp_today(db: Session, user: User) -> int:
+    start, _ = _day_bounds(_local_today())
+    return db.scalar(select(func.coalesce(func.sum(GamePlay.xp), 0)).where(
+        GamePlay.user_id == user.id, GamePlay.created_at >= start)) or 0
+
+
+def _duel_side(duel: GameDuel, user_id: int) -> str | None:
+    if duel.creator_id == user_id:
+        return "creator"
+    return "opponent" if duel.opponent_id == user_id else None
+
+
+def _duel_player(db: Session, user_id: int | None, marks: str | None, ms: int | None, times: str) -> dict | None:
+    if not user_id:
+        return None
+    person = db.get(User, user_id)
+    return {"name": _league_name(person.full_name if person else None), "played": marks is not None,
+            "marks": [int(mark) for mark in marks] if marks else None,
+            "score": marks.count("1") if marks else None, "ms": ms,
+            "times": [int(item) for item in times.split(",")] if times else None}
+
+
+def _duel_status(duel: GameDuel, side: str | None) -> str:
+    if duel.finished_at:
+        if not side:
+            return "finished"
+        if duel.winner_id is None:
+            return "draw"
+        mine = duel.creator_id if side == "creator" else duel.opponent_id
+        return "won" if duel.winner_id == mine else "lost"
+    if duel.created_at < utcnow() - DUEL_TTL:
+        return "expired"
+    if side:
+        played = duel.creator_marks if side == "creator" else duel.opponent_marks
+        return "waiting" if played is not None else "your_turn"
+    return "join" if duel.opponent_id is None else "full"
+
+
+def _duel_link(code: str) -> str:
+    username = _bot_username()
+    if username:
+        return f"https://t.me/{username}?start=duel_{code}"
+    base = WEBAPP_URL if WEBAPP_URL.startswith("https://") else "https://chittak.uz/"
+    return f"{base}{'&' if '?' in base else '?'}duel={code}"
+
+
+def _duel_view(db: Session, duel: GameDuel, user: User, full: bool = True) -> dict:
+    side = _duel_side(duel, user.id)
+    status = _duel_status(duel, side)
+    creator = _duel_player(db, duel.creator_id, duel.creator_marks, duel.creator_ms, duel.creator_times)
+    opponent = _duel_player(db, duel.opponent_id, duel.opponent_marks, duel.opponent_ms, duel.opponent_times)
+    me, rival = (opponent, creator) if side == "opponent" else (creator, opponent) if side else (None, creator)
+    view = {"code": duel.code, "topic": duel.topic, "topic_label": GAME_TOPICS.get(duel.topic, duel.topic),
+            "status": status, "me": me, "rival": rival, "is_open": duel.is_open,
+            "created_at": duel.created_at.isoformat() + "Z",
+            "finished_at": duel.finished_at.isoformat() + "Z" if duel.finished_at else None}
+    if full:
+        view.update({"rounds": DUEL_ROUNDS, "round_ms": DUEL_ROUND_MS, "link": _duel_link(duel.code),
+                     "win_xp": DUEL_WIN_XP})
+        if status in ("your_turn", "join") or duel.finished_at or status == "waiting":
+            view["questions"] = choice_questions(duel.topic, duel.seed, DUEL_ROUNDS)
+    return view
+
+
+@app.get("/api/games")
+def games_home(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """O'yinlar sahifasi: bugungi o'yin, mavzular bo'yicha aniqlik, bellashuvlarim."""
+    cutoff = utcnow() - timedelta(days=30)
+    rows = db.execute(
+        select(GamePlay.topic, func.count(GamePlay.id), func.sum(GamePlay.correct), func.sum(GamePlay.wrong))
+        .where(GamePlay.user_id == user.id, GamePlay.created_at >= cutoff).group_by(GamePlay.topic)
+    ).all()
+    stats = {topic: (plays, correct or 0, wrong or 0) for topic, plays, correct, wrong in rows}
+    topics = []
+    for key, label in GAME_TOPICS.items():
+        plays, correct, wrong = stats.get(key, (0, 0, 0))
+        topics.append({"key": key, "label": label, "plays": plays,
+                       "accuracy": round(100 * correct / (correct + wrong)) if correct + wrong else None})
+    duels = db.scalars(
+        select(GameDuel).where(or_(GameDuel.creator_id == user.id, GameDuel.opponent_id == user.id))
+        .order_by(GameDuel.created_at.desc()).limit(8)
+    ).all()
+    waiting = db.scalar(select(func.count(GameDuel.id)).where(
+        GameDuel.is_open.is_(True), GameDuel.opponent_id.is_(None), GameDuel.creator_id != user.id,
+        GameDuel.creator_marks.is_not(None), GameDuel.created_at >= utcnow() - DUEL_TTL)) or 0
+    db.refresh(user)
+    return {
+        "xp": user.xp or 0,
+        "xp_today": _games_xp_today(db, user),
+        "xp_cap": GAME_XP_DAY,
+        "today": _game_today(db, user),
+        "games": [{"key": key, "label": label} for key, label in GAME_LABELS.items()],
+        "topics": topics,
+        "duels": [_duel_view(db, duel, user, full=False) for duel in duels],
+        "open_duels": waiting,
+        "duel_win_xp": DUEL_WIN_XP,
+    }
+
+
+@app.get("/api/games/start")
+def game_start(game: str, topic: str, user: User = Depends(get_current_user)):
+    """Yangi o'yin: urug' va savollar (javobi bilan — darhol ko'rsatish uchun; XP baribir cheklangan)."""
+    if game not in GAME_LABELS or topic not in GAME_TOPICS:
+        raise HTTPException(status_code=422, detail="O'yin yoki mavzu noto'g'ri")
+    seed = secrets.randbelow(2_000_000_000)
+    payload = {"game": game, "game_label": GAME_LABELS[game], "topic": topic,
+               "topic_label": GAME_TOPICS[topic], "seed": seed, "seconds": GAME_SECONDS}
+    if game == "pairs":
+        payload["board"] = pair_cards(topic, seed)
+    else:
+        payload["questions"] = _game_questions(game, topic, seed)
+    return payload
+
+
+@app.post("/api/games/finish")
+def game_finish(body: GameFinishIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if body.game == "pairs":
+        board = pair_cards(body.topic, body.seed)
+        correct, wrong = len(board["left"]), body.mistakes
+        base = 10 if wrong <= 2 else 5 if wrong <= 6 else 2
+        earned = True
+    else:
+        questions = _game_questions(body.game, body.topic, body.seed)
+        if len(body.choices) > len(questions) or any(choice < -1 or choice > 3 for choice in body.choices):
+            raise HTTPException(status_code=422, detail="Javoblar noto'g'ri yuborildi")
+        correct = sum(1 for choice, question in zip(body.choices, questions) if choice == question["answer"])
+        wrong = sum(1 for choice, question in zip(body.choices, questions)
+                    if choice >= 0 and choice != question["answer"])
+        net = correct - wrong  # tasodifiy bosib chiqish XP bermaydi
+        base = min(10, max(0, net) // 2)
+        earned = net > 0
+    today = _game_today(db, user)
+    is_daily = earned and not today["done"] and body.game == today["game"] and body.topic == today["topic"]
+    xp_today = _games_xp_today(db, user)
+    xp = max(0, min(base + (GAME_DAILY_BONUS if is_daily else 0), GAME_XP_DAY - xp_today))
+    best = db.scalar(select(func.max(GamePlay.correct - GamePlay.wrong)).where(
+        GamePlay.user_id == user.id, GamePlay.game == body.game, GamePlay.topic == body.topic))
+    if xp:
+        _add_xp(db, user.id, xp, _league_entry(db, user))
+    db.add(GamePlay(user_id=user.id, game=body.game, topic=body.topic, correct=correct, wrong=wrong,
+                    seconds=body.seconds, xp=xp, is_daily=is_daily))
+    db.commit()
+    score = correct - wrong
+    return {"correct": correct, "wrong": wrong, "xp": xp, "daily": is_daily,
+            "xp_today": xp_today + xp, "xp_cap": GAME_XP_DAY,
+            "best": best, "record": best is not None and score > best and body.game != "pairs"}
+
+
+def _new_duel_code(db: Session) -> str:
+    for _ in range(20):
+        code = "".join(secrets.choice(DUEL_CODE_CHARS) for _ in range(6))
+        if not db.scalar(select(GameDuel.id).where(GameDuel.code == code)):
+            return code
+    raise HTTPException(status_code=503, detail="Kod yaratib bo'lmadi, qayta urinib ko'ring")
+
+
+@app.post("/api/games/duels")
+def create_duel(body: DuelIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bellashuv: do'stga havola bilan yoki «Raqib topish» — kutib turgan bellashuvga qo'shiladi."""
+    cutoff = utcnow() - DUEL_TTL
+    if body.open:
+        candidates = db.scalars(
+            select(GameDuel).where(
+                GameDuel.is_open.is_(True), GameDuel.opponent_id.is_(None), GameDuel.creator_id != user.id,
+                GameDuel.creator_marks.is_not(None), GameDuel.created_at >= cutoff,
+            ).order_by(case((GameDuel.topic == body.topic, 0), else_=1), GameDuel.created_at).limit(5)
+        ).all()
+        for duel in candidates:
+            # Ikki kishi bir vaqtda bossa — faqat bittasi joyni egallaydi
+            taken = db.execute(update(GameDuel).where(GameDuel.id == duel.id, GameDuel.opponent_id.is_(None))
+                               .values(opponent_id=user.id))
+            db.commit()
+            if taken.rowcount == 1:
+                db.refresh(duel)
+                return {**_duel_view(db, duel, user), "matched": True}
+    recent = db.scalar(select(func.count(GameDuel.id)).where(
+        GameDuel.creator_id == user.id, GameDuel.created_at >= utcnow() - timedelta(days=1))) or 0
+    if recent >= 30:
+        raise HTTPException(status_code=429, detail="Bugun juda ko'p bellashuv ochildi — ertaga davom eting")
+    duel = GameDuel(code=_new_duel_code(db), topic=body.topic, seed=secrets.randbelow(2_000_000_000),
+                    is_open=body.open, creator_id=user.id)
+    db.add(duel)
+    db.commit()
+    db.refresh(duel)
+    return {**_duel_view(db, duel, user), "matched": False}
+
+
+def _find_duel(db: Session, code: str) -> GameDuel:
+    duel = db.scalar(select(GameDuel).where(GameDuel.code == code.strip().upper()))
+    if not duel:
+        raise HTTPException(status_code=404, detail="Bellashuv topilmadi")
+    return duel
+
+
+@app.get("/api/games/duels/{code}")
+def get_duel(code: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _duel_view(db, _find_duel(db, code), user)
+
+
+@app.post("/api/games/duels/{code}/answers")
+def answer_duel(code: str, body: DuelAnswerIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    duel = _find_duel(db, code)
+    side = _duel_side(duel, user.id)
+    status = _duel_status(duel, side)
+    if status == "expired":
+        raise HTTPException(status_code=409, detail="Bellashuv muddati tugagan")
+    if status == "join":
+        taken = db.execute(update(GameDuel).where(GameDuel.id == duel.id, GameDuel.opponent_id.is_(None))
+                           .values(opponent_id=user.id))
+        db.commit()
+        db.refresh(duel)
+        if taken.rowcount != 1:
+            raise HTTPException(status_code=409, detail="Bu bellashuvga boshqa o'yinchi qo'shilib bo'ldi")
+        side = "opponent"
+    elif status != "your_turn":
+        raise HTTPException(status_code=409, detail="Bu bellashuvda siz allaqachon o'ynagansiz"
+                            if side else "Bu bellashuvda ikki o'yinchi bor")
+    if any(choice < -1 or choice > 3 for choice in body.choices):
+        raise HTTPException(status_code=422, detail="Javoblar noto'g'ri yuborildi")
+    questions = choice_questions(duel.topic, duel.seed, DUEL_ROUNDS)
+    times = [min(max(int(item), 0), DUEL_ROUND_MS) for item in body.times]
+    marks = "".join("1" if choice == question["answer"] else "0"
+                    for choice, question in zip(body.choices, questions))
+    if side == "creator":
+        duel.creator_marks, duel.creator_ms, duel.creator_times = marks, sum(times), ",".join(map(str, times))
+    else:
+        duel.opponent_marks, duel.opponent_ms, duel.opponent_times = marks, sum(times), ",".join(map(str, times))
+    xp = 0
+    if duel.creator_marks is not None and duel.opponent_marks is not None:
+        duel.finished_at = utcnow()
+        first = (duel.creator_marks.count("1"), -(duel.creator_ms or 0))
+        second = (duel.opponent_marks.count("1"), -(duel.opponent_ms or 0))
+        duel.winner_id = duel.creator_id if first > second else duel.opponent_id if second > first else None
+        start, _ = _day_bounds(_local_today())
+        for player_id in (duel.creator_id, duel.opponent_id):
+            if duel.winner_id not in (None, player_id):
+                continue
+            rewarded = db.scalar(select(func.count(GameDuel.id)).where(
+                GameDuel.finished_at >= start, GameDuel.id != duel.id,
+                or_(GameDuel.winner_id == player_id,
+                    (GameDuel.winner_id.is_(None)) & or_(GameDuel.creator_id == player_id,
+                                                         GameDuel.opponent_id == player_id)))) or 0
+            if rewarded >= DUEL_XP_PER_DAY:
+                continue
+            amount = DUEL_WIN_XP if duel.winner_id == player_id else DUEL_DRAW_XP
+            player = db.get(User, player_id)
+            _add_xp(db, player_id, amount, _league_entry(db, player) if player else None)
+            if player_id == user.id:
+                xp = amount
+        other_id = duel.creator_id if side == "opponent" else duel.opponent_id
+        other = db.get(User, other_id)
+        if other and other.tg_id > 0 and BOT_TOKEN:
+            mine, theirs = (duel.opponent_marks, duel.creator_marks) if side == "opponent" else (
+                duel.creator_marks, duel.opponent_marks)
+            verdict = ("🏆 Siz yutdingiz!" if duel.winner_id == other_id
+                       else "🤝 Durang!" if duel.winner_id is None else "Bu safar raqib kuchliroq chiqdi.")
+            text = (f"⚔️ Bellashuv natijasi ({GAME_TOPICS.get(duel.topic, duel.topic)})\n\n"
+                    f"Siz: {theirs.count('1')}/{DUEL_ROUNDS} · {_league_name(user.full_name)}: "
+                    f"{mine.count('1')}/{DUEL_ROUNDS}\n{verdict}")
+            threading.Thread(target=_notify_user, args=(other.tg_id, text), daemon=True).start()
+    db.commit()
+    db.refresh(duel)
+    return {**_duel_view(db, duel, user), "xp": xp}
+
+
 # ========== 4) O'qituvchi ro'yxatdan o'tishi ==========
 # Noto'g'ri promo kod urinishlari (taxmin qilib topishdan himoya): 15 daqiqada 5 ta
 PROMO_MAX_FAILURES = 5

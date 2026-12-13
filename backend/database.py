@@ -415,6 +415,53 @@ class LeagueEntry(Base):
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class GamePlay(Base):
+    """
+    Mini o'yin natijasi (tezkor 60 soniya, to'g'ri yoki noto'g'ri, juftini top). Savollar urug'dan
+    (seed) tuziladi — bazada saqlanmaydi. Mavzu bo'yicha aniqlik «zaif mavzu»ni topish uchun kerak.
+    """
+
+    __tablename__ = "game_plays"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    game: Mapped[str] = mapped_column(String(12))
+    topic: Mapped[str] = mapped_column(String(16))
+    correct: Mapped[int] = mapped_column(default=0)
+    wrong: Mapped[int] = mapped_column(default=0)
+    seconds: Mapped[int] = mapped_column(default=0)
+    xp: Mapped[int] = mapped_column(default=0)
+    is_daily: Mapped[bool] = mapped_column(default=False)  # «Bugungi o'yin» bonusi berildi
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+
+class GameDuel(Base):
+    """
+    Bellashuv: ikki o'yinchi bir xil 5 savolni (bitta urug') navbat bilan yechadi. Kim avval o'ynasa —
+    raunddagi natijasi ikkinchisiga «soya» bo'lib ko'rinadi. Ko'p to'g'ri javob, teng bo'lsa — tezroq yutadi.
+    is_open — «Raqib topish»: kod bilmagan istalgan o'yinchi qo'shila oladi; aks holda faqat havola bilan.
+    """
+
+    __tablename__ = "game_duels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(10), unique=True, index=True)
+    topic: Mapped[str] = mapped_column(String(16))
+    seed: Mapped[int] = mapped_column(default=0)
+    is_open: Mapped[bool] = mapped_column(default=False, index=True)
+    creator_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    opponent_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None, index=True)
+    creator_marks: Mapped[str | None] = mapped_column(String(10), default=None)  # «10110» — raundlar
+    creator_ms: Mapped[int | None] = mapped_column(default=None)
+    opponent_marks: Mapped[str | None] = mapped_column(String(10), default=None)
+    opponent_ms: Mapped[int | None] = mapped_column(default=None)
+    creator_times: Mapped[str] = mapped_column(String(80), default="")  # raund vaqtlari, ms, vergul bilan
+    opponent_times: Mapped[str] = mapped_column(String(80), default="")
+    winner_id: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
 class DailyProgress(Base):
     """
     O'quvchining bir kunlik (Toshkent vaqti) maqsad yozuvi.
@@ -2802,6 +2849,29 @@ class ExpenseIn(BaseModel):
 
 class MistakeAnswerIn(BaseModel):
     chosen: Literal["A", "B", "C", "D"]
+
+
+GameTopic = Literal["amallar", "kasrlar", "foizlar", "darajalar", "tenglamalar"]
+
+
+class GameFinishIn(BaseModel):
+    game: Literal["speed", "truefalse", "pairs"]
+    topic: GameTopic
+    seed: int = Field(ge=0, le=2_000_000_000)
+    # tezkor va to'g'ri/noto'g'ri: har savolda tanlangan variant (savollar tartibida)
+    choices: list[int] = Field(default_factory=list, max_length=80)
+    mistakes: int = Field(default=0, ge=0, le=200)  # juftini top: noto'g'ri juftlashlar
+    seconds: int = Field(default=60, ge=1, le=900)
+
+
+class DuelIn(BaseModel):
+    topic: GameTopic
+    open: bool = False  # «Raqib topish» — kutayotgan bellashuvga qo'shiladi yoki yangisini ochadi
+
+
+class DuelAnswerIn(BaseModel):
+    choices: list[int] = Field(min_length=5, max_length=5)  # -1 — vaqt tugadi
+    times: list[int] = Field(min_length=5, max_length=5)  # har raundga ketgan vaqt, ms
 
 
 class BranchIn(BaseModel):
