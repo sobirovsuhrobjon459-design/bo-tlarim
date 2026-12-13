@@ -62,7 +62,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.platypus import CondPageBreak, HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import String, case, cast, delete, distinct, event, func, inspect, or_, select, text, update
+from sqlalchemy import String, and_, case, cast, delete, distinct, event, func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session, defer, object_session, selectinload
 
 from . import keymath
@@ -216,6 +216,11 @@ from .database import (
     ClassSubjectsIn,
     Assignment,
     AssignmentSubmission,
+    ChannelAutopilot,
+    ChannelAutopilotIn,
+    ChannelAutopilotSettingsIn,
+    ChannelQuestion,
+    ChannelVote,
     AssignmentIn,
     AssignmentAnswerIn,
     AssignmentGradeIn,
@@ -279,9 +284,11 @@ from .database import (
     WrittenVerdictIn,
     add_balance,
     add_credits,
+    add_user_balance,
     engine,
     utcnow,
     withdraw_balance,
+    withdraw_user_balance,
 )
 from bot.bot import SUPPORT_CONTACTS, run_bot
 from bot.config import WEBAPP_URL
@@ -355,7 +362,7 @@ def _add_missing_columns() -> None:
         "users": {"username": "VARCHAR(64)", "photo_url": "VARCHAR(500)", "deleted_at": "TIMESTAMP",
                   "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE",
                   "xp": "INTEGER DEFAULT 0", "streak_freezes": "INTEGER DEFAULT 0", "streak_best": "INTEGER DEFAULT 0",
-                  "league_tier": "INTEGER DEFAULT 0"},
+                  "league_tier": "INTEGER DEFAULT 0", "balance": "INTEGER DEFAULT 0"},
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP"},
         "school_classes": {
@@ -423,6 +430,7 @@ def _add_missing_columns() -> None:
             "payme_cancel_reason": "INTEGER",
             "test_id": "INTEGER",
             "school_id": "INTEGER",
+            "user_id": "INTEGER",
         },
         # Yozma javoblarni AI o'qishi (jadval oldingi yangilanishda AI ustunlarisiz yaratilgan)
         "written_answers": {
@@ -451,6 +459,19 @@ def _add_missing_columns() -> None:
 
 
 _add_missing_columns()
+
+
+def _purchase_teacher_nullable() -> None:
+    """O'qituvchi bo'lmagan foydalanuvchi ham balans to'ldiradi — credit_purchases.teacher_id bo'sh bo'la oladi.
+    PostgreSQL'da cheklov olib tashlanadi (qayta ishlasa ham zarari yo'q); SQLite — faqat sinov bazasi."""
+
+    if IS_SQLITE:
+        return
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE credit_purchases ALTER COLUMN teacher_id DROP NOT NULL"))
+
+
+_purchase_teacher_nullable()
 _drop_removed_tables()
 
 
@@ -1237,6 +1258,10 @@ async def _finish_expired_tests_loop() -> None:
             await asyncio.to_thread(_attendance_reminders_once)
         except Exception:
             logging.getLogger("backend").warning("Davomat eslatmalari yuborilmadi", exc_info=True)
+        try:
+            await asyncio.to_thread(_channel_autopilot_once)
+        except Exception:
+            logging.getLogger("backend").warning("Kanal avtopiloti posti chiqmadi", exc_info=True)
         try:
             await asyncio.to_thread(_auto_cleanup_tests_once)
         except Exception:
@@ -6603,7 +6628,7 @@ def _purchase_label(purchase: CreditPurchase) -> str:
         return f"«{purchase.school.name}» — ✓ tasdiq belgisi" if purchase.school else "✓ Tasdiq belgisi"
     if purchase.kind == "subscription":
         return f"Chittak Pro — {purchase.months} oy"
-    if purchase.kind == "balance":
+    if purchase.kind in ("balance", "user_balance"):
         return f"Balansni to'ldirish — {purchase.amount:,} so'm".replace(",", " ")
     return f"{purchase.credits} ta token"
 
@@ -6636,6 +6661,9 @@ def _grant_purchase(purchase: CreditPurchase) -> None:
     if purchase.kind == "balance":
         add_balance(teacher, purchase.amount)  # pul balansi (AI esse tekshiruvi va h.k. shundan to'lanadi)
         return
+    if purchase.kind == "user_balance":
+        add_user_balance(purchase.user, purchase.amount)  # o'quvchi va boshqalar balansi (AI ustoz)
+        return
     if purchase.kind != "subscription":
         add_credits(teacher, purchase.credits)
         return
@@ -6662,6 +6690,9 @@ def _revoke_purchase(purchase: CreditPurchase) -> None:
         return
     if purchase.kind == "balance":
         add_balance(teacher, -purchase.amount)
+        return
+    if purchase.kind == "user_balance":
+        add_user_balance(purchase.user, -purchase.amount)
         return
     if purchase.kind != "subscription":
         add_credits(teacher, -purchase.credits)
@@ -10288,9 +10319,10 @@ def topup_balance(body: BalanceTopUpIn, teacher: Teacher = Depends(get_current_t
     return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(body.provider, purchase, body.amount)}
 
 
-# ---------- AI maslahatchi: esse va yozma ishlarni tekshirish ----------
-# O'qituvchi istalgan yozma ishning matnini (yoki qo'lyozma rasmini) yuboradi. Faqat Chittak Pro'da,
-# har tekshiruv — AI_ADVISOR_PRICE so'm o'qituvchi balansidan; AI xato bersa pul qaytariladi.
+# ---------- AI ustoz: esse va yozma ishlarni tekshirish ----------
+# Istalgan yozma ishning matni (yoki qo'lyozma rasmi) yuboriladi. Pro shart emas — hamma uchun:
+# har tekshiruv — AI_ADVISOR_PRICE so'm balansdan; AI xato bersa pul qaytariladi.
+# Balans: o'qituvchida — Teacher.balance, qolganlarda (o'quvchi va h.k.) — User.balance.
 
 AI_ADVISOR_PRICE = 500
 AI_ADVISOR_TEXT_MAX = 10_000
@@ -10312,23 +10344,46 @@ class AiReviewPhotoIn(BaseModel):
     image: str = Field(min_length=30, max_length=6_000_000)
 
 
-def _advisor_teacher(db: Session, user: User) -> Teacher:
-    """AI maslahatchidan foydalana oladigan o'qituvchi: AI ulangan, Pro faol, balans yetarli."""
+def _advisor_wallet(db: Session, user: User) -> Teacher | None:
+    """AI ustoz uchun hamyon: o'qituvchi bo'lsa — uning hisobi, aks holda None (foydalanuvchining o'z balansi)."""
+
+    return ensure_school_teacher(db, user)
+
+
+def _advisor_balance(teacher: Teacher | None, user: User) -> int:
+    return teacher.balance if teacher else user.balance
+
+
+def _advisor_ready(db: Session, user: User) -> Teacher | None:
+    """AI ulangan va balansda bitta tekshiruvga yetadigan pul bor — aks holda 400/402."""
 
     from .ai_reader import essay_ai_enabled
 
     if not essay_ai_enabled():
         raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
-    teacher = ensure_school_teacher(db, user)
-    if not teacher:
-        raise HTTPException(status_code=403, detail="AI maslahatchi o'qituvchilar uchun — avval «O'qituvchi» bo'limida ro'yxatdan o'ting")
-    if not _subscription_active(teacher):
-        raise HTTPException(status_code=402, detail="AI maslahatchi — Chittak Pro imkoniyati. «O'qituvchi» bo'limidagi «Chittak Pro» kartasidan Pro oling")
-    if teacher.balance < AI_ADVISOR_PRICE:
+    teacher = _advisor_wallet(db, user)
+    if _advisor_balance(teacher, user) < AI_ADVISOR_PRICE:
         raise HTTPException(status_code=402, detail=(
             f"Balansingizda mablag' yetarli emas — bitta tekshiruv {AI_ADVISOR_PRICE} so'm. "
-            "«O'qituvchi» bo'limida «Pul hisobi» → «To'ldirish»"))
+            "«AI ustoz» bo'limida balansni to'ldiring"))
     return teacher
+
+
+@app.post("/api/ai-advisor/topup")
+def ai_advisor_topup(body: BalanceTopUpIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Balansni Payme yoki Click orqali to'ldirish — har qanday foydalanuvchi uchun (o'quvchi ham)."""
+
+    _require_provider(body.provider)
+    teacher = _advisor_wallet(db, user)
+    if teacher:
+        purchase = CreditPurchase(teacher_id=teacher.id, kind="balance", credits=0, amount=body.amount,
+                                  method=body.provider)
+    else:
+        purchase = CreditPurchase(user_id=user.id, kind="user_balance", credits=0, amount=body.amount,
+                                  method=body.provider)
+    db.add(purchase)
+    db.commit()
+    return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(body.provider, purchase, body.amount)}
 
 
 def _ai_review_view(review: AiReview) -> dict:
@@ -10348,8 +10403,9 @@ def ai_advisor_home(user: User = Depends(get_current_user), db: Session = Depend
     ).all()
     return {
         "enabled": essay_ai_enabled(), "price": AI_ADVISOR_PRICE, "text_max": AI_ADVISOR_TEXT_MAX,
-        "is_teacher": teacher is not None, "pro": bool(teacher and _subscription_active(teacher)),
-        "balance": teacher.balance if teacher else 0,
+        "is_teacher": teacher is not None,
+        "balance": _advisor_balance(teacher, user),
+        "topup_min": BALANCE_TOPUP_MIN, "providers": _enabled_providers(),
         "history": [
             {"id": item.id, "subject": item.subject, "title": (item.task or item.text)[:80],
              "score": json.loads(item.result)["score"], "max_score": item.max_score, "created_at": item.created_at}
@@ -10411,15 +10467,19 @@ def ai_advisor_check(body: AiReviewIn, user: User = Depends(get_current_user), d
     work = _advisor_work(body)
     if body.mode == "general" and not body.subject.strip():
         raise HTTPException(status_code=422, detail="Fanni tanlang")
-    teacher = _advisor_teacher(db, user)
-    if not withdraw_balance(teacher, AI_ADVISOR_PRICE):
+    teacher = _advisor_ready(db, user)
+    paid = withdraw_balance(teacher, AI_ADVISOR_PRICE) if teacher else withdraw_user_balance(user, AI_ADVISOR_PRICE)
+    if not paid:
         raise HTTPException(status_code=402, detail="Balansingizda mablag' yetarli emas")
     user_id = user.id
     db.commit()  # pul yechildi — AI javobini kutayotganda baza band bo'lib turmasin
     try:
         subject, max_score, result = _advisor_run(body, work)
     except Exception as error:  # nima bo'lsa ham natija yo'q — pul qaytariladi
-        add_balance(teacher, AI_ADVISOR_PRICE)
+        if teacher:
+            add_balance(teacher, AI_ADVISOR_PRICE)
+        else:
+            add_user_balance(user, AI_ADVISOR_PRICE)
         db.commit()
         if not isinstance(error, AIReadError):
             raise
@@ -10440,7 +10500,7 @@ def ai_advisor_photo(body: AiReviewPhotoIn, user: User = Depends(get_current_use
 
     if not re.match(r"^data:image/(jpeg|png|webp);base64,", body.image):
         raise HTTPException(status_code=422, detail="Rasm formati noto'g'ri (JPEG yoki PNG yuklang)")
-    _advisor_teacher(db, user)
+    _advisor_ready(db, user)
     key = (user.id, utcnow().date())
     if _advisor_photo_uses.get(key, 0) >= AI_ADVISOR_PHOTOS_PER_DAY:
         raise HTTPException(status_code=429, detail="Bugungi rasm o'qish chegarasi tugadi — matnni qo'lda kiriting")
@@ -22051,6 +22111,153 @@ def _review_queue_rows(db: Session, user: User, member: SchoolMember, class_id: 
     return db.execute(query).all()
 
 
+# ---------- Ustoz «Bugun»: kunlik holat bir qarashda ----------
+# Maktab yoki o'quv markazidagi o'qituvchi uchun: o'z sinf/guruhlari (kurator, yordamchi, jadvalda darsi
+# bor yoki topshiriq bergan), faol vazifalar va bajarilishi, tekshirish navbati, bugungi darslar
+# (davomat olinganmi) va 7 kunlik faollik. Rahbariyat — butun muassasa bo'yicha.
+
+TODAY_ACTIVE_DAYS = 14  # muddatsiz vazifa berilganidan shuncha kun «faol» hisoblanadi
+
+
+def _today_memberships(db: Session, user: User) -> list[SchoolMember]:
+    return db.scalars(
+        select(SchoolMember).join(PrivateSchool, PrivateSchool.id == SchoolMember.school_id)
+        .where(SchoolMember.user_id == user.id, SchoolMember.left_at.is_(None), PrivateSchool.deleted_at.is_(None))
+        .order_by(SchoolMember.id)
+    ).all()
+
+
+def _today_classes(db: Session, user: User, member: SchoolMember) -> list[SchoolClass]:
+    classes = db.scalars(select(SchoolClass).where(
+        SchoolClass.school_id == member.school_id, SchoolClass.deleted_at.is_(None)).order_by(SchoolClass.name)).all()
+    if _is_director(member):
+        return list(classes)
+    slot_ids = {slot.class_id for slot in _active_slots(db, school_id=member.school_id, teacher_user_id=user.id)}
+    task_ids = set(db.scalars(select(Assignment.class_id).where(
+        Assignment.school_id == member.school_id, Assignment.teacher_user_id == user.id,
+        Assignment.deleted_at.is_(None))).all())
+    return [item for item in classes
+            if _is_class_teacher(item, user.id) or item.id in slot_ids or item.id in task_ids]
+
+
+def _teacher_today(db: Session, user: User, now: datetime | None = None) -> dict | None:
+    members = _today_memberships(db, user)
+    if not members:
+        return None
+    local = (now or utcnow()) + TASHKENT_OFFSET
+    today = local.date()
+    day_start = datetime.combine(today, datetime.min.time()) - TASHKENT_OFFSET
+    week_start = day_start - timedelta(days=6)
+    since = day_start - timedelta(days=TODAY_ACTIVE_DAYS)
+
+    classes: dict[int, SchoolClass] = {}
+    directors: set[int] = set()
+    for member in members:
+        if _is_director(member):
+            directors.add(member.school_id)
+        for item in _today_classes(db, user, member):
+            classes[item.id] = item
+    class_ids = list(classes) or [-1]
+    students = {class_id: {student.id for student in _active_students(item)} for class_id, item in classes.items()}
+
+    # Faol vazifalar: muddati bugun yoki keyin, muddatsizi — oxirgi ikki haftada berilgani
+    query = select(Assignment).where(
+        Assignment.class_id.in_(class_ids), Assignment.deleted_at.is_(None),
+        or_(Assignment.due_on >= today, and_(Assignment.due_on.is_(None), Assignment.created_at >= since)))
+    active = [item for item in db.scalars(query.order_by(Assignment.due_on, Assignment.created_at)).all()
+              if item.school_id in directors or item.teacher_user_id == user.id]
+    done: dict[int, int] = {}
+    if active:
+        for assignment_id, student_id in db.execute(
+            select(AssignmentSubmission.assignment_id, AssignmentSubmission.student_id)
+            .where(AssignmentSubmission.assignment_id.in_([item.id for item in active]))
+        ).all():
+            assignment = next(item for item in active if item.id == assignment_id)
+            if student_id in students.get(assignment.class_id, ()):
+                done[assignment_id] = done.get(assignment_id, 0) + 1
+
+    groups = []
+    for class_id, item in classes.items():
+        tasks = [task for task in active if task.class_id == class_id]
+        expected = len(tasks) * len(students[class_id])
+        made = sum(done.get(task.id, 0) for task in tasks)
+        groups.append({"id": class_id, "name": item.name, "students": len(students[class_id]), "tasks": len(tasks),
+                       "percent": round(made * 100 / expected) if expected else None})
+    expected_all = sum(len(students[task.class_id]) for task in active)
+    done_all = sum(done.values())
+
+    review = sum(len(_review_queue_rows(db, user, member)) for member in members)
+
+    # Bugungi darslar: davomat olinganmi
+    taken = db.execute(select(Attendance.class_id, Attendance.subject, Attendance.teacher_user_id).where(
+        Attendance.deleted_at.is_(None), Attendance.taken_at >= day_start,
+        Attendance.taken_at < day_start + timedelta(days=1), Attendance.class_id.in_(class_ids))).all()
+    lessons = []
+    for member in members:
+        for slot in _active_slots(db, school_id=member.school_id, weekday=today.weekday(), teacher_user_id=user.id):
+            if slot.class_id not in classes:
+                continue
+            lessons.append({
+                "class_id": slot.class_id, "class_name": classes[slot.class_id].name, "subject": slot.subject or "",
+                "start": slot.start_time, "end": slot.end_time,
+                "attendance": any(class_id == slot.class_id and (teacher == user.id or (subject or "") == (slot.subject or ""))
+                                  for class_id, subject, teacher in taken),
+            })
+    lessons.sort(key=lambda item: item["start"])
+
+    due_today = [
+        {"id": task.id, "title": task.title, "class_id": task.class_id, "class_name": classes[task.class_id].name,
+         "done": done.get(task.id, 0), "students": len(students[task.class_id])}
+        for task in active if task.due_on == today
+    ]
+
+    # 7 kunlik faollik: topshirilgan vazifalar va o'qituvchi testlarida yakunlangan urinishlar
+    counts = [0] * 7
+
+    def bump(moment: datetime | None) -> None:
+        if moment is None:
+            return
+        index = ((moment + TASHKENT_OFFSET).date() - (today - timedelta(days=6))).days
+        if 0 <= index < 7:
+            counts[index] += 1
+
+    for (moment,) in db.execute(
+        select(AssignmentSubmission.submitted_at).join(Assignment, Assignment.id == AssignmentSubmission.assignment_id)
+        .where(Assignment.class_id.in_(class_ids), AssignmentSubmission.submitted_at >= week_start)
+    ).all():
+        bump(moment)
+    teacher = db.scalar(select(Teacher).where(Teacher.user_id == user.id))
+    if teacher:
+        for (moment,) in db.execute(
+            select(Attempt.finished_at).join(Test, Test.id == Attempt.test_id)
+            .where(Test.teacher_id == teacher.id, Attempt.finished_at >= week_start)
+        ).all():
+            bump(moment)
+    week = [{"day": WEEKDAYS[(today - timedelta(days=6 - index)).weekday()][:2], "count": counts[index]}
+            for index in range(7)]
+
+    return {
+        "date": today,
+        "weekday_label": WEEKDAYS[today.weekday()],
+        "school": members[-1].school.name,
+        "students": len(set().union(*students.values())) if students else 0,
+        "active_tasks": len(active),
+        "completion": round(done_all * 100 / expected_all) if expected_all else None,
+        "review": review,
+        "lessons": lessons,
+        "due_today": due_today,
+        "groups": sorted(groups, key=lambda item: (item["percent"] is None, item["percent"] or 0)),
+        "week": week,
+    }
+
+
+@app.get("/api/teacher/today")
+def teacher_today(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ustoz «Bugun» sahifasi. Muassasada bo'lmasa — {"school": null}."""
+
+    return _teacher_today(db, user) or {"school": None}
+
+
 @app.get("/api/assignments/review-queue")
 def assignment_review_queue(class_id: int | None = None, user: User = Depends(get_current_user),
                             db: Session = Depends(get_db)):
@@ -25972,8 +26179,8 @@ def admin_payment_history(
     return [
         {
             "id": purchase.id,
-            "teacher": purchase.teacher.user.full_name,
-            "user_id": purchase.teacher.user_id,
+            "teacher": (purchase.teacher.user if purchase.teacher else purchase.user).full_name,
+            "user_id": purchase.teacher.user_id if purchase.teacher else purchase.user_id,
             "kind": purchase.kind,
             "months": purchase.months,
             "label": _purchase_label(purchase),
@@ -26559,6 +26766,275 @@ def serve_index(request: Request):
         html,
         headers={"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
     )
+
+
+# ---------- Kanal avtopiloti: o'qituvchi kanaliga har kuni savol va javob ----------
+# O'qituvchi botni kanaliga admin qiladi va kanal nomini yozadi. Shundan keyin bot o'zi:
+# 08:00–11:00 — «Kun savoli» (o'yinlar generatoridan, 4 variant, tugmali; ovozlar ChannelVote'da),
+# 20:00–23:00 — savolga javob: to'g'ri variant, nechta kishi javob bergani, birinchi topganlar.
+# Oraliq server qayta ishga tushsa ham post bir marta chiqishi uchun: kun yozuvi avval «egallanadi».
+
+AUTOPILOT_QUESTION_HOURS = (8, 11)
+AUTOPILOT_ANSWER_HOURS = (20, 23)
+AUTOPILOT_TOPICS = {"aralash": "Aralash (har kuni boshqa mavzu)", **GAME_TOPICS}
+AUTOPILOT_LETTERS = "ABCD"
+
+
+def _telegram_call(method: str, body: dict) -> dict | None:
+    """Bot API chaqiruvi: muvaffaqiyatli bo'lsa natija (result), aks holda None."""
+
+    if not BOT_TOKEN:
+        return None
+    try:
+        response = httpx.post(f"https://api.telegram.org/bot{BOT_TOKEN}/{method}", json=body, timeout=15)
+        data = response.json()
+    except Exception:
+        logging.getLogger("backend").warning("Telegram %s bajarilmadi", method, exc_info=True)
+        return None
+    if not data.get("ok"):
+        logging.getLogger("backend").warning("Telegram %s: %s", method, str(data.get("description"))[:200])
+        return None
+    return data.get("result")
+
+
+def _autopilot_topic(autopilot: ChannelAutopilot, day: date) -> str:
+    if autopilot.topic in GAME_TOPICS:
+        return autopilot.topic
+    keys = list(GAME_TOPICS)
+    return keys[day.toordinal() % len(keys)]
+
+
+_SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+
+def _pretty_math(text: str) -> str:
+    """Telegram uchun: 5^3 → 5³ (kanalda ^ belgisi tushunarsiz ko'rinadi)."""
+    return re.sub(r"\^(-?\d+)", lambda match: match.group(1).translate(_SUPERSCRIPT), text)
+
+
+def _autopilot_question(autopilot: ChannelAutopilot, day: date) -> dict:
+    topic = _autopilot_topic(autopilot, day)
+    question = choice_questions(topic, day.toordinal() * 1000 + autopilot.id, 1)[0]
+    text = _pretty_math(question["text"] if "?" in question["text"] else f"{question['text']} = ?")
+    return {"topic": topic, "text": text, "options": [_pretty_math(option) for option in question["options"]],
+            "answer": question["answer"]}
+
+
+def _day_label(day: date) -> str:
+    return f"{day.day}-{MONTH_NAMES[day.month - 1].lower()}"
+
+
+def _autopilot_open_url() -> str:
+    return WEBAPP_URL if WEBAPP_URL.startswith("https://") else "https://chittak.uz"
+
+
+def _autopilot_post_text(question: dict, day: date) -> str:
+    return (f"🧠 Kun savoli · {_day_label(day)}\n"
+            f"{GAME_TOPICS[question['topic']]}\n\n{question['text']}\n\n"
+            f"Javobni tanlang. To'g'ri javob {AUTOPILOT_ANSWER_HOURS[0]}:00 da e'lon qilinadi.")
+
+
+def _autopilot_markup(question_id: int, options: list[str], with_votes: bool = True) -> dict:
+    rows = []
+    if with_votes:
+        buttons = [{"text": f"{AUTOPILOT_LETTERS[index]}) {option}", "callback_data": f"cq:{question_id}:{index}"}
+                   for index, option in enumerate(options)]
+        rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+    rows.append([{"text": "📲 Chittak'da mashq qilish", "url": _autopilot_open_url()}])
+    return {"inline_keyboard": rows}
+
+
+def _autopilot_answer_text(db: Session, question: ChannelQuestion) -> str:
+    options = json.loads(question.options)
+    votes = db.scalars(select(ChannelVote).where(ChannelVote.question_id == question.id).order_by(ChannelVote.id)).all()
+    right = [vote for vote in votes if vote.option == question.answer]
+    lines = [f"✅ Kun savoli javobi: {AUTOPILOT_LETTERS[question.answer]}) {options[question.answer]}", ""]
+    if votes:
+        lines.append(f"{len(votes)} kishi javob berdi, {len(right)} tasi to'g'ri ({round(len(right) * 100 / len(votes))}%).")
+        if right:
+            lines.append("Birinchi topganlar: " + ", ".join(vote.name or "Ishtirokchi" for vote in right[:3]))
+    else:
+        lines.append("Bugun hech kim javob bermadi — ertangi savolni o'tkazib yubormang!")
+    lines += ["", "Ertaga 08:00 da yangi savol."]
+    return "\n".join(lines)
+
+
+def _channel_autopilot_once(now: datetime | None = None) -> list[tuple[str, int]]:
+    """Fon jarayoni (har 5 daqiqada): ertalab savol, kechqurun javob. Bajarilganlar qaytadi — testlar uchun."""
+
+    local = (now or utcnow()) + TASHKENT_OFFSET
+    today = local.date()
+    asking = AUTOPILOT_QUESTION_HOURS[0] <= local.hour < AUTOPILOT_QUESTION_HOURS[1]
+    answering = AUTOPILOT_ANSWER_HOURS[0] <= local.hour < AUTOPILOT_ANSWER_HOURS[1]
+    if not asking and not answering:
+        return []
+    done = []
+    with SessionLocal() as db:
+        autopilots = db.scalars(select(ChannelAutopilot).where(ChannelAutopilot.paused.is_(False))).all()
+        for autopilot in autopilots:
+            if asking and autopilot.daily_question:
+                question = _autopilot_question(autopilot, today)
+                record = ChannelQuestion(autopilot_id=autopilot.id, day=today, topic=question["topic"],
+                                         text=question["text"], options=json.dumps(question["options"], ensure_ascii=False),
+                                         answer=question["answer"])
+                db.add(record)
+                try:
+                    db.commit()  # (autopilot, kun) yagona — ikkinchi jarayon shu yerda to'xtaydi
+                except IntegrityError:
+                    db.rollback()
+                    continue
+                sent = _telegram_call("sendMessage", {
+                    "chat_id": autopilot.chat_id, "text": _autopilot_post_text(question, today),
+                    "reply_markup": _autopilot_markup(record.id, question["options"])})
+                record.message_id = (sent or {}).get("message_id")
+                db.commit()
+                if record.message_id:
+                    done.append(("question", autopilot.id))
+            if answering and autopilot.evening_answer:
+                record = db.scalar(select(ChannelQuestion).where(
+                    ChannelQuestion.autopilot_id == autopilot.id, ChannelQuestion.day == today,
+                    ChannelQuestion.message_id.is_not(None), ChannelQuestion.answered_at.is_(None)))
+                if not record:
+                    continue
+                claimed = db.execute(update(ChannelQuestion).where(
+                    ChannelQuestion.id == record.id, ChannelQuestion.answered_at.is_(None)).values(answered_at=utcnow())).rowcount
+                db.commit()
+                if not claimed:
+                    continue
+                _telegram_call("sendMessage", {"chat_id": autopilot.chat_id, "text": _autopilot_answer_text(db, record),
+                                               "reply_to_message_id": record.message_id})
+                _telegram_call("editMessageReplyMarkup", {
+                    "chat_id": autopilot.chat_id, "message_id": record.message_id,
+                    "reply_markup": _autopilot_markup(record.id, json.loads(record.options), with_votes=False)})
+                done.append(("answer", autopilot.id))
+    return done
+
+
+def channel_vote(db: Session, data: str, tg_id: int, name: str) -> str:
+    """Kanal postidagi variant tugmasi (bot chaqiradi). Har kishi bir marta javob beradi."""
+
+    try:
+        _, question_id, option = data.split(":")
+        question = db.get(ChannelQuestion, int(question_id))
+        option = int(option)
+    except (ValueError, TypeError):
+        return "Savol topilmadi"
+    if not question:
+        return "Savol topilmadi"
+    options = json.loads(question.options)
+    if not 0 <= option < len(options):
+        return "Savol topilmadi"
+    if question.answered_at:
+        return f"Javob e'lon qilingan: {AUTOPILOT_LETTERS[question.answer]}) {options[question.answer]}"
+    old = db.scalar(select(ChannelVote).where(ChannelVote.question_id == question.id, ChannelVote.tg_id == tg_id))
+    if old:
+        return f"Siz allaqachon javob bergansiz: {AUTOPILOT_LETTERS[old.option]}) {options[old.option]}. Javob {AUTOPILOT_ANSWER_HOURS[0]}:00 da."
+    db.add(ChannelVote(question_id=question.id, tg_id=tg_id, name=(name or "")[:100], option=option))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return "Javobingiz allaqachon qabul qilingan"
+    return f"✅ Javobingiz qabul qilindi: {AUTOPILOT_LETTERS[option]}) {options[option]}. To'g'ri javob {AUTOPILOT_ANSWER_HOURS[0]}:00 da."
+
+
+def _autopilot_view(db: Session, autopilot: ChannelAutopilot | None) -> dict:
+    today = _local_today()
+    base = {"topics": AUTOPILOT_TOPICS, "question_time": f"{AUTOPILOT_QUESTION_HOURS[0]:02d}:00",
+            "answer_time": f"{AUTOPILOT_ANSWER_HOURS[0]:02d}:00"}
+    if not autopilot:
+        return {**base, "connected": False}
+    recent = []
+    for question in db.scalars(select(ChannelQuestion).where(ChannelQuestion.autopilot_id == autopilot.id)
+                               .order_by(ChannelQuestion.day.desc()).limit(7)).all():
+        votes = db.scalars(select(ChannelVote.option).where(ChannelVote.question_id == question.id)).all()
+        recent.append({"day": question.day, "text": question.text, "votes": len(votes),
+                       "right": sum(1 for option in votes if option == question.answer),
+                       "sent": question.message_id is not None})
+    preview = _autopilot_question(autopilot, today)
+    return {
+        **base,
+        "connected": True,
+        "channel": {"title": autopilot.chat_title, "username": autopilot.chat_username},
+        "topic": autopilot.topic,
+        "daily_question": autopilot.daily_question,
+        "evening_answer": autopilot.evening_answer,
+        "paused": autopilot.paused,
+        "preview": {"title": f"Kun savoli · {_day_label(today)}", "text": preview["text"],
+                    "options": [f"{AUTOPILOT_LETTERS[index]}) {option}" for index, option in enumerate(preview["options"])]},
+        "recent": recent,
+    }
+
+
+@app.get("/api/channel-autopilot")
+def get_channel_autopilot(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    autopilot = db.scalar(select(ChannelAutopilot).where(ChannelAutopilot.user_id == user.id))
+    return _autopilot_view(db, autopilot)
+
+
+@app.post("/api/channel-autopilot")
+def connect_channel_autopilot(body: ChannelAutopilotIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Kanalni ulash: bot kanalda post yozuvchi admin, foydalanuvchi esa kanal egasi yoki admini bo'lishi kerak."""
+
+    raw = body.channel.strip()
+    match = re.search(r"(?:t\.me/|@)([A-Za-z0-9_]{4,})", raw)
+    chat = f"@{match.group(1)}" if match else raw
+    if not re.fullmatch(r"@[A-Za-z0-9_]{4,}|-100\d{5,}", chat):
+        raise HTTPException(status_code=422, detail="Kanal manzilini @kanal yoki t.me/kanal ko'rinishida yozing")
+    info = _telegram_call("getChat", {"chat_id": chat})
+    if not info or info.get("type") != "channel":
+        raise HTTPException(status_code=404, detail="Kanal topilmadi. Avval botni kanalga admin qilib qo'shing")
+    bot_id = int(BOT_TOKEN.split(":")[0]) if BOT_TOKEN.split(":")[0].isdigit() else 0
+    bot_member = _telegram_call("getChatMember", {"chat_id": info["id"], "user_id": bot_id}) or {}
+    if bot_member.get("status") != "administrator" or bot_member.get("can_post_messages") is False:
+        raise HTTPException(status_code=409, detail="Bot kanalda admin emas: kanal sozlamalarida botga «Xabar yozish» huquqini bering")
+    owner = _telegram_call("getChatMember", {"chat_id": info["id"], "user_id": user.tg_id}) or {}
+    if owner.get("status") not in ("creator", "administrator"):
+        raise HTTPException(status_code=403, detail="Faqat kanal egasi yoki admini ulay oladi")
+    autopilot = db.scalar(select(ChannelAutopilot).where(ChannelAutopilot.user_id == user.id))
+    taken = db.scalar(select(ChannelAutopilot).where(ChannelAutopilot.chat_id == info["id"],
+                                                     ChannelAutopilot.user_id != user.id))
+    if taken:
+        raise HTTPException(status_code=409, detail="Bu kanal boshqa o'qituvchi avtopilotiga ulangan")
+    if not autopilot:
+        autopilot = ChannelAutopilot(user_id=user.id, chat_id=info["id"])
+        db.add(autopilot)
+    autopilot.chat_id = info["id"]
+    autopilot.chat_title = (info.get("title") or "")[:200]
+    autopilot.chat_username = info.get("username")
+    autopilot.paused = False
+    db.commit()
+    return _autopilot_view(db, autopilot)
+
+
+@app.put("/api/channel-autopilot")
+def update_channel_autopilot(body: ChannelAutopilotSettingsIn, user: User = Depends(get_current_user),
+                             db: Session = Depends(get_db)):
+    autopilot = db.scalar(select(ChannelAutopilot).where(ChannelAutopilot.user_id == user.id))
+    if not autopilot:
+        raise HTTPException(status_code=404, detail="Avval kanalni ulang")
+    if body.topic is not None:
+        if body.topic not in AUTOPILOT_TOPICS:
+            raise HTTPException(status_code=422, detail="Bunday mavzu yo'q")
+        autopilot.topic = body.topic
+    for name in ("daily_question", "evening_answer", "paused"):
+        value = getattr(body, name)
+        if value is not None:
+            setattr(autopilot, name, value)
+    db.commit()
+    return _autopilot_view(db, autopilot)
+
+
+@app.delete("/api/channel-autopilot")
+def disconnect_channel_autopilot(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    autopilot = db.scalar(select(ChannelAutopilot).where(ChannelAutopilot.user_id == user.id))
+    if autopilot:
+        question_ids = select(ChannelQuestion.id).where(ChannelQuestion.autopilot_id == autopilot.id)
+        db.execute(delete(ChannelVote).where(ChannelVote.question_id.in_(question_ids)))
+        db.execute(delete(ChannelQuestion).where(ChannelQuestion.autopilot_id == autopilot.id))
+        db.delete(autopilot)
+        db.commit()
+    return _autopilot_view(db, None)
 
 
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

@@ -156,6 +156,9 @@ class User(Base):
     streak_best: Mapped[int] = mapped_column(default=0)
     # Liga: hozirgi daraja (0 Jo'ja, 1 Chittak, 2 Lochin, 3 Burgut); hafta yakunida o'zgaradi
     league_tier: Mapped[int] = mapped_column(default=0)
+    # Shaxsiy pul balansi (so'm) — o'qituvchi bo'lmaganlar uchun (o'quvchi va h.k.): AI ustoz shundan to'lanadi.
+    # O'qituvchining balansi — Teacher.balance
+    balance: Mapped[int] = mapped_column(default=0)
 
 
 def tg_fingerprint(tg_id: int) -> str:
@@ -243,6 +246,28 @@ def add_credits(teacher: "Teacher", delta: int) -> None:
 def add_balance(teacher: "Teacher", delta: int) -> None:
     """O'qituvchi pul balansini atomar o'zgartiradi (manfiy delta — yechish, 0 dan pastga tushmaydi)."""
     _adjust_teacher(teacher, "balance", delta)
+
+
+def add_user_balance(user: "User", delta: int) -> None:
+    """Foydalanuvchi (o'qituvchi emas) balansini atomar o'zgartiradi; 0 dan pastga tushmaydi."""
+
+    session = object_session(user)
+    new_value = User.balance + delta if delta >= 0 else case((User.balance + delta > 0, User.balance + delta), else_=0)
+    session.execute(update(User).where(User.id == user.id).values(balance=new_value),
+                    execution_options={"synchronize_session": False})
+    session.refresh(user, ["balance"])
+
+
+def withdraw_user_balance(user: "User", amount: int) -> bool:
+    """Foydalanuvchi balansidan yechadi — faqat yetarli bo'lsa, aks holda False."""
+
+    session = object_session(user)
+    result = session.execute(
+        update(User).where(User.id == user.id, User.balance >= amount).values(balance=User.balance - amount),
+        execution_options={"synchronize_session": False},
+    )
+    session.refresh(user, ["balance"])
+    return result.rowcount == 1
 
 
 def withdraw_balance(teacher: "Teacher", amount: int) -> bool:
@@ -908,7 +933,10 @@ class CreditPurchase(Base):
     __tablename__ = "credit_purchases"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    teacher_id: Mapped[int] = mapped_column(ForeignKey("teachers.id"), index=True)
+    # O'qituvchi xaridi — teacher_id; o'qituvchi bo'lmagan foydalanuvchining balans to'ldirishi
+    # (kind="user_balance") — user_id, teacher_id bo'sh
+    teacher_id: Mapped[int | None] = mapped_column(ForeignKey("teachers.id"), default=None, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None, index=True)
     # "tokens" — token paketi (credits ta); "subscription" — months oylik obuna (credits = 0);
     # "broadcast" — test_id testini bot foydalanuvchilariga pullik e'lon qilish (credits = 0)
     kind: Mapped[str] = mapped_column(String(15), default="tokens")
@@ -940,7 +968,8 @@ class CreditPurchase(Base):
     # Telegram'ning file_id'si saqlanadi, kerak bo'lsa shu orqali qayta olinadi.
     receipt_file_id: Mapped[str | None] = mapped_column(String(200), default=None)
 
-    teacher: Mapped["Teacher"] = relationship()
+    teacher: Mapped["Teacher | None"] = relationship()
+    user: Mapped["User | None"] = relationship()
     test: Mapped["Test | None"] = relationship()
     school: Mapped["PrivateSchool | None"] = relationship()
 
@@ -3035,3 +3064,67 @@ class InviteAcceptIn(BaseModel):
         if self.birth_date is not None:
             self.birth_date = _check_birth_date(self.birth_date)
         return self
+
+
+class ChannelAutopilot(Base):
+    """
+    Kanal avtopiloti: bot o'qituvchining Telegram kanaliga har kuni o'zi yozadi — ertalab «Kun savoli»
+    (4 variant, tugmali), kechqurun javob va natija. Bot kanalda «Xabar yozish» huquqli admin bo'lishi kerak.
+    topic — o'yinlar mavzusi (backend/games.py) yoki "aralash" (har kuni boshqa mavzu).
+    """
+
+    __tablename__ = "channel_autopilots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    chat_title: Mapped[str] = mapped_column(String(200), default="")
+    chat_username: Mapped[str | None] = mapped_column(String(100), default=None)
+    topic: Mapped[str] = mapped_column(String(20), default="aralash")
+    daily_question: Mapped[bool] = mapped_column(default=True)
+    evening_answer: Mapped[bool] = mapped_column(default=True)
+    paused: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ChannelQuestion(Base):
+    """Avtopilotning bir kunlik savoli: kanal posti (message_id) va to'g'ri javob; answered_at — javob e'lon qilingan."""
+
+    __tablename__ = "channel_questions"
+    __table_args__ = (UniqueConstraint("autopilot_id", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    autopilot_id: Mapped[int] = mapped_column(ForeignKey("channel_autopilots.id"), index=True)
+    day: Mapped[date] = mapped_column()
+    topic: Mapped[str] = mapped_column(String(20), default="")
+    text: Mapped[str] = mapped_column(String(300))
+    options: Mapped[str] = mapped_column(Text, default="[]")  # JSON: 4 variant
+    answer: Mapped[int] = mapped_column(default=0)
+    message_id: Mapped[int | None] = mapped_column(default=None)
+    answered_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ChannelVote(Base):
+    """Kanal obunachisining kun savoliga javobi (bir kishi — bir marta)."""
+
+    __tablename__ = "channel_votes"
+    __table_args__ = (UniqueConstraint("question_id", "tg_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("channel_questions.id"), index=True)
+    tg_id: Mapped[int] = mapped_column(BigInteger)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    option: Mapped[int] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ChannelAutopilotIn(BaseModel):
+    channel: str = Field(min_length=2, max_length=200)
+
+
+class ChannelAutopilotSettingsIn(BaseModel):
+    topic: str | None = None
+    daily_question: bool | None = None
+    evening_answer: bool | None = None
+    paused: bool | None = None
