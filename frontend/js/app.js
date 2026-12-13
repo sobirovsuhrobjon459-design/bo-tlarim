@@ -1364,6 +1364,7 @@ function showBottomNav(activeTab) {
     host.className = "bottom-nav";
     host.innerHTML = navMarkup();
     document.body.appendChild(host);
+    placeNavHosts();
 
     host.addEventListener(
       "click",
@@ -1397,11 +1398,25 @@ function showBottomNav(activeTab) {
   });
 }
 
+// Bo'lim menyulari: o'qituvchi, maktab, sinf
+const NAV_HOST_IDS = ["bottom-nav-host", "school-nav-host", "class-nav-host"];
+
 function hideBottomNav() {
   // O'qituvchi bo'limi va maktab bo'limi menyulari — ikkalasi ham yashiriladi
-  ["bottom-nav-host", "school-nav-host", "class-nav-host"].forEach((id) => {
+  NAV_HOST_IDS.forEach((id) => {
     const host = document.getElementById(id);
     if (host) host.hidden = true;
+  });
+}
+
+// Web saytda kompyuterda bo'lim menyulari pastda emas, chap menyuda turadi; telefonda — pastda
+function placeNavHosts() {
+  const slot = document.getElementById("web-subnav");
+  const inSidebar = Boolean(slot) && window.matchMedia("(min-width: 960px)").matches;
+  const parent = inSidebar ? slot : document.body;
+  NAV_HOST_IDS.forEach((id) => {
+    const host = document.getElementById(id);
+    if (host && host.parentElement !== parent) parent.appendChild(host);
   });
 }
 
@@ -2952,6 +2967,7 @@ function showClassNav(activeTab) {
         </button>`
     ).join("");
     document.body.appendChild(host);
+    placeNavHosts();
 
     host.addEventListener("click", (event) => {
       const button = event.target.closest("[data-class-nav]");
@@ -7190,6 +7206,7 @@ function showSchoolNav(activeTab) {
         </button>`
     ).join("");
     document.body.appendChild(host);
+    placeNavHosts();
 
     host.addEventListener("click", (event) => {
       const button = event.target.closest("[data-school-nav]");
@@ -26513,7 +26530,11 @@ function renderWebSidebar(active, userName) {
         }
       })
     );
+    // Oyna torayib-kengayganda bo'lim menyusi chap menyu va pastki qator orasida ko'chadi
+    window.matchMedia("(min-width: 960px)").addEventListener?.("change", placeNavHosts);
   }
+  // innerHTML qayta yozilganda bo'lim menyulari o'chib ketmasin — vaqtincha body'ga
+  sidebar.querySelectorAll(".bottom-nav").forEach((host) => document.body.appendChild(host));
   const item = (key, icon, label) =>
     `<button type="button" class="web-nav-item${key === active ? " active" : ""}" data-web-nav="${key}">
       <span class="web-nav-icon">${icon}</span><span>${label}</span></button>`;
@@ -26527,12 +26548,14 @@ function renderWebSidebar(active, userName) {
       ${item("student", ROLE_ICONS.student, "O'quvchi")}
       ${isAdmin ? item("admin", ROLE_ICONS.admin, "Admin") : ""}
     </nav>
+    <div class="web-subnav" id="web-subnav"></div>
     <div class="web-account">
       ${name ? `<p class="web-account-name">👤 ${escapeHtml(name)}</p>` : ""}
       ${item("account", svgIcon("user"), "Akkaunt")}
       ${item("logout", WEB_NAV_ICONS.logout, "Chiqish")}
     </div>
   `;
+  placeNavHosts();
 }
 
 // Android'ning "orqaga" tugmasi (ilova shu funksiyani chaqiradi):
