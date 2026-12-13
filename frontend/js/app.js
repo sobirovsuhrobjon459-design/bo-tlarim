@@ -3435,9 +3435,9 @@ function homeQuickActions(hasPlaces) {
   if (isTeacher) {
     return [
       action("new-test", svgIcon("plus"), "Yangi test"),
-      action("my-tests", svgIcon("exam"), "Testlarim"),
-      // Muassasadagi o'qituvchiga — «Ustoz kuni» (AI tekshiruv pastdagi «Barcha bo'limlar»da ham bor)
-      hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("ai-advisor", phIcon("sparkle"), "AI tekshiruv"),
+      action("ai-advisor", phIcon("sparkle"), "AI ustoz"),
+      // Muassasadagi o'qituvchiga — «Ustoz kuni», qolganlarga — «Testlarim»
+      hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("my-tests", svgIcon("exam"), "Testlarim"),
       action("market", phIcon("books"), "Test bozori"),
       // Test kodi maydoni bosh sahifaning o'zida turadi — alohida tugma kerak emas
     ].filter(Boolean);
@@ -3568,7 +3568,6 @@ function homeBodyHtml() {
   const sections = [
     homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar, do'kon", 'data-action="teacher"'),
     homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
-    homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
