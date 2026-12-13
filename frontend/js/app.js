@@ -1338,12 +1338,13 @@ const ICON_NAMES = {
 };
 const svgIcon = (name) => phIcon(ICON_NAMES[name] || name);
 
-// O'qituvchi bo'limining pastki menyusi: Bosh sahifa | Yaratish | Testlar.
+// O'qituvchi bo'limining pastki menyusi: Bosh sahifa | Yaratish | Testlar | Do'konim.
 // Natijalar alohida bo'lim emas — har bir testning ichida («📊 Natijalar»).
 const TEACHER_TABS = [
   { id: "tests", label: "Bosh sahifa", icon: svgIcon("house") },
   { id: "create", label: "Yaratish", icon: svgIcon("plus") },
   { id: "list", label: "Testlar", icon: svgIcon("exam") },
+  { id: "shop", label: "Do'konim", icon: phIcon("tag") },
 ];
 
 function navMarkup() {
@@ -1390,6 +1391,7 @@ function showBottomNav(activeTab) {
         // Ma'lumot yuklanguncha bo'sh karta ko'rinadi
         renderSkeleton(tab);
         if (tab === "tests") await renderTeacherDashboard();
+        else if (tab === "shop") await renderMyShop();
         else await renderTeacherTests();
       })
     );
@@ -2849,6 +2851,8 @@ async function renderMyShop() {
     </div>
     <button type="button" class="btn btn-ghost" id="shop-market" style="margin-top:14px">🛍 Test bozorini ko'rish</button>
   `);
+  // Do'konim — o'qituvchi bo'limining ichida: pastki menyu shu yerda ham turadi
+  wireTeacherChrome("shop");
   document.getElementById("shop-new").addEventListener("click", () => renderBundleForm(data, null));
   document.querySelectorAll("[data-edit-bundle]").forEach((button) =>
     button.addEventListener("click", () => renderBundleForm(data, data.bundles.find((item) => item.id === Number(button.dataset.editBundle))))
@@ -3683,8 +3687,7 @@ function homeBodyHtml() {
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
   const sections = [
-    homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar", 'data-action="teacher"'),
-    homeCard(phIcon("tag"), "Do'konim", "Test to'plamlarini sotish", 'data-action="my-shop"'),
+    homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar, do'kon", 'data-action="teacher"'),
     homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
     homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
     homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
