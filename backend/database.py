@@ -1032,6 +1032,8 @@ class SchoolClass(Base):
     # To'lov rejimi: "monthly" — oylik narx; "lesson" — har qatnashilgan dars uchun lesson_price (o'quv markaz)
     billing_mode: Mapped[str] = mapped_column(String(10), default="monthly")
     lesson_price: Mapped[int] = mapped_column(default=0)
+    # Filial (o'quv markazning bir nechta manzili bo'lsa); bo'sh — filialga biriktirilmagan
+    branch_id: Mapped[int | None] = mapped_column(default=None, index=True)
     # Sinf o'qiydigan fanlar (o'quvchi kabinetidagi «Mening fanlarim») — admin yoki kurator belgilaydi.
     # JSON ro'yxat: ["Matematika", ...]
     subjects: Mapped[str] = mapped_column(Text, default="[]")
@@ -1308,6 +1310,35 @@ class Expense(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
+class AuditLog(Base):
+    """
+    O'zgarishlar tarixi: pul va o'quvchi bilan bog'liq muhim amal kim tomonidan, qachon qilingani.
+    Faqat qo'shiladi, tahrirlanmaydi va o'chirilmaydi. Rahbariyat va moliyachi ko'radi.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    action: Mapped[str] = mapped_column(String(30))
+    summary: Mapped[str] = mapped_column(String(400))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+
+class SchoolBranch(Base):
+    """Muassasa filiali (Chilonzor, Yunusobod ...). Guruh filialga biriktiriladi; rahbar filiallarni solishtiradi."""
+
+    __tablename__ = "school_branches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    address: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
 class StudentFreeze(Base):
     """
     O'quvchini muzlatish (ta'tilda, kasal, safarda): from_month..to_month oylariga qarz yozilmaydi.
@@ -1459,6 +1490,8 @@ class LessonSlot(Base):
     teacher_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, default=None)
     # Setkadagi dars raqami (1-dars, 2-dars...); bo'sh — setkasiz, qo'lda kiritilgan vaqt
     period: Mapped[int | None] = mapped_column(default=None)
+    # Xona (auditoriya): "12", "Kompyuter xonasi". Bir xonada bir vaqtda ikki dars bo'lmaydi
+    room: Mapped[str] = mapped_column(String(40), default="")
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -1742,10 +1775,12 @@ class LessonSlotIn(BaseModel):
     teacher_user_id: int | None = None
     # Setkadagi dars raqami — berilsa, vaqt sinf smenasidan olinadi
     period: int | None = Field(default=None, ge=1, le=12)
+    room: str = Field(default="", max_length=40)
 
     @model_validator(mode="after")
     def check_times(self) -> "LessonSlotIn":
         self.subject = " ".join(self.subject.split())
+        self.room = " ".join(self.room.split())
         if self.end_time <= self.start_time:
             raise ValueError("Dars tugash vaqti boshlanishidan keyin bo'lishi kerak")
         return self
@@ -2752,7 +2787,8 @@ class BillingModeIn(BaseModel):
 
 
 class SalaryIn(BaseModel):
-    salary_mode: Literal["fixed", "percent"] | None = None  # None — ish haqi o'chiriladi
+    # fixed — oylik summa, percent — o'z guruhlari tushumidan foiz, lesson — har o'tilgan dars uchun
+    salary_mode: Literal["fixed", "percent", "lesson"] | None = None  # None — ish haqi o'chiriladi
     salary_value: int = Field(default=0, ge=0, le=1_000_000_000)
 
 
@@ -2766,6 +2802,22 @@ class ExpenseIn(BaseModel):
 
 class MistakeAnswerIn(BaseModel):
     chosen: Literal["A", "B", "C", "D"]
+
+
+class BranchIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    address: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def clean(self) -> "BranchIn":
+        self.name, self.address = " ".join(self.name.split()), " ".join(self.address.split())
+        if not self.name:
+            raise ValueError("Filial nomini kiriting")
+        return self
+
+
+class ClassBranchIn(BaseModel):
+    branch_id: int | None = None
 
 
 class FreezeIn(BaseModel):

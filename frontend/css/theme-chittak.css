@@ -8261,3 +8261,438 @@ html:root .solver-code .btn {
     transition: none;
   }
 }
+
+/* ---------- Xonalar bandligi ----------
+   Har xona — vaqt chizig'i; darslar siyoh bloklar, bo'sh vaqt — och fon. */
+
+.room-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 14px 0 12px;
+}
+
+.room-day {
+  position: relative;
+  padding: 9px 0;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.room-day.is-busy::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: var(--cm-lead);
+  border-radius: 50%;
+}
+
+.room-day.active {
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-color: var(--cm-ink);
+}
+
+.room-day.active.is-busy::after {
+  background: var(--cm-student);
+}
+
+.room-scroll {
+  margin: 0 -16px;
+  padding: 0 16px 4px;
+  overflow-x: auto;
+}
+
+.room-canvas {
+  min-width: calc(var(--hours) * 64px + 84px);
+}
+
+.room-ruler {
+  position: relative;
+  height: 16px;
+  margin: 0 0 6px 84px;
+}
+
+.room-ruler span {
+  position: absolute;
+  font-size: 11px;
+  color: var(--cm-muted);
+  transform: translateX(-50%);
+  font-variant-numeric: tabular-nums;
+}
+
+.room-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--cm-hair);
+}
+
+.room-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 0;
+  background: var(--cm-paper);
+}
+
+.room-name b {
+  overflow: hidden;
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.room-name small {
+  font-size: 11.5px;
+  color: var(--cm-muted);
+}
+
+.room-track {
+  position: relative;
+  height: 44px;
+  background: repeating-linear-gradient(90deg, var(--cm-quiet-tint) 0 1px, transparent 1px 64px), #f7faf8;
+  border-radius: 10px;
+}
+
+.room-slot {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 6px;
+  padding: 0 6px;
+  overflow: hidden;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 8px;
+  box-shadow: inset 3px 0 0 var(--cm-student);
+}
+
+.room-slot b,
+.room-slot small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.room-slot b {
+  font-size: 11.5px;
+}
+
+.room-slot small {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.room-empty h3 {
+  margin: 0 0 6px;
+}
+
+.room-empty p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--cm-muted);
+}
+
+/* ---------- Filiallar ----------
+   Har filial — karta: o'quvchi soni katta raqam va umumiy shkaladagi chiziq (filiallar bir qarashda solishtiriladi). */
+
+.branch-total {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 14px;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 22px;
+}
+
+.branch-total div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.branch-total b {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-total small {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.branch-card {
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 22px;
+}
+
+button.branch-card {
+  cursor: pointer;
+}
+
+.branch-card.is-loose {
+  background: transparent;
+  border-style: dashed;
+}
+
+.branch-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.branch-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.branch-name b {
+  font-size: 16px;
+}
+
+.branch-name small {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--cm-muted);
+}
+
+.branch-count {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.branch-count b {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-count small {
+  font-size: 12px;
+  color: var(--cm-muted);
+}
+
+.branch-bar {
+  height: 10px;
+  margin: 12px 0;
+  background: var(--cm-quiet-tint);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.branch-bar span {
+  display: block;
+  height: 100%;
+  background: var(--cm-lead);
+  border-radius: 5px;
+  transform-origin: left;
+  animation: branch-grow 600ms cubic-bezier(0.3, 1, 0.5, 1) both;
+  animation-delay: calc(var(--i) * 80ms);
+}
+
+.branch-card.is-loose .branch-bar span {
+  background: var(--cm-quiet);
+}
+
+@keyframes branch-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.branch-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: 10px;
+}
+
+.branch-facts span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.branch-facts small {
+  font-size: 11.5px;
+  color: var(--cm-muted);
+}
+
+.branch-facts b {
+  font-size: 14.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-mini {
+  position: relative;
+  height: 4px;
+  margin-top: 3px;
+  background: var(--cm-quiet-tint);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.branch-mini::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w);
+  background: #2f8f12;
+  border-radius: 2px;
+}
+
+.branch-mini.is-mid::before { background: var(--cm-trial); }
+.branch-mini.is-low::before { background: var(--cm-debt); }
+
+.branch-empty h3 {
+  margin: 0 0 6px;
+}
+
+.branch-empty p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--cm-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .branch-bar span {
+    animation: none;
+  }
+}
+
+.branch-mini {
+  display: block;
+}
+
+/* ---------- O'zgarishlar tarixi ---------- */
+
+.audit-link .ph-icon,
+.audit-link svg {
+  color: var(--cm-lead);
+}
+
+.audit-chips {
+  display: flex;
+  gap: 6px;
+  margin: 4px -16px 6px;
+  padding: 0 16px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.audit-chip {
+  flex: none;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.audit-chip.active {
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-color: var(--cm-ink);
+}
+
+.audit-list {
+  overflow: hidden;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+}
+
+.audit-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--cm-hair);
+  box-shadow: inset 3px 0 0 var(--cm-quiet-tint);
+}
+
+.audit-row:first-child {
+  border-top: 0;
+}
+
+.audit-row.is-in { box-shadow: inset 3px 0 0 var(--cm-student); }
+.audit-row.is-out { box-shadow: inset 3px 0 0 var(--cm-debt); }
+
+.audit-time {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cm-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.audit-body b {
+  font-size: 14px;
+}
+
+.audit-body span {
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.audit-body small {
+  font-size: 12px;
+  color: var(--cm-muted);
+}

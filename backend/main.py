@@ -183,6 +183,10 @@ from .database import (
     BillingModeIn,
     FreezeIn,
     StudentFreeze,
+    SchoolBranch,
+    AuditLog,
+    BranchIn,
+    ClassBranchIn,
     EXPENSE_CATEGORIES,
     Expense,
     ExpenseIn,
@@ -351,7 +355,7 @@ def _add_missing_columns() -> None:
         "school_classes": {
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
-            "billing_mode": "VARCHAR(10) DEFAULT 'monthly'", "lesson_price": "INTEGER DEFAULT 0",
+            "billing_mode": "VARCHAR(10) DEFAULT 'monthly'", "lesson_price": "INTEGER DEFAULT 0", "branch_id": "INTEGER",
             "subjects": "TEXT DEFAULT '[]'",
         },
         "assignment_submissions": {"ai_score": "INTEGER", "ai_comment": "TEXT", "ai_paid": "BOOLEAN DEFAULT FALSE"},
@@ -376,7 +380,7 @@ def _add_missing_columns() -> None:
             "work_hours": "TEXT", "digest_off": "BOOLEAN DEFAULT FALSE", "digest_on": "DATE", "weekly_on": "DATE",
             "salary_mode": "VARCHAR(10)", "salary_value": "INTEGER DEFAULT 0",
         },
-        "lesson_slots": {"period": "INTEGER"},
+        "lesson_slots": {"period": "INTEGER", "room": "VARCHAR(40) DEFAULT ''"},
         "dorm_rooms": {"building_id": "INTEGER"},
         "attendances": {
             "lesson_start": "VARCHAR(5)",
@@ -15875,6 +15879,7 @@ def _class_view(db: Session, school_class: SchoolClass, with_details: bool = Fal
         "monthly_fee": school_class.monthly_fee if member and _can_see_payments(school_class, member) else None,
         "billing_mode": school_class.billing_mode or "monthly",
         "lesson_price": school_class.lesson_price or 0,
+        "branch_id": school_class.branch_id,
     }
     if with_details:
         # ID oralig'i bor sinfda ID'siz o'quvchi bo'lsa (avval qo'shilganlar) — ID beriladi.
@@ -16846,6 +16851,8 @@ def remove_student(class_id: int, student_id: int, body: StudentRemoveIn | None 
     if student.source_student_id is None:
         for copy in _group_copies(db, [student.id]):  # sinfdan chiqqan o'quvchi fan guruhlaridan ham chiqadi
             copy.removed_at = student.removed_at
+    _audit(db, school_class.school_id, user, "student_remove",
+           f"{student.full_name}, {school_class.name}" + (f": {reason}" if reason else ""))
     db.commit()
     _assign_student_codes(db, school_class.school_id)  # ID'si bo'shaydi
     db.refresh(school_class)
@@ -17668,20 +17675,34 @@ def _finance_month(db: Session, school_id: int, month: str) -> dict:
                                                   SchoolClass.deleted_at.is_(None))).all()
     members = db.scalars(select(SchoolMember).where(SchoolMember.school_id == school_id,
                                                     SchoolMember.left_at.is_(None))).all()
+    # Darsbay ish haqi uchun: xodim shu oyda o'tgan (davomat olgan) darslar — guruh va kun bo'yicha bittadan
+    lesson_rows = db.execute(
+        select(Attendance.teacher_user_id, Attendance.class_id, Attendance.taken_at)
+        .join(SchoolClass, SchoolClass.id == Attendance.class_id)
+        .where(SchoolClass.school_id == school_id, Attendance.deleted_at.is_(None),
+               Attendance.taken_at >= _day_bounds(start)[0], Attendance.taken_at < _day_bounds(end)[0])
+    ).all()
+    lesson_days: dict[int, set] = {}
+    for teacher_id, class_id, taken_at in lesson_rows:
+        lesson_days.setdefault(teacher_id, set()).add((class_id, (taken_at + TASHKENT_OFFSET).date()))
+
     salaries = []
     for staff in members:
         own_groups = [group for group in groups if group.curator_user_id == staff.user_id and not group.subject]
+        lessons = len(lesson_days.get(staff.user_id, ()))
         base = sum(income_by_class.get(group.id, 0) for group in own_groups)
         if staff.salary_mode == "fixed":
             accrued = staff.salary_value or 0
         elif staff.salary_mode == "percent":
             accrued = round(base * (staff.salary_value or 0) / 100)
+        elif staff.salary_mode == "lesson":
+            accrued = lessons * (staff.salary_value or 0)
         else:
             accrued = 0
         salaries.append({
             "user_id": staff.user_id, "name": staff.user.full_name if staff.user else "",
             "position": staff.position, "mode": staff.salary_mode, "value": staff.salary_value or 0,
-            "groups": [group.name for group in own_groups], "base": base, "accrued": accrued,
+            "groups": [group.name for group in own_groups], "base": base, "accrued": accrued, "lessons": lessons,
             "paid": salary_paid.get(staff.user_id, 0),
         })
     salaries.sort(key=lambda row: (row["mode"] is None, -row["accrued"], row["name"].lower()))
@@ -17721,10 +17742,13 @@ def set_salary(user_id: int, body: SalaryIn, user: User = Depends(get_current_us
         raise HTTPException(status_code=404, detail="Xodim topilmadi")
     if body.salary_mode == "percent" and not 0 < body.salary_value <= 100:
         raise HTTPException(status_code=422, detail="Foiz 1 dan 100 gacha bo'lsin")
-    if body.salary_mode == "fixed" and body.salary_value <= 0:
+    if body.salary_mode in ("fixed", "lesson") and body.salary_value <= 0:
         raise HTTPException(status_code=422, detail="Oylik summani kiriting")
     staff.salary_mode = body.salary_mode
     staff.salary_value = body.salary_value if body.salary_mode else 0
+    mode_text = {"fixed": f"oyiga {_sum_text(staff.salary_value)}", "percent": f"{staff.salary_value}% tushumdan",
+                 "lesson": f"darsiga {_sum_text(staff.salary_value)}"}.get(staff.salary_mode, "o'chirildi")
+    _audit(db, member.school_id, user, "salary", f"{staff.user.full_name if staff.user else 'Xodim'}: {mode_text}")
     db.commit()
     return {"user_id": user_id, "mode": staff.salary_mode, "value": staff.salary_value}
 
@@ -17748,6 +17772,8 @@ def add_expense(body: ExpenseIn, user: User = Depends(get_current_user), db: Ses
     expense = Expense(school_id=member.school_id, category=body.category, amount=body.amount, spent_on=body.spent_on,
                       note=body.note.strip(), staff_user_id=staff_id, created_by=user.id)
     db.add(expense)
+    _audit(db, member.school_id, user, "expense",
+           f"{EXPENSE_CATEGORIES.get(body.category, body.category)}: {_sum_text(body.amount)}" + (f", {expense.note}" if expense.note else ""))
     db.commit()
     return _expense_view(db, expense)
 
@@ -17761,6 +17787,8 @@ def cancel_expense(expense_id: int, user: User = Depends(get_current_user), db: 
     if not expense or expense.school_id != member.school_id or expense.cancelled_at is not None:
         raise HTTPException(status_code=404, detail="Xarajat topilmadi")
     expense.cancelled_at = utcnow()
+    _audit(db, member.school_id, user, "expense_cancel",
+           f"{EXPENSE_CATEGORIES.get(expense.category, expense.category)}: {_sum_text(expense.amount)}")
     db.commit()
     return {"ok": True}
 
@@ -18023,6 +18051,7 @@ def set_monthly_fee(body: FeeIn, user: User = Depends(get_current_user), db: Ses
     if not _can_set_fees(member):
         raise HTTPException(status_code=403, detail="Oylik to'lovni admin, direktor yoki moliyachi belgilaydi")
     from_month = _record_fee_change(db, member.school, None, body.monthly_fee, body.from_month, user)
+    _audit(db, member.school_id, user, "fee", f"Umumiy oylik narx: {_sum_text(body.monthly_fee)}, {_month_label(from_month)}dan")
     db.commit()
     logging.getLogger("backend").info("Oylik to'lov o'zgardi: school=%s fee=%s from=%s user=%s",
                                       member.school_id, body.monthly_fee, from_month, user.id)
@@ -18048,6 +18077,9 @@ def set_class_fee(class_id: int, body: ClassFeeIn, user: User = Depends(get_curr
     if not _can_set_fees(member):
         raise HTTPException(status_code=403, detail="Narxni admin, direktor yoki moliyachi belgilaydi")
     from_month = _record_fee_change(db, member.school, school_class, body.monthly_fee, body.from_month, user)
+    _audit(db, member.school_id, user, "fee",
+           f"{school_class.name}: " + (f"{_sum_text(body.monthly_fee)}" if body.monthly_fee is not None else "umumiy narx")
+           + f", {_month_label(from_month)}dan")
     db.commit()
     logging.getLogger("backend").info("Guruh narxi o'zgardi: class=%s fee=%s from=%s user=%s",
                                       class_id, body.monthly_fee, from_month, user.id)
@@ -18071,8 +18103,177 @@ def set_class_billing(class_id: int, body: BillingModeIn, user: User = Depends(g
         raise HTTPException(status_code=422, detail="Bir dars narxini kiriting")
     school_class.billing_mode = body.billing_mode
     school_class.lesson_price = body.lesson_price if body.billing_mode == "lesson" else 0
+    _audit(db, member.school_id, user, "billing", f"{school_class.name}: " + (
+        f"har dars uchun {_sum_text(school_class.lesson_price)}" if body.billing_mode == "lesson" else "oylik"))
     db.commit()
     return {"id": school_class.id, "billing_mode": school_class.billing_mode, "lesson_price": school_class.lesson_price}
+
+
+# ---------- O'zgarishlar tarixi ----------
+# Pul va o'quvchi bilan bog'liq amallar (to'lov, bekor qilish, xarajat, narx, ish haqi, muzlatish,
+# o'quvchini chiqarish, filial) yozib boriladi. Yozuv chaqiruvchining commit'i bilan birga saqlanadi.
+
+AUDIT_ACTIONS = {
+    "payment": "To'lov qabul qilindi", "payment_cancel": "To'lov bekor qilindi",
+    "expense": "Xarajat yozildi", "expense_cancel": "Xarajat bekor qilindi",
+    "fee": "Narx o'zgardi", "billing": "To'lov rejimi o'zgardi", "salary": "Ish haqi o'zgardi",
+    "freeze": "Muzlatildi", "unfreeze": "Muzlatish bekor qilindi",
+    "student_remove": "O'quvchi chiqarildi", "branch": "Filial",
+}
+
+
+def _sum_text(amount: int | None) -> str:
+    return f"{int(amount or 0):,} so'm".replace(",", " ")
+
+
+def _audit(db: Session, school_id: int, user: User | None, action: str, summary: str) -> None:
+    db.add(AuditLog(school_id=school_id, user_id=user.id if user else None, action=action, summary=summary[:400]))
+
+
+@app.get("/api/schools/audit")
+def audit_log(action: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    member = _require_school_member(db, user)
+    if not _sees_all_finance(member):
+        raise HTTPException(status_code=403, detail="O'zgarishlar tarixini rahbariyat va moliyachi ko'radi")
+    query = select(AuditLog, User.full_name).outerjoin(User, User.id == AuditLog.user_id).where(
+        AuditLog.school_id == member.school_id)
+    if action:
+        query = query.where(AuditLog.action == action)
+    rows = db.execute(query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(200)).all()
+    return {
+        "actions": [{"key": key, "label": label} for key, label in AUDIT_ACTIONS.items()],
+        "items": [{"id": row.id, "action": row.action, "label": AUDIT_ACTIONS.get(row.action, row.action),
+                   "summary": row.summary, "user_name": name or "", "created_at": row.created_at}
+                  for row, name in rows],
+    }
+
+
+# ---------- Filiallar ----------
+# Muassasaning bir nechta manzili: guruh filialga biriktiriladi. Rahbar va moliyachi filiallarni
+# o'quvchi soni, shu oy tushumi va so'nggi 30 kun davomati bo'yicha solishtiradi.
+
+def _school_branches(db: Session, school_id: int) -> list[SchoolBranch]:
+    return db.scalars(select(SchoolBranch).where(SchoolBranch.school_id == school_id, SchoolBranch.deleted_at.is_(None))
+                      .order_by(SchoolBranch.id)).all()
+
+
+def _branches_payload(db: Session, member: SchoolMember) -> dict:
+    school_id = member.school_id
+    branches = _school_branches(db, school_id)
+    groups = db.scalars(select(SchoolClass).where(SchoolClass.school_id == school_id, SchoolClass.deleted_at.is_(None),
+                                                  SchoolClass.subject.is_(None) | (SchoolClass.subject == ""))).all()
+    month = _current_month()
+    start, end = _month_range(month)
+    income = dict(db.execute(
+        select(TuitionPayment.class_id, func.sum(TuitionPayment.amount))
+        .where(TuitionPayment.school_id == school_id, TuitionPayment.cancelled_at.is_(None),
+               TuitionPayment.paid_on >= start, TuitionPayment.paid_on < end)
+        .group_by(TuitionPayment.class_id)
+    ).all())
+    since = utcnow() - timedelta(days=30)
+    marks = db.execute(
+        select(Attendance.class_id, AttendanceMark.status, func.count(AttendanceMark.id))
+        .join(AttendanceMark, AttendanceMark.attendance_id == Attendance.id)
+        .join(SchoolClass, SchoolClass.id == Attendance.class_id)
+        .where(SchoolClass.school_id == school_id, Attendance.deleted_at.is_(None), Attendance.taken_at >= since)
+        .group_by(Attendance.class_id, AttendanceMark.status)
+    ).all()
+    present: dict[int, int] = {}
+    total: dict[int, int] = {}
+    for class_id, status, count in marks:
+        total[class_id] = total.get(class_id, 0) + count
+        if status in ("present", "late"):
+            present[class_id] = present.get(class_id, 0) + count
+    see_money = _sees_all_finance(member)
+
+    def stats(own: list[SchoolClass]) -> dict:
+        ids = [group.id for group in own]
+        marks_total = sum(total.get(class_id, 0) for class_id in ids)
+        return {
+            "groups": len(own), "students": sum(len(_active_students(group)) for group in own),
+            "income": sum(int(income.get(class_id) or 0) for class_id in ids) if see_money else None,
+            "attendance": round(sum(present.get(class_id, 0) for class_id in ids) * 100 / marks_total) if marks_total else None,
+        }
+
+    known = {branch.id for branch in branches}
+    rows = [{"id": branch.id, "name": branch.name, "address": branch.address,
+             **stats([group for group in groups if group.branch_id == branch.id])} for branch in branches]
+    loose = [group for group in groups if group.branch_id not in known]
+    return {
+        "month_label": _month_label(month), "can_edit": _is_director(member), "see_money": see_money,
+        "branches": rows,
+        "unassigned": {**stats(loose), "names": [group.name for group in loose]} if branches and loose else None,
+    }
+
+
+@app.get("/api/schools/branches")
+def list_branches(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    member = _require_school_member(db, user)
+    return _branches_payload(db, member)
+
+
+def _branch_editor(db: Session, user: User) -> SchoolMember:
+    member = _require_school_member(db, user)
+    if not _is_director(member):
+        raise HTTPException(status_code=403, detail="Filiallarni rahbariyat boshqaradi")
+    return member
+
+
+@app.post("/api/schools/branches")
+def add_branch(body: BranchIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    member = _branch_editor(db, user)
+    if any(branch.name.casefold() == body.name.casefold() for branch in _school_branches(db, member.school_id)):
+        raise HTTPException(status_code=409, detail="Bunday nomli filial bor")
+    if len(_school_branches(db, member.school_id)) >= 30:
+        raise HTTPException(status_code=422, detail="Ko'pi bilan 30 ta filial")
+    db.add(SchoolBranch(school_id=member.school_id, name=body.name, address=body.address))
+    _audit(db, member.school_id, user, "branch", f"Ochildi: {body.name}")
+    db.commit()
+    return _branches_payload(db, member)
+
+
+def _own_branch(db: Session, member: SchoolMember, branch_id: int) -> SchoolBranch:
+    branch = db.get(SchoolBranch, branch_id)
+    if not branch or branch.school_id != member.school_id or branch.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Filial topilmadi")
+    return branch
+
+
+@app.put("/api/schools/branches/{branch_id}")
+def edit_branch(branch_id: int, body: BranchIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    member = _branch_editor(db, user)
+    branch = _own_branch(db, member, branch_id)
+    if any(other.id != branch.id and other.name.casefold() == body.name.casefold()
+           for other in _school_branches(db, member.school_id)):
+        raise HTTPException(status_code=409, detail="Bunday nomli filial bor")
+    branch.name, branch.address = body.name, body.address
+    db.commit()
+    return _branches_payload(db, member)
+
+
+@app.delete("/api/schools/branches/{branch_id}")
+def delete_branch(branch_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Filial yopiladi; uning guruhlari o'chmaydi — filialsiz qoladi."""
+    member = _branch_editor(db, user)
+    branch = _own_branch(db, member, branch_id)
+    branch.deleted_at = utcnow()
+    db.execute(update(SchoolClass).where(SchoolClass.branch_id == branch.id).values(branch_id=None))
+    _audit(db, member.school_id, user, "branch", f"Yopildi: {branch.name}")
+    db.commit()
+    return _branches_payload(db, member)
+
+
+@app.put("/api/classes/{class_id}/branch")
+def set_class_branch(class_id: int, body: ClassBranchIn, user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    school_class, member = _school_class(db, user, class_id)
+    if not _is_director(member):
+        raise HTTPException(status_code=403, detail="Guruhni filialga rahbariyat biriktiradi")
+    if body.branch_id is not None:
+        _own_branch(db, member, body.branch_id)
+    school_class.branch_id = body.branch_id
+    db.commit()
+    return {"id": school_class.id, "branch_id": school_class.branch_id}
 
 
 def _freeze_view(db: Session, freeze: StudentFreeze) -> dict:
@@ -18105,6 +18306,8 @@ def freeze_student(class_id: int, student_id: int, body: FreezeIn, user: User = 
         raise HTTPException(status_code=409, detail="Bu oylar allaqachon muzlatilgan")
     db.add(StudentFreeze(student_id=student.id, from_month=body.from_month, to_month=body.to_month,
                          reason=body.reason.strip(), created_by=user.id))
+    period = _month_label(body.from_month) + ("" if body.from_month == body.to_month else f" – {_month_label(body.to_month)}")
+    _audit(db, student.school_class.school_id, user, "freeze", f"{student.full_name}: {period}")
     db.commit()
     student.__dict__.pop("_freezes_cache", None)
     return student_payments(class_id, student_id, user, db)
@@ -18118,6 +18321,7 @@ def unfreeze_student(class_id: int, student_id: int, freeze_id: int, user: User 
     if not freeze or freeze.student_id != student.id or freeze.cancelled_at is not None:
         raise HTTPException(status_code=404, detail="Muzlatish topilmadi")
     freeze.cancelled_at = utcnow()
+    _audit(db, student.school_class.school_id, user, "unfreeze", f"{student.full_name}: {_month_label(freeze.from_month)}")
     db.commit()
     student.__dict__.pop("_freezes_cache", None)
     return student_payments(class_id, student_id, user, db)
@@ -18231,6 +18435,8 @@ def add_payment(class_id: int, student_id: int, body: PaymentIn, user: User = De
         created_by=user.id,
     )
     db.add(payment)
+    _audit(db, school.id, user, "payment",
+           f"{student.full_name}, {school_class.name}: {_sum_text(body.amount)} ({_month_label(body.month)})")
     db.commit()
     db.refresh(payment)
     logging.getLogger("backend").info("To'lov qabul qilindi: id=%s student=%s %s so'm user=%s", payment.id, student.id, body.amount, user.id)
@@ -18254,6 +18460,8 @@ def cancel_payment(payment_id: int, body: PaymentCancelIn, user: User = Depends(
     payment.cancelled_at = utcnow()
     payment.cancelled_by = user.id
     payment.cancel_reason = " ".join(body.reason.split())
+    _audit(db, payment.school_id, user, "payment_cancel",
+           f"{payment.student_name}: {_sum_text(payment.amount)} ({_month_label(payment.month)}), sabab: {payment.cancel_reason}")
     db.commit()
     logging.getLogger("backend").warning("To'lov bekor qilindi: id=%s user=%s sabab=%s", payment.id, user.id, payment.cancel_reason)
     return student_payments(payment.class_id, payment.student_id, user, db)
@@ -19173,6 +19381,7 @@ def _slot_view(db: Session, slot: LessonSlot, class_name: str | None = None) -> 
         "teacher_user_id": slot.teacher_user_id,
         "teacher_name": teacher.full_name if teacher else "",
         "period": slot.period,
+        "room": slot.room or "",
     }
 
 
@@ -19203,6 +19412,15 @@ def _check_slot_conflicts(db: Session, school_class: SchoolClass, body: LessonSl
                     status_code=409,
                     detail=f"Bu o'qituvchining {WEEKDAYS[body.weekday]} {slot.start_time}–{slot.end_time} da "
                     f"{other.name if other else 'boshqa'} sinfida darsi bor",
+                )
+    if body.room:
+        for slot in _active_slots(db, weekday=body.weekday, school_id=school_class.school_id):
+            if (slot.room or "").casefold() == body.room.casefold() and overlaps(slot):
+                other = db.get(SchoolClass, slot.class_id)
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"«{body.room}» xonasi {WEEKDAYS[body.weekday]} {slot.start_time}–{slot.end_time} da band: "
+                    f"{other.name if other else 'boshqa guruh'}",
                 )
 
 
@@ -19251,6 +19469,7 @@ def add_lesson_slot(class_id: int, body: LessonSlotIn, user: User = Depends(get_
         subject=body.subject,
         teacher_user_id=body.teacher_user_id,
         period=body.period,
+        room=body.room,
         created_by=user.id,
     )
     db.add(slot)
@@ -19277,6 +19496,7 @@ def update_lesson_slot(slot_id: int, body: LessonSlotIn, user: User = Depends(ge
     _check_slot_conflicts(db, school_class, body, skip_id=slot.id)
     slot.weekday, slot.start_time, slot.end_time = body.weekday, body.start_time, body.end_time
     slot.subject, slot.teacher_user_id, slot.period = body.subject, body.teacher_user_id, body.period
+    slot.room = body.room
     db.commit()
     return class_schedule(school_class.id, user, db)
 
@@ -19287,6 +19507,30 @@ def delete_lesson_slot(slot_id: int, user: User = Depends(get_current_user), db:
     slot.deleted_at = utcnow()
     db.commit()
     return class_schedule(school_class.id, user, db)
+
+
+@app.get("/api/schools/rooms")
+def rooms_occupancy(weekday: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Xonalar bandligi: tanlangan kunda har xonada qaysi guruh qachon dars o'tadi (bo'sh vaqtni topish uchun)."""
+    member = _require_school_member(db, user)
+    day = _local_today().weekday() if weekday is None else weekday
+    if not 0 <= day <= 6:
+        raise HTTPException(status_code=422, detail="Hafta kuni noto'g'ri")
+    names = {item.id: item.name for item in db.scalars(
+        select(SchoolClass).where(SchoolClass.school_id == member.school_id, SchoolClass.deleted_at.is_(None)))}
+    rooms: dict[str, list[dict]] = {}
+    for slot in _active_slots(db, school_id=member.school_id, weekday=day):
+        if slot.room and slot.class_id in names:
+            rooms.setdefault(slot.room, []).append(_slot_view(db, slot, names[slot.class_id]))
+    all_rooms = sorted({slot.room for slot in _active_slots(db, school_id=member.school_id) if slot.room},
+                       key=lambda name: (len(name), name.casefold()))
+    busy_days = sorted({slot.weekday for slot in _active_slots(db, school_id=member.school_id) if slot.room})
+    return {
+        "weekday": day, "weekday_label": WEEKDAYS[day], "busy_days": busy_days,
+        "rooms": [{"name": name, "slots": rooms.get(name, [])} for name in all_rooms],
+        "unassigned": sum(1 for slot in _active_slots(db, school_id=member.school_id, weekday=day)
+                          if not slot.room and slot.class_id in names),
+    }
 
 
 @app.get("/api/schools/my-schedule")

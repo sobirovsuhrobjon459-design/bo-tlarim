@@ -3179,6 +3179,7 @@ function openClassSettings(schoolClass, tab) {
         : ""
     }
 
+    ${schoolClass.is_director && !schoolClass.is_group ? `<div id="sheet-branch-box"></div>` : ""}
     <button class="btn" id="sheet-save-all" style="margin-top:18px">💾 Saqlash</button>
 
     ${schoolClass.can_delete ? `<button class="btn btn-ghost" id="sheet-delete-class" style="margin-top:16px">🗑 ${schoolClass.is_group ? "Guruhni" : "Sinfni"} o'chirish</button>` : ""}
@@ -3192,6 +3193,23 @@ function openClassSettings(schoolClass, tab) {
   });
 
   // Bitta "Saqlash": faqat o'zgargan maydonlar yuboriladi (nomi, kurator/asosiy o'qituvchi, yordamchi, narx)
+  // Filial tanlovi — muassasada filial bo'lsa (ro'yxat sheet ochilgach yuklanadi)
+  const branchHolder = sheet.querySelector("#sheet-branch-box");
+  if (branchHolder) {
+    api("/api/schools/branches")
+      .then((data) => {
+        if (!data.branches.length) return;
+        branchHolder.innerHTML = `
+          <label class="field-label" for="sheet-branch" style="margin-top:16px">Filial</label>
+          <select class="input" id="sheet-branch">
+            <option value="">Filialsiz</option>
+            ${data.branches
+              .map((row) => `<option value="${row.id}" ${row.id === schoolClass.branch_id ? "selected" : ""}>${escapeHtml(row.name)}</option>`)
+              .join("")}
+          </select>`;
+      })
+      .catch(() => {});
+  }
   sheet.querySelector("#sheet-save-all").addEventListener(
     "click",
     guarded(async () => {
@@ -3240,6 +3258,16 @@ function openClassSettings(schoolClass, tab) {
         if (updated) updated.monthly_fee = fee.monthly_fee;
         schoolOverviewCache = null;
         saved.push("oylik narx");
+      }
+      const branchBox = sheet.querySelector("#sheet-branch");
+      if (branchBox) {
+        const branchId = branchBox.value ? Number(branchBox.value) : null;
+        if (branchId !== (schoolClass.branch_id ?? null)) {
+          await api(`/api/classes/${schoolClass.id}/branch`, { method: "PUT", body: { branch_id: branchId } });
+          schoolClass.branch_id = branchId;
+          if (updated) updated.branch_id = branchId;
+          saved.push("filial");
+        }
       }
       const modeBox = sheet.querySelector("#sheet-billing-mode");
       if (modeBox) {
@@ -7294,6 +7322,7 @@ function renderMySchool(school, { refresh = true } = {}) {
         ${instKind === "course" && school.can_see_all_payments
           ? schoolMenuItem("leads", svgIcon("target"), "Lidlar", "Yangi mijozlar va sinov darsi", "wide")
             + schoolMenuItem("finance", svgIcon("chart"), "Moliya", "Kirim, ish haqi, xarajat va foyda", "wide") : ""}
+        ${isLeader(school) ? schoolMenuItem("branches", svgIcon("layers"), "Filiallar", "Manzillar bo'yicha solishtirish", "wide") : ""}
         ${schoolMenuItem("teachers", svgIcon("users"), "Xodimlar", `${school.members.length} ta xodim`, "wide")}
       </div>
       <div id="school-announcements">${schoolAnnouncementsHtml(schoolOverviewCache)}</div>
@@ -7831,7 +7860,152 @@ function localMonthKey() {
 function salaryRuleText(row) {
   if (row.mode === "fixed") return `oyiga ${money(row.value)}`;
   if (row.mode === "percent") return `${row.value}%, guruhlardan ${money(row.base)} tushdi`;
+  if (row.mode === "lesson") return `darsiga ${money(row.value)}, ${row.lessons} ta dars o'tildi`;
   return "ish haqi belgilanmagan";
+}
+
+/* ---------- Filiallar ----------
+  Muassasaning manzillari yonma-yon: o'quvchi soni (asosiy ustun), shu oy tushumi va 30 kunlik davomat.
+  Rahbariyat filial ochadi, nomini o'zgartiradi, yopadi; guruh filialga guruh sozlamasida biriktiriladi.
+*/
+async function renderBranches() {
+  const data = await api("/api/schools/branches");
+  const rows = data.unassigned ? [...data.branches, { ...data.unassigned, id: null, name: "Filialsiz guruhlar", address: "" }] : data.branches;
+  const maxStudents = Math.max(1, ...rows.map((row) => row.students));
+  const maxIncome = Math.max(1, ...rows.map((row) => row.income || 0));
+  const totalStudents = rows.reduce((sum, row) => sum + row.students, 0);
+  const totalIncome = rows.reduce((sum, row) => sum + (row.income || 0), 0);
+
+  const cards = rows
+    .map(
+      (row, index) => `
+        <${data.can_edit && row.id ? `button type="button" data-branch-id="${row.id}"` : "div"} class="branch-card${row.id ? "" : " is-loose"}" style="--i:${index}">
+          <div class="branch-top">
+            <span class="branch-name"><b>${escapeHtml(row.name)}</b><small>${escapeHtml(row.address || (row.id ? `${row.groups} ta guruh` : row.names.join(", ")))}</small></span>
+            <span class="branch-count"><b>${row.students}</b><small>o'quvchi</small></span>
+          </div>
+          <div class="branch-bar"><span style="width:${Math.round((row.students * 100) / maxStudents)}%"></span></div>
+          <div class="branch-facts">
+            ${data.see_money ? `<span><small>Tushum</small><b>${money(row.income || 0)}</b><i class="branch-mini" style="--w:${Math.round(((row.income || 0) * 100) / maxIncome)}%"></i></span>` : ""}
+            <span><small>Davomat</small><b>${row.attendance === null ? "—" : `${row.attendance}%`}</b>${
+              row.attendance === null ? "" : `<i class="branch-mini${row.attendance >= 85 ? " is-good" : row.attendance >= 70 ? " is-mid" : " is-low"}" style="--w:${row.attendance}%"></i>`
+            }</span>
+            ${row.id ? `<span><small>Guruh</small><b>${row.groups}</b></span>` : ""}
+          </div>
+        </${data.can_edit && row.id ? "button" : "div"}>`
+    )
+    .join("");
+
+  showPage(`
+    ${schoolSubHeader("Filiallar")}
+    ${
+      data.branches.length
+        ? `<section class="branch-total">
+             <div><b>${data.branches.length}</b><small>filial</small></div>
+             <div><b>${totalStudents}</b><small>o'quvchi</small></div>
+             ${data.see_money ? `<div><b>${money(totalIncome)}</b><small>${escapeHtml(data.month_label)} tushumi</small></div>` : ""}
+           </section>
+           <div class="branch-list">${cards}</div>
+           <p class="cm-hint">Davomat — so'nggi 30 kun. Guruhni filialga guruh sozlamasidan biriktiring.</p>`
+        : `<section class="cm-card branch-empty">
+             <h3>Filiallar hali yo'q</h3>
+             <p>Markazingiz bir nechta manzilda ishlasa, har birini filial qilib oching. Guruhlar filiallarga bo'linadi va har filialning o'quvchilari, tushumi va davomati yonma-yon ko'rinadi.</p>
+           </section>`
+    }
+    ${data.can_edit ? `<button class="btn" id="branch-add">+ Filial qo'shish</button>` : ""}
+  `);
+  wireSchoolSubPage();
+  document.getElementById("branch-add")?.addEventListener("click", () => openBranchSheet(null));
+  document.querySelectorAll("[data-branch-id]").forEach((button) =>
+    button.addEventListener("click", () => openBranchSheet(data.branches.find((row) => row.id === Number(button.dataset.branchId))))
+  );
+}
+
+function openBranchSheet(branch) {
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 12px">${branch ? "Filialni tahrirlash" : "Yangi filial"}</h3>
+    <label class="field-label" for="branch-name">Nomi</label>
+    <input class="input" id="branch-name" maxlength="80" value="${escapeHtml(branch?.name || "")}" placeholder="Masalan: Chilonzor" />
+    <label class="field-label" for="branch-address">Manzil (ixtiyoriy)</label>
+    <input class="input" id="branch-address" maxlength="200" value="${escapeHtml(branch?.address || "")}" placeholder="Ko'cha, mo'ljal" />
+    <button class="btn" id="branch-save" style="margin-top:14px">Saqlash</button>
+    ${branch ? `<button class="btn btn-ghost danger-text" id="branch-delete">Filialni yopish</button>` : ""}
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelector("#branch-name").focus();
+  sheet.querySelector("#branch-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const body = { name: sheet.querySelector("#branch-name").value.trim(), address: sheet.querySelector("#branch-address").value.trim() };
+      if (!body.name) throw new Error("Filial nomini kiriting");
+      await api(branch ? `/api/schools/branches/${branch.id}` : "/api/schools/branches", { method: branch ? "PUT" : "POST", body });
+      close();
+      showToast(branch ? "✅ Filial saqlandi" : "✅ Filial ochildi");
+      await renderBranches();
+    })
+  );
+  sheet.querySelector("#branch-delete")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!(await askConfirm(`«${branch.name}» filiali yopilsinmi? Uning guruhlari o'chmaydi, filialsiz qoladi.`))) return;
+      await api(`/api/schools/branches/${branch.id}`, { method: "DELETE" });
+      close();
+      showToast("Filial yopildi");
+      await renderBranches();
+    })
+  );
+}
+
+/* ---------- O'zgarishlar tarixi ----------
+  To'lov, bekor qilish, xarajat, narx, ish haqi, muzlatish, o'quvchini chiqarish — kim va qachon.
+  Kunlar bo'yicha guruhlangan lenta; tepada amal turi bo'yicha filtr. Ma'lumot: /api/schools/audit.
+*/
+const AUDIT_TONES = { payment: "is-in", payment_cancel: "is-out", expense: "is-out", expense_cancel: "is-in", student_remove: "is-out" };
+
+async function renderAudit(action = null) {
+  const data = await api(`/api/schools/audit${action ? `?action=${encodeURIComponent(action)}` : ""}`);
+  const groups = [];
+  for (const item of data.items) {
+    const day = formatDate(parseUtc(item.created_at).toISOString());
+    if (!groups.length || groups[groups.length - 1].day !== day) groups.push({ day, items: [] });
+    groups[groups.length - 1].items.push(item);
+  }
+  const time = (iso) => parseUtc(iso).toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit", hour12: false });
+  showPage(`
+    ${pageHeader("O'zgarishlar tarixi")}
+    <div class="audit-chips">
+      <button type="button" class="audit-chip${action ? "" : " active"}" data-audit-action="">Hammasi</button>
+      ${data.actions
+        .map((row) => `<button type="button" class="audit-chip${row.key === action ? " active" : ""}" data-audit-action="${row.key}">${escapeHtml(row.label)}</button>`)
+        .join("")}
+    </div>
+    ${
+      groups.length
+        ? groups
+            .map(
+              (group) => `
+                <p class="section-label">${escapeHtml(group.day)}</p>
+                <div class="audit-list">
+                  ${group.items
+                    .map(
+                      (item) => `
+                        <div class="audit-row ${AUDIT_TONES[item.action] || ""}">
+                          <span class="audit-time">${time(item.created_at)}</span>
+                          <span class="audit-body"><b>${escapeHtml(item.label)}</b><span>${escapeHtml(item.summary)}</span><small>${escapeHtml(item.user_name || "Tizim")}</small></span>
+                        </div>`
+                    )
+                    .join("")}
+                </div>`
+            )
+            .join("")
+        : `<p class="cm-empty">Hozircha yozuv yo'q. To'lov, xarajat yoki narx o'zgarganda shu yerda ko'rinadi.</p>`
+    }
+    <p class="cm-hint">Oxirgi 200 ta amal. Yozuvlarni o'zgartirib yoki o'chirib bo'lmaydi.</p>
+  `);
+  document.querySelector('[data-action="back"]').addEventListener("click", guarded(() => renderFinance()));
+  document.querySelectorAll("[data-audit-action]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderAudit(button.dataset.auditAction || null)))
+  );
 }
 
 async function renderFinance(month = financeMonth) {
@@ -7951,6 +8125,7 @@ async function renderFinance(month = financeMonth) {
         <div class="cm-card-head"><h3>Xarajatlar</h3><span>${money(expenseTotal)}</span></div>
         ${expenseRows || `<p class="cm-empty">${escapeHtml(data.label)} uchun xarajat yozilmagan.</p>`}
       </section>
+      <button type="button" class="league-link audit-link" id="finance-audit">${phIcon("clock")}<span><b>O'zgarishlar tarixi</b><small>Kim qaysi to'lov, xarajat va narxni o'zgartirgan</small></span><i aria-hidden="true">›</i></button>
       ${data.can_edit ? `<button type="button" class="cm-fab" id="add-expense-button">${svgIcon("plus")}<span>Xarajat yozish</span></button>` : ""}
     </div>
   `);
@@ -7963,6 +8138,7 @@ async function renderFinance(month = financeMonth) {
     button.addEventListener("click", guarded(() => renderFinance(button.dataset.financeMonth)))
   );
   document.getElementById("add-expense-button")?.addEventListener("click", () => openExpenseSheet(data));
+  document.getElementById("finance-audit").addEventListener("click", guarded(() => renderAudit()));
   if (data.can_edit) {
     document.querySelectorAll("[data-salary-user]").forEach((row) =>
       row.addEventListener("click", () => openSalarySheet(data.salaries.find((item) => item.user_id === Number(row.dataset.salaryUser)), data))
@@ -7980,6 +8156,8 @@ async function renderFinance(month = financeMonth) {
   );
 }
 
+const SALARY_VALUE_LABELS = { fixed: "Oyiga (so'm)", percent: "Foiz (%)", lesson: "Bir dars uchun (so'm)" };
+
 function openSalarySheet(row, data) {
   const left = Math.max(row.accrued - row.paid, 0);
   const { sheet, close } = openSheet(`
@@ -7990,17 +8168,20 @@ function openSalarySheet(row, data) {
       <option value="" ${!row.mode ? "selected" : ""}>Belgilanmagan</option>
       <option value="fixed" ${row.mode === "fixed" ? "selected" : ""}>Oylik — belgilangan summa</option>
       <option value="percent" ${row.mode === "percent" ? "selected" : ""}>Foiz — o'z guruhlaridan tushgan to'lovdan</option>
+      <option value="lesson" ${row.mode === "lesson" ? "selected" : ""}>Darsbay — har o'tilgan dars uchun</option>
     </select>
-    <label class="field-label" for="salary-value" id="salary-value-label">${row.mode === "percent" ? "Foiz (%)" : "Oyiga (so'm)"}</label>
+    <label class="field-label" for="salary-value" id="salary-value-label">${SALARY_VALUE_LABELS[row.mode] || SALARY_VALUE_LABELS.fixed}</label>
     <input class="input" id="salary-value" type="number" inputmode="numeric" min="0" value="${row.value || ""}" />
+    <p class="cm-hint" id="salary-lesson-note" hidden>Dars soni davomatdan olinadi: xodim shu oyda qaysi guruhda qaysi kuni davomat olgan bo'lsa, o'sha dars sanaladi. ${escapeHtml(data.label)}: ${row.lessons || 0} ta dars.</p>
     <button class="btn" id="salary-save" style="margin-top:12px">Saqlash</button>
     ${left ? `<button class="btn btn-ghost" id="salary-pay">💵 ${money(left)} to'landi deb yozish</button>` : ""}
     <button class="btn btn-ghost" data-sheet-close>Yopish</button>
   `);
   const modeBox = sheet.querySelector("#salary-mode");
   const sync = () => {
-    sheet.querySelector("#salary-value-label").textContent = modeBox.value === "percent" ? "Foiz (%)" : "Oyiga (so'm)";
+    sheet.querySelector("#salary-value-label").textContent = SALARY_VALUE_LABELS[modeBox.value] || SALARY_VALUE_LABELS.fixed;
     sheet.querySelector("#salary-value").disabled = !modeBox.value;
+    sheet.querySelector("#salary-lesson-note").hidden = modeBox.value !== "lesson";
   };
   modeBox.addEventListener("change", sync);
   sync();
@@ -8102,6 +8283,7 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "dorm") await renderDorm();
   else if (target === "leads") await renderLeads();
   else if (target === "finance") await renderFinance();
+  else if (target === "branches") await renderBranches();
   else if (target === "new-lead") openLeadForm(null);
   else if (target === "new-expense") {
     await renderFinance();
@@ -12106,7 +12288,7 @@ function weekScheduleHtml(slots, { showClass = false, editable = false, addable 
                         <span class="lesson-time"><b>${slot.start_time}</b><small>${slot.end_time}</small></span>
                         <span class="lesson-info">
                           <b>${escapeHtml(slot.subject || "Dars")}${showClass ? ` · ${escapeHtml(slot.class_name)}` : ""}</b>
-                          <small>${slot.teacher_name ? escapeHtml(slot.teacher_name) : "O'qituvchi belgilanmagan"}</small>
+                          <small>${slot.teacher_name ? escapeHtml(slot.teacher_name) : "O'qituvchi belgilanmagan"}${slot.room ? `, ${escapeHtml(slot.room)}-xona` : ""}</small>
                         </span>
                         ${editable ? `<span class="attention-arrow">›</span>` : ""}
                       </${editable ? "button" : "div"}>`
@@ -12118,6 +12300,16 @@ function weekScheduleHtml(slots, { showClass = false, editable = false, addable 
         </div>`
     )
     .join("");
+}
+
+// Xona maydoni: avval ishlatilgan xonalar ro'yxatdan tanlanadi, yangisini yozish ham mumkin
+let knownRooms = [];
+function slotRoomFieldHtml(id, value, slots = []) {
+  const names = [...new Set([...knownRooms, ...slots.map((item) => item.room).filter(Boolean)])];
+  return `
+    <label class="field-label" for="${id}">Xona</label>
+    <input class="input" id="${id}" maxlength="40" list="${id}-list" value="${escapeHtml(value || "")}" placeholder="Masalan: 12 yoki Kompyuter xonasi" autocomplete="off" />
+    <datalist id="${id}-list">${names.map((name) => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>`;
 }
 
 function openSlotSheet(schoolClass, slot, allSlots, onSaved) {
@@ -12156,6 +12348,7 @@ function openSlotSheet(schoolClass, slot, allSlots, onSaved) {
         )
         .join("")}
     </select>
+    ${slotRoomFieldHtml("slot-room", slot.room, allSlots)}
     <button class="btn" id="slot-save-button" style="margin-top:14px">💾 Saqlash</button>
     ${editing ? `<button class="btn btn-ghost danger-text" id="slot-delete-button">🗑 Darsni o'chirish</button>` : ""}
     <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
@@ -12184,6 +12377,7 @@ function openSlotSheet(schoolClass, slot, allSlots, onSaved) {
         end_time: sheet.querySelector("#slot-end").value,
         subject: sheet.querySelector("#slot-subject").value.trim(),
         teacher_user_id: Number(sheet.querySelector("#slot-teacher").value) || null,
+        room: sheet.querySelector("#slot-room").value.trim(),
       };
       if (!body.start_time || !body.end_time) throw new Error("Dars vaqtini kiriting");
       await api(editing ? `/api/schedule/${slot.id}` : `/api/classes/${schoolClass.id}/schedule`, {
@@ -12215,9 +12409,67 @@ const SCHEDULE_VIEWS = [
   { id: "today", label: "Bugun" },
   { id: "mine", label: "Mening" },
   { id: "classes", label: "Sinflar" },
+  { id: "rooms", label: "Xonalar" },
 ];
 let scheduleView = "today";
 let scheduleClassId = null;
+let roomsDay = null;
+
+/*
+  Xonalar bandligi: tanlangan kunda har xona bir qator, darslar vaqt chizig'ida bloklar.
+  Bo'sh joy — xona bo'sh vaqti: yangi guruhga vaqt va xona topish uchun. Ma'lumot: /api/schools/rooms.
+*/
+function roomsBoardHtml(data) {
+  const days = WEEKDAY_SHORT.map(
+    (name, index) =>
+      `<button type="button" class="room-day${index === data.weekday ? " active" : ""}${data.busy_days.includes(index) ? " is-busy" : ""}" data-room-day="${index}">${name}</button>`
+  ).join("");
+  if (!data.rooms.length) {
+    return `
+      <div class="room-days">${days}</div>
+      <div class="cm-card room-empty">
+        <h3>Xonalar hali kiritilmagan</h3>
+        <p>Jadvalda darsni ochib, «Xona» maydonini to'ldiring. Shundan keyin bu yerda har xonaning band va bo'sh vaqti ko'rinadi, bitta xonaga bir vaqtda ikki dars qo'yib bo'lmaydi.</p>
+      </div>`;
+  }
+  const minutes = (text) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+  const all = data.rooms.flatMap((room) => room.slots);
+  const from = Math.min(8 * 60, ...all.map((slot) => Math.floor(minutes(slot.start_time) / 60) * 60));
+  const to = Math.max(18 * 60, ...all.map((slot) => Math.ceil(minutes(slot.end_time) / 60) * 60));
+  const span = to - from;
+  const pos = (text) => (((minutes(text) - from) / span) * 100).toFixed(2);
+  const hours = [];
+  for (let hour = from / 60; hour < to / 60; hour += 1) hours.push(hour);
+  const busyMinutes = (room) => room.slots.reduce((sum, slot) => sum + minutes(slot.end_time) - minutes(slot.start_time), 0);
+  return `
+    <div class="room-days">${days}</div>
+    <div class="cm-card room-board">
+      <div class="cm-card-head"><h3>${escapeHtml(data.weekday_label)}</h3><span>${data.rooms.length} ta xona</span></div>
+      <div class="room-scroll"><div class="room-canvas" style="--hours:${span / 60}">
+      <div class="room-ruler">${hours.map((hour) => `<span style="left:${(((hour * 60 - from) / span) * 100).toFixed(2)}%">${hour}:00</span>`).join("")}</div>
+      ${data.rooms
+        .map(
+          (room) => `
+            <div class="room-row">
+              <div class="room-name"><b>${escapeHtml(room.name)}</b><small>${room.slots.length ? `${Math.round((busyMinutes(room) / span) * 100)}% band` : "bo'sh"}</small></div>
+              <div class="room-track">
+                ${room.slots
+                  .map(
+                    (slot) => `
+                      <span class="room-slot" style="left:${pos(slot.start_time)}%;width:${(pos(slot.end_time) - pos(slot.start_time)).toFixed(2)}%"
+                            title="${escapeHtml(`${slot.start_time}–${slot.end_time} ${slot.class_name}${slot.subject ? `, ${slot.subject}` : ""}`)}">
+                        <b>${escapeHtml(slot.class_name)}</b><small>${slot.start_time}</small>
+                      </span>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+        )
+        .join("")}
+      </div></div>
+      ${data.unassigned ? `<p class="cm-hint">Bu kunda ${data.unassigned} ta darsga xona biriktirilmagan.</p>` : ""}
+    </div>`;
+}
 
 async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
   scheduleView = view;
@@ -12232,6 +12484,11 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
     const overview = await api("/api/schools/overview");
     schoolOverviewCache = overview;
     body = todayLessonsHtml(overview);
+  } else if (view === "rooms") {
+    const data = await api(`/api/schools/rooms${roomsDay === null ? "" : `?weekday=${roomsDay}`}`);
+    roomsDay = data.weekday;
+    knownRooms = data.rooms.map((room) => room.name);
+    body = roomsBoardHtml(data);
   } else if (view === "mine") {
     const { slots } = await api("/api/schools/my-schedule");
     body = slots.length
@@ -12315,6 +12572,11 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
       if (tab && tab.dataset.scheduleView !== view) return renderSchedule(tab.dataset.scheduleView);
       const chip = event.target.closest("[data-schedule-class]");
       if (chip) return renderSchedule("classes", Number(chip.dataset.scheduleClass));
+      const roomDay = event.target.closest("[data-room-day]");
+      if (roomDay) {
+        roomsDay = Number(roomDay.dataset.roomDay);
+        return renderSchedule("rooms");
+      }
       const take = event.target.closest("[data-take-class]");
       if (take) return startAttendanceFor(Number(take.dataset.takeClass));
     })
@@ -12355,7 +12617,7 @@ function classGridParts(schedule) {
             const tag = editable ? `button type="button" data-tt-slot="${slot.id}"` : "div";
             return `<td><${tag} class="tt-cell is-filled"><b>${escapeHtml(slot.subject || "Dars")}</b><small>${escapeHtml(
               slot.teacher_name || "—"
-            )}</small></${editable ? "button" : "div"}></td>`;
+            )}${slot.room ? `, ${escapeHtml(slot.room)}` : ""}</small></${editable ? "button" : "div"}></td>`;
           }
           return `<td>${
             editable
@@ -12469,6 +12731,7 @@ function openGridSlotSheet(schoolClass, schedule, weekday, number, slot, onSaved
     <datalist id="grid-subjects">${schoolSubjectOptions().map((item) => `<option value="${escapeHtml(item)}"></option>`).join("")}</datalist>
     <label class="field-label" for="grid-teacher">O'qituvchi</label>
     <select id="grid-teacher" class="tt-select">${teacherOptionsHtml(teachers, slot?.teacher_user_id ?? null, slot?.subject || "")}</select>
+    ${slotRoomFieldHtml("grid-room", slot?.room, schedule.slots)}
     <button class="btn" id="grid-save-button" style="margin-top:14px">💾 Saqlash</button>
     ${editing ? `<button class="btn btn-ghost danger-text" id="grid-delete-button">🗑 Darsni olib tashlash</button>` : ""}
     <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
@@ -12500,6 +12763,7 @@ function openGridSlotSheet(schoolClass, schedule, weekday, number, slot, onSaved
         end_time: period.end,
         subject,
         teacher_user_id: Number(teacherSelect.value) || null,
+        room: sheet.querySelector("#grid-room").value.trim(),
       };
       await api(editing ? `/api/schedule/${slot.id}` : `/api/classes/${schoolClass.id}/schedule`, {
         method: editing ? "PUT" : "POST",
