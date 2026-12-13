@@ -61,3 +61,49 @@ def test_sinfdan_chiqish_oquvchi_profiliga_qaytarmaydi(leave):
     assert json.loads(context.eval("result")) == [
         "student1", "class7", "student2", "class7", "student3", "class7", "student4", "class7", "classes", "home",
     ]
+
+
+GAMES_SCENARIO = r"""
+function renderGames() { showPage("games"); }
+function renderQuizGame(n) { showPage("quiz" + n); }
+function renderGameResult(n) { showPage("result" + n); }
+function renderDuelIntro() { showPage("duel"); }
+function renderDuelResult() { showPage("duelResult"); }
+installNavHistory();
+async function tap(kind, action) {
+  let stopped = false;
+  listener({ target: new Element(kind), preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+  if (!stopped && action) await action();
+  for (let i = 0; i < 30; i += 1) await null;
+  return screen;
+}
+async function run() {
+  await loadHome();
+  await tap("x", () => renderSchoolClasses({}));
+  await tap("x", () => renderGames());
+  // Ikki marta o'ynaladi: natija vaqt tugaganda o'zi ochiladi (bosishsiz)
+  await tap("x", () => renderQuizGame(1));
+  renderGameResult(1);
+  await tap("x", () => renderQuizGame(2));
+  renderGameResult(2);
+  await tap("x", () => renderGames()); // natijadagi «O'yinlar»
+  // Bellashuv: kirish, o'ynash, natija, natijadagi "←" (o'z ishlovchisi — «O'yinlar»)
+  await tap("x", () => renderDuelIntro());
+  await tap("x", () => renderDuelResult());
+  const seen = [await tap(".back-button", () => renderGames())];
+  seen.push(await tap(".back-button"), await tap(".back-button"));
+  return seen;
+}
+var result = "";
+run().then((seen) => { result = JSON.stringify(seen); }, (error) => { result = JSON.stringify(String(error.stack)); });
+"""
+
+
+def test_oyinlardan_chiqish_oldingi_panelga_qaytaradi():
+    """O'yin va bellashuvlardan keyin «O'yinlar»dagi "←" eski o'yin/natijalarga emas, kelingan panelga qaytaradi."""
+    MiniRacer = pytest.importorskip("py_mini_racer").MiniRacer
+    source = APP_JS.read_text(encoding="utf-8")
+    nav = source[source.index("const NAV_DISPATCHERS = ["):source.index("const TOAST_VISIBLE_MS")]
+    context = MiniRacer()
+    context.eval(STUBS + nav + GAMES_SCENARIO)
+    assert json.loads(context.eval("result")) == ["games", "classes", "home"]

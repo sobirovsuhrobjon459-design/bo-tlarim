@@ -620,6 +620,9 @@ const NAV_UNTRACKED = new Set([
   "showPage", "startLiveScan", "renderSkeleton", "renderWithCache", "renderFullQuizQuestion", "renderKeyQuizQuestion",
   "renderQuizQuestion", "renderQuizResult", "renderScanReview", "renderScanSaved", "renderScanQueue", "renderChannelGate",
   "renderAppLogin", "renderWebLogin", "renderReviewLogin",
+  // O'yin va bellashuv oynalari: tarixga yozilmaydi, ulardan chiqish doim «O'yinlar» sahifasiga,
+  // u yerdagi "←" esa o'yinlarga qayerdan kelingan bo'lsa, o'sha panelga qaytaradi
+  "renderQuizGame", "renderPairsGame", "renderGameResult", "renderDuelIntro", "renderDuelResult",
 ]);
 const NAV_FORM_PAGE = /Form$|Create|New|Join|Register|Edit|Delete|Leave|Choice|Return/;
 const NAV_MAX = 60;
@@ -28062,7 +28065,8 @@ window.appBack = () => {
     (sheet.querySelector("[data-sheet-close]") || sheet).click();
     return true;
   }
-  const back = !exitRootPage && appElement.querySelector(".back-button, [data-action='home']");
+  // O'yin paytida Android "orqaga" — ilovadan chiqmaydi, o'yinni to'xtatib «O'yinlar»ga qaytadi
+  const back = !exitRootPage && appElement.querySelector(".back-button, [data-action='home'], #game-close");
   if (back) {
     back.click();
     return true;
