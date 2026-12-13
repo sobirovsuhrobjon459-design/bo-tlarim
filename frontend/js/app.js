@@ -19317,23 +19317,64 @@ function accountRowsHtml(stats) {
     ${stats.referral ? referralCardHtml(stats.referral) : ""}`;
 }
 
-// «Moliya» bo'limi (pastki menyu): pul hisobi, karta, Pro va token, do'kon daromadi
+// «Moliya» bo'limi (pastki menyu): o'qituvchining o'z pullari — balans, obuna, test va do'kon tushumlari.
+// Maktab to'lovlari bu yerda emas (ular maktab bo'limida).
 async function renderTeacherFinance() {
   testForClass = null;
-  const [stats, shop] = await Promise.all([api("/api/teacher/stats"), api("/api/teacher/bundles").catch(() => null)]);
-  const month = shop?.month;
+  const [stats, money] = await Promise.all([api("/api/teacher/stats"), api("/api/teacher/finance")]);
+  const sub = money.subscription;
+  const incomeCard = (icon, title, data) => `
+    <div class="t-row">
+      <span class="t-row-icon">${icon}</span>
+      <div class="t-row-body">
+        <b>${title} · ${formatNumber(data.total.sum)} so'm</b>
+        <small>${escapeHtml(money.month_label)}: ${formatNumber(data.month.sum)} so'm (${data.month.count} ta) · jami ${data.total.count} ta sotuv</small>
+      </div>
+    </div>`;
+  const historyLabel = { test: "Pullik test", bundle: "Do'kon", subscription: "Obuna" };
   showPage(`
     ${pageHeader("Moliya")}
     <section class="shop-revenue">
-      <small>Pul hisobi</small>
-      <div class="shop-revenue-sum"><b>${formatNumber(stats.balance || 0)}</b><span>so'm</span></div>
+      <small>Balans</small>
+      <div class="shop-revenue-sum"><b>${formatNumber(money.balance || 0)}</b><span>so'm</span></div>
       <div class="shop-revenue-grid">
-        <div><b>${formatNumber(stats.credits || 0)}</b><small>token</small></div>
-        <div><b>${stats.subscription_active ? "Faol" : "Yo'q"}</b><small>Chittak Pro</small></div>
-        <div class="is-dark"><b>${month ? formatNumber(month.earned) : "—"}</b><small>${month ? `do'kon, ${escapeHtml(shop.month_label)}` : "do'kon"}</small></div>
+        <div><b>${formatNumber(money.tests.month.sum)}</b><small>testlar, ${escapeHtml(money.month_label)}</small></div>
+        <div><b>${formatNumber(money.bundles.month.sum)}</b><small>do'kon, ${escapeHtml(money.month_label)}</small></div>
+        <div class="is-dark"><b>${sub.active ? "Faol" : "Yo'q"}</b><small>obuna (Pro)</small></div>
       </div>
     </section>
-    <div class="t-list" style="margin-top:14px">${accountRowsHtml(stats)}</div>
+    <p class="section-label" style="margin:16px 0 8px">TUSHUMLAR</p>
+    <div class="t-list">
+      ${incomeCard("📝", "Pullik testlar", money.tests)}
+      ${incomeCard("🏷", "Do'kon (to'plamlar)", money.bundles)}
+      <div class="t-row">
+        <span class="t-row-icon is-sun">⭐</span>
+        <div class="t-row-body">
+          <b>Obuna · ${sub.active ? `${subscriptionUntilText(sub.until)} gacha` : "faol emas"}</b>
+          <small>Chittak Pro uchun jami to'langan: ${formatNumber(sub.spent)} so'm (${sub.purchases} marta) · token: ${formatNumber(money.credits || 0)} ta</small>
+        </div>
+      </div>
+    </div>
+    <p class="section-label" style="margin:16px 0 8px">HISOB</p>
+    <div class="t-list">${accountRowsHtml(stats)}</div>
+    <p class="section-label" style="margin:16px 0 8px">SO'NGGI HARAKATLAR</p>
+    <div class="t-list">
+      ${
+        money.history.length
+          ? money.history
+              .map(
+                (item) => `
+                  <div class="t-row">
+                    <div class="t-row-body">
+                      <b>${item.amount >= 0 ? "+" : "−"}${formatNumber(Math.abs(item.amount))} so'm · ${historyLabel[item.kind] || ""}</b>
+                      <small>${escapeHtml(item.title || "")} · ${formatDateTime(item.at)}</small>
+                    </div>
+                  </div>`
+              )
+              .join("")
+          : `<div class="t-row"><div class="t-row-body"><small>Hali tushum yo'q — pullik test yoki do'kondagi to'plam sotilganda shu yerda ko'rinadi.</small></div></div>`
+      }
+    </div>
   `);
   wireTeacherChrome("finance");
   wireAccountRows(stats, renderTeacherFinance);

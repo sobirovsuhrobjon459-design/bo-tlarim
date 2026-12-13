@@ -26991,6 +26991,73 @@ def my_bundles(teacher: Teacher = Depends(get_current_teacher), db: Session = De
     }
 
 
+
+@app.get("/api/teacher/finance")
+def teacher_finance(teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    """
+    «Moliya»: o'qituvchining o'z pullari — balans, obuna (Pro) va tushumlar: pullik testlar va
+    do'kon (test to'plamlari). Maktab to'lovlari bu yerga kirmaydi.
+    """
+
+    local = utcnow() + TASHKENT_OFFSET
+    month_start = datetime(local.year, local.month, 1) - TASHKENT_OFFSET
+    test_ids = select(Test.id).where(Test.teacher_id == teacher.id)
+    bundle_ids = select(TestBundle.id).where(TestBundle.teacher_id == teacher.id)
+    paid_at = func.coalesce(Payment.performed_at, Payment.created_at)
+    # Eski to'lovda ulush saqlanmagan — karta orqali to'lov to'liq o'qituvchiga borgan
+    test_share = func.coalesce(Payment.teacher_share, Payment.amount)
+    test_paid = (Payment.test_id.in_(test_ids), Payment.status == "paid")
+    bundle_paid = (CreditPurchase.kind == "bundle", CreditPurchase.status == "paid", CreditPurchase.bundle_id.in_(bundle_ids))
+
+    def test_totals(*extra):
+        row = db.execute(select(func.count(Payment.id), func.coalesce(func.sum(test_share), 0))
+                         .where(*test_paid, *extra)).one()
+        return {"count": row[0], "sum": int(row[1])}
+
+    def bundle_totals(*extra):
+        row = db.execute(select(func.count(CreditPurchase.id), func.coalesce(func.sum(CreditPurchase.seller_share), 0))
+                         .where(*bundle_paid, *extra)).one()
+        return {"count": row[0], "sum": int(row[1])}
+
+    subscription = db.execute(
+        select(func.count(CreditPurchase.id), func.coalesce(func.sum(CreditPurchase.amount), 0))
+        .where(CreditPurchase.teacher_id == teacher.id, CreditPurchase.kind == "subscription",
+               CreditPurchase.status == "paid")
+    ).one()
+
+    history = []
+    for payment, title in db.execute(
+        select(Payment, Test.title).join(Test, Test.id == Payment.test_id)
+        .where(*test_paid).order_by(paid_at.desc()).limit(20)
+    ).all():
+        history.append({"kind": "test", "title": title, "amount": int(payment.teacher_share or payment.amount or 0),
+                        "at": payment.performed_at or payment.created_at})
+    for purchase, title in db.execute(
+        select(CreditPurchase, TestBundle.title).join(TestBundle, TestBundle.id == CreditPurchase.bundle_id)
+        .where(*bundle_paid).order_by(CreditPurchase.performed_at.desc()).limit(20)
+    ).all():
+        history.append({"kind": "bundle", "title": title, "amount": int(purchase.seller_share or 0),
+                        "at": purchase.performed_at or purchase.created_at})
+    for purchase in db.scalars(
+        select(CreditPurchase).where(CreditPurchase.teacher_id == teacher.id, CreditPurchase.kind == "subscription",
+                                     CreditPurchase.status == "paid")
+        .order_by(CreditPurchase.performed_at.desc()).limit(20)
+    ).all():
+        history.append({"kind": "subscription", "title": f"Chittak Pro · {purchase.months} oy",
+                        "amount": -int(purchase.amount or 0), "at": purchase.performed_at or purchase.created_at})
+    history.sort(key=lambda item: item["at"] or datetime.min, reverse=True)
+
+    return {
+        "balance": teacher.balance,
+        "credits": teacher.credits,
+        "month_label": MONTH_NAMES[local.month - 1],
+        "subscription": {"active": _subscription_active(teacher), "until": teacher.subscription_until,
+                         "purchases": subscription[0], "spent": int(subscription[1])},
+        "tests": {"month": test_totals(paid_at >= month_start), "total": test_totals()},
+        "bundles": {"month": bundle_totals(CreditPurchase.performed_at >= month_start), "total": bundle_totals()},
+        "history": history[:20],
+    }
+
 def _save_bundle(db: Session, teacher: Teacher, bundle: TestBundle, body: TestBundleIn) -> None:
     ids = list(dict.fromkeys(body.test_ids))
     tests = {test.id: test for test in db.scalars(select(Test).where(
