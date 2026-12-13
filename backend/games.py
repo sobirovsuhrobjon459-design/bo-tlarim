@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import random
 from fractions import Fraction
+from math import gcd
 
 TOPICS = {
     "amallar": "Amallar",
@@ -145,6 +146,110 @@ def truefalse_questions(topic: str, seed: int, count: int) -> list[dict]:
         shown = answer if truth else rng.choice(wrong)
         statement = text.replace(",  x = ?", f",  x = {shown}") if "x = ?" in text else f"{text} = {shown}"
         questions.append({"text": statement, "options": ["Noto'g'ri", "To'g'ri"], "answer": int(truth)})
+    return questions
+
+
+def _slip(rng: random.Random, value: int) -> int:
+    """Hisobdagi «tipik» xato: ±1, ±2, ±10 yoki o'nlik xonada chalkashlik — har doim boshqa son."""
+    if abs(value) < 30:  # kichik sonda ±10 xatosi juda yaqqol (masalan, 3 · 3 = -1)
+        return value + rng.choice([1, -1, 2, -2, 3])
+    return value + rng.choice([1, -1, 2, -2, 10, -10])
+
+
+def _spot_amallar(rng: random.Random, wrong: int) -> tuple[str, list[str]]:
+    a, b, c, d = rng.randint(12, 60), rng.randint(3, 9), rng.randint(3, 9), rng.randint(2, 30)
+    m = b * c
+    m = _slip(rng, m) if wrong == 0 else m
+    n = a + m
+    n = _slip(rng, n) if wrong == 1 else n
+    r = n - d
+    r = _slip(rng, r) if wrong == 2 else r
+    return f"{a} + {b} × {c} − {d}", [f"{b} × {c} = {m}", f"{a} + {m} = {n}", f"{n} − {d} = {r}", f"Javob: {r}"]
+
+
+def _spot_kasrlar(rng: random.Random, wrong: int) -> tuple[str, list[str]]:
+    b, d = rng.choice([(2, 3), (3, 4), (2, 5), (4, 6), (3, 5), (6, 8), (4, 5), (2, 7)])
+    a, c = rng.randint(1, b - 1), rng.randint(1, d - 1)
+    common = b * d // gcd(b, d)
+    x, y = a * (common // b), c * (common // d)
+    if wrong == 0:
+        x = a + common // b  # ko'paytirish o'rniga qo'shib yuborilgan
+        x = x if x != a * (common // b) else x + 1
+    total = x + y
+    total = _slip(rng, total) if wrong == 1 else total
+    result = Fraction(total, common)
+    shown = _fraction_text(result)
+    if wrong == 2:
+        shown = _fraction_text(Fraction(total + rng.choice([1, -1]) or 1, common))
+        shown = shown if shown != _fraction_text(result) else f"{total}/{common + 1}"
+    lines = [f"{a}/{b} = {x}/{common},  {c}/{d} = {y}/{common}", f"{x}/{common} + {y}/{common} = {total}/{common}",
+             f"{total}/{common} = {shown}"]
+    return f"{a}/{b} + {c}/{d}", lines
+
+
+def _spot_foizlar(rng: random.Random, wrong: int) -> tuple[str, list[str]]:
+    percent = rng.choice([5, 15, 20, 25, 30, 40, 60, 75])
+    number = rng.choice([40, 60, 80, 120, 160, 200, 240, 300, 400, 500])
+    product = number * percent
+    product = product + rng.choice([100, 200, 1000]) * rng.choice([1, -1]) if wrong == 0 else product
+    product = product if product > 0 else number * percent + 100
+    answer = product // 100 if wrong != 1 else product // 10  # 100 o'rniga 10 ga bo'lingan
+    if wrong == 1 and answer == product // 100:
+        answer += 1
+    return f"{number} ning {percent}% i", [f"{number} × {percent} = {product}", f"{product} : 100 = {answer}",
+                                          f"Javob: {answer}"]
+
+
+def _spot_darajalar(rng: random.Random, wrong: int) -> tuple[str, list[str]]:
+    base = rng.choice([2, 3, 4, 5])
+    power = 5 if base == 2 else 4  # kamida 3 qator: xato har qaysi qatorda bo'lishi mumkin
+    lines, value = [], base
+    for step in range(2, power + 1):
+        previous, value = value, value * base
+        if step - 2 == wrong:
+            value = _slip(rng, value)
+        lines.append(f"{base}^{step} = {previous} · {base} = {value}")
+    return f"{base}^{power}", lines
+
+
+def _spot_tenglamalar(rng: random.Random, wrong: int) -> tuple[str, list[str]]:
+    x, a = rng.randint(-6, 9), rng.randint(2, 7)
+    b = rng.choice([value for value in range(-15, 16) if value])
+    c = a * x + b
+    right = c - b
+    moved = c + b if wrong == 0 else right  # ishorasini o'zgartirmay o'tkazilgan
+    if wrong == 1:
+        moved = _slip(rng, right)
+    root = Fraction(moved, a)
+    root = root + rng.choice([1, -1]) if wrong == 2 else root
+    sign = f"+ {b}" if b > 0 else f"− {-b}"
+    b_text = f"− {b}" if b > 0 else f"+ {-b}"
+    if wrong == 0:  # xato shu qatorda: qo'shiluvchi boshqa tomonga ishorasi o'zgarmay o'tgan
+        b_text = f"+ {b}" if b > 0 else f"− {-b}"
+    return f"{a}x {sign} = {c}", [f"{a}x = {c} {b_text}", f"{a}x = {moved}", f"x = {moved} : {a} = {_fraction_text(root)}"]
+
+
+SPOT_GENERATORS = {
+    "amallar": (_spot_amallar, 3),  # (generator, xato bo'lishi mumkin bo'lgan qatorlar soni)
+    "kasrlar": (_spot_kasrlar, 3),
+    "foizlar": (_spot_foizlar, 2),
+    "darajalar": (_spot_darajalar, 3),
+    "tenglamalar": (_spot_tenglamalar, 3),
+}
+
+
+def spot_questions(topic: str, seed: int, count: int) -> list[dict]:
+    """
+    «Xatoni top»: bosqichma-bosqich yechim, bitta qatorida xato (keyingi qatorlar shu xato bilan izchil davom
+    etadi). [{"text": misol, "options": [qatorlar], "answer": xato qator indeksi}].
+    """
+    rng = random.Random(f"spot:{topic}:{seed}")
+    maker, wrong_lines = SPOT_GENERATORS[topic]
+    questions = []
+    for _ in range(count):
+        wrong = rng.randrange(wrong_lines)
+        text, lines = maker(rng, wrong)
+        questions.append({"text": text, "options": lines, "answer": wrong})
     return questions
 
 

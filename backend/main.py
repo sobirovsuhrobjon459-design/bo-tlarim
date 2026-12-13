@@ -69,7 +69,7 @@ from . import keymath
 from .barcode import BAR_HEIGHT as BARCODE_HEIGHT, MODULE as BARCODE_MODULE, modules as barcode_modules
 from .barcode import parse_sheet_value, sheet_value as barcode_value
 from .memory import MEMORY_WARN_MB, limit_malloc_arenas, release_memory, rss_mb, storage_report
-from .games import TOPICS as GAME_TOPICS, choice_questions, pair_cards, truefalse_questions
+from .games import TOPICS as GAME_TOPICS, choice_questions, pair_cards, spot_questions, truefalse_questions
 from .rasch import MIN_FOR_ANALYSIS, grade_for, item_analysis, rasch_scores
 from .timetable import ClassInput, Period, TeacherInput, build_timetable
 
@@ -8569,12 +8569,208 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
     }
 
 
+# ---------- Natija kartasi: o'quvchi natijasini rasm qilib ulashadi ----------
+# Yakunlangan test natijasi — to'q fondagi karta (storis 9:16, post 4:5, kvadrat). Ism va o'rinni o'quvchi o'zi
+# yashira oladi. Rasm serverda chiziladi: «Saqlash» — yuklab olish, «Telegramga» — bot o'quvchiga yuboradi,
+# o'quvchi uni do'stlariga yoki kanalga uzatadi.
+
+RESULT_CARD_SIZES = {"story": (1080, 1920), "post": (1080, 1350), "square": (1080, 1080)}
+
+
+def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
+    """Kartadagi ma'lumot: ball (yoki foiz), daraja, o'rin, o'tgan natijadan farq. Faqat yakunlangan testda."""
+
+    attempt = db.get(Attempt, attempt_id)
+    if not attempt or attempt.user_id != user.id or attempt.status != "done":
+        raise HTTPException(status_code=404, detail="Test topilmadi")
+    test = db.get(Test, attempt.test_id)
+    if not test or test.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Test topilmadi")
+    if test.status != "closed":
+        raise HTTPException(status_code=403, detail="Natija test yakunlangach ochiladi — biroz kuting")
+
+    def row_of(target_test: Test, target_id: int) -> dict | None:
+        report = build_rasch_report(db, target_test)
+        return next((row for row in report["rows"] if row["attempt_id"] == target_id), None), report
+
+    row, report = row_of(test, attempt.id)
+    total = _question_count(test)
+    delta = None
+    if row and row.get("ball") is not None and attempt.finished_at:
+        # Shu fandagi oldingi yakunlangan test natijasi bilan farq
+        previous = db.execute(
+            select(Attempt, Test).join(Test, Test.id == Attempt.test_id).where(
+                Attempt.user_id == user.id, Attempt.status == "done", Attempt.id != attempt.id,
+                Attempt.finished_at < attempt.finished_at, Test.subject == test.subject, Test.status == "closed",
+                Test.deleted_at.is_(None),
+            ).order_by(Attempt.finished_at.desc()).limit(1)
+        ).first()
+        if previous:
+            previous_row, _ = row_of(previous[1], previous[0].id)
+            if previous_row and previous_row.get("ball") is not None:
+                delta = round(float(row["ball"]) - float(previous_row["ball"]), 1)
+    finished = attempt.finished_at or utcnow()
+    local = finished + TASHKENT_OFFSET
+    return {
+        "title": test.title,
+        "subject": test.subject,
+        "date": f"{local.day}-{MONTH_NAMES[local.month - 1].lower()}",
+        "ball": row["ball"] if row else None,
+        "grade": row["grade"] if row else None,
+        "rank": row["rank"] if row else None,
+        "participants": report["summary"]["participants"],
+        "correct": attempt.correct,
+        "total": total,
+        "percent": attempt.percent,
+        "delta": delta,
+        "name": user.full_name or "",
+    }
+
+
+def result_card_image(data: dict, size: str = "post", show_name: bool = True, show_rank: bool = True) -> bytes:
+    """Natija kartasi (PNG): to'q fon, burchakda yashil yorug'lik, katta ball, daraja, o'rin, ism va sayt."""
+
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    width, height = RESULT_CARD_SIZES.get(size, RESULT_CARD_SIZES["post"])
+    ink, lime, green, mute, white = "#0b1f2a", "#a8f063", "#00c853", "#c9d6dc", "#ffffff"
+
+    def font(bold: bool, px: int):
+        try:
+            return ImageFont.truetype(str(FONTS_DIR / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")), px)
+        except OSError:
+            return ImageFont.load_default()
+
+    image = Image.new("RGB", (width, height), ink)
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([width - 460, -360, width + 260, 360], fill=(0, 200, 83, 90))
+    image.paste(glow.filter(ImageFilter.GaussianBlur(60)), (0, 0), glow.filter(ImageFilter.GaussianBlur(60)))
+    draw = ImageDraw.Draw(image, "RGBA")
+    pad = 80
+    room = width - 2 * pad
+
+    def fit(text: str, bold: bool, px: int, limit: float) -> tuple[str, object]:
+        """Matn sig'masa — avval shrift kichrayadi (60% gacha), keyin oxiri «…» bilan qisqaradi."""
+        face = font(bold, px)
+        while draw.textlength(text, font=face) > limit and px > 24:
+            px = int(px * 0.92)
+            face = font(bold, px)
+        while text and draw.textlength(text, font=face) > limit:
+            text = text[:-2].rstrip() + "…"
+        return text, face
+
+    def chip(x: float, y: float, text: str, face, fill, color, right: bool = False) -> float:
+        w = draw.textlength(text, font=face) + 48
+        h = face.size + 30
+        left = x - w if right else x
+        draw.rounded_rectangle([left, y, left + w, y + h], radius=h / 2, fill=fill)
+        draw.text((left + 24, y + 13), text, font=face, fill=color)
+        return h
+
+    # Yuqori: logo + «Chittak», o'ngda test nomi
+    top = 210 if size == "story" else pad
+    try:
+        icon = Image.open(FRONTEND_DIR / "img" / "chittak-icon.png").convert("RGBA").resize((88, 88))
+        mask = Image.new("L", (88, 88), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, 87, 87], radius=24, fill=255)
+        image.paste(icon, (pad, top), mask)
+    except OSError:
+        draw.rounded_rectangle([pad, top, pad + 88, top + 88], radius=24, fill=lime)
+    draw.text((pad + 112, top + 14), "Chittak", font=font(True, 52), fill=white)
+    title, title_face = fit(data["title"] or "", True, 30, room - 400)
+    if title:
+        chip(width - pad, top + 14, title, title_face, (255, 255, 255, 30), white, right=True)
+
+    # Ball
+    y = top + 88 + (190 if size == "story" else 90 if size == "post" else 56)
+    draw.text((pad, y), f"{data['subject']} · {data['date']}", font=font(False, 38), fill=mute)
+    y += 62
+    if data.get("ball") is not None:
+        big, unit = f"{float(data['ball']):.1f}".replace(".", ","), "ball"
+    else:
+        big, unit = f"{round(data.get('percent') or 0)}%", "to'g'ri"
+    big_face = font(True, 240 if size != "square" else 200)
+    draw.text((pad - 8, y), big, font=big_face, fill=lime)
+    big_box = draw.textbbox((pad - 8, y), big, font=big_face)
+    draw.text((big_box[2] + 24, big_box[3] - 62), unit, font=font(True, 52), fill=white)
+    y = big_box[3] + 40
+    if data.get("grade"):
+        y += chip(pad, y, f"{data['grade']} daraja", font(True, 40), lime, ink) + 44
+    else:
+        y += 20
+
+    # Ikki katak: o'rin va o'tgan natijadan farq (yo'q bo'lsa — to'g'ri javoblar)
+    tiles = []
+    if show_rank and data.get("rank"):
+        tiles.append((f"{data['rank']} / {data['participants']}", "o'rin"))
+    if data.get("delta") is not None:
+        tiles.append((f"{data['delta']:+.1f}".replace(".", ","), "o'tgan natijadan"))
+    if len(tiles) < 2 and data.get("total"):
+        tiles.append((f"{data['correct']} / {data['total']}", "to'g'ri javob"))
+    gap, tile_h = 24, 150
+    tile_w = (room - gap) / 2
+    for index, (value, label) in enumerate(tiles[:2]):
+        x = pad + index * (tile_w + gap)
+        draw.rounded_rectangle([x, y, x + tile_w, y + tile_h], radius=40, fill=(255, 255, 255, 20))
+        value_text, value_face = fit(value, True, 60, tile_w - 64)
+        draw.text((x + 34, y + 22), value_text, font=value_face, fill=white)
+        draw.text((x + 34, y + 98), label, font=font(False, 32), fill=mute)
+
+    # Past: ism, sayt va shior
+    bottom = height - (260 if size == "story" else pad)
+    footer_top = bottom - (150 if show_name and data.get("name") else 60)
+    draw.line([pad, footer_top, width - pad, footer_top], fill=(255, 255, 255, 36), width=3)
+    if show_name and data.get("name"):
+        name, name_face = fit(data["name"], True, 50, room)
+        draw.text((pad, footer_top + 28), name, font=name_face, fill=white)
+    small = font(False, 32)
+    draw.text((pad, bottom - 38), "chittak.uz", font=small, fill=mute)
+    slogan = "Ilg'or ta'lim, tezkor natija"
+    draw.text((width - pad - draw.textlength(slogan, font=small), bottom - 38), slogan, font=small, fill=mute)
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+@app.get("/api/me/attempts/{attempt_id}/card")
+def my_result_card(
+    attempt_id: int, size: str = "post", name: bool = True, rank: bool = True,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Natija kartasi rasmi (PNG) — oldindan ko'rish va «Saqlash» uchun."""
+
+    data = _result_card_data(db, user, attempt_id)
+    return StreamingResponse(io.BytesIO(result_card_image(data, size, name, rank)), media_type="image/png",
+                             headers={"Cache-Control": "no-store"})
+
+
+class ResultCardIn(BaseModel):
+    size: str = "post"
+    name: bool = True
+    rank: bool = True
+
+
+@app.post("/api/me/attempts/{attempt_id}/card/send")
+def send_result_card(
+    attempt_id: int, body: ResultCardIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Natija kartasini bot o'quvchiga yuboradi — u yerdan do'stlariga, guruh yoki kanalga uzatadi."""
+
+    data = _result_card_data(db, user, attempt_id)
+    caption = f"🏆 «{data['title']}» natijam. Chittak'da test ishlang: https://chittak.uz"
+    _send_photo_to_telegram(user.tg_id, "natija.png", result_card_image(data, body.size, body.name, body.rank),
+                            caption[:1000])
+    return {"ok": True}
+
+
 # ---------- Mini o'yinlar va bellashuv ----------
 # Savollar backend/games.py da urug'dan (seed) tuziladi: server ularni saqlamaydi, natijani shu urug'dan
 # qayta tuzib tekshiradi. XP kuniga cheklangan — o'yinni «yodlab» ligani ko'tarib bo'lmaydi.
 
-GAME_LABELS = {"speed": "Tezkor 60 soniya", "truefalse": "To'g'ri yoki noto'g'ri", "pairs": "Juftini top"}
-GAME_ORDER = ("speed", "pairs", "truefalse")  # «Bugungi o'yin» shu tartibda almashadi
+GAME_LABELS = {"speed": "Tezkor 60 soniya", "truefalse": "To'g'ri yoki noto'g'ri", "pairs": "Juftini top",
+               "spot": "Xatoni top"}
+GAME_ORDER = ("speed", "pairs", "truefalse", "spot")  # «Bugungi o'yin» shu tartibda almashadi
 GAME_QUESTIONS = 60
 GAME_SECONDS = 60
 GAME_XP_DAY = 60  # o'yinlardan bir kunda ko'pi bilan (bugungi o'yin bonusi ham shunga kiradi)
@@ -8588,7 +8784,13 @@ DUEL_TTL = timedelta(days=3)
 DUEL_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
+SPOT_QUESTIONS = 20  # «Xatoni top»: har savolda yechimni o'qish kerak — savol kam, vaqt ko'proq
+SPOT_SECONDS = 90
+
+
 def _game_questions(game: str, topic: str, seed: int) -> list[dict]:
+    if game == "spot":
+        return spot_questions(topic, seed, SPOT_QUESTIONS)
     maker = truefalse_questions if game == "truefalse" else choice_questions
     return maker(topic, seed, GAME_QUESTIONS)
 
@@ -8726,7 +8928,8 @@ def game_start(game: str, topic: str, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=422, detail="O'yin yoki mavzu noto'g'ri")
     seed = secrets.randbelow(2_000_000_000)
     payload = {"game": game, "game_label": GAME_LABELS[game], "topic": topic,
-               "topic_label": GAME_TOPICS[topic], "seed": seed, "seconds": GAME_SECONDS}
+               "topic_label": GAME_TOPICS[topic], "seed": seed,
+               "seconds": SPOT_SECONDS if game == "spot" else GAME_SECONDS}
     if game == "pairs":
         payload["board"] = pair_cards(topic, seed)
     else:
@@ -8749,7 +8952,7 @@ def game_finish(body: GameFinishIn, user: User = Depends(get_current_user), db: 
         wrong = sum(1 for choice, question in zip(body.choices, questions)
                     if choice >= 0 and choice != question["answer"])
         net = correct - wrong  # tasodifiy bosib chiqish XP bermaydi
-        base = min(10, max(0, net) // 2)
+        base = min(10, max(0, net) if body.game == "spot" else max(0, net) // 2)
         earned = net > 0
     today = _game_today(db, user)
     is_daily = earned and not today["done"] and body.game == today["game"] and body.topic == today["topic"]
@@ -9927,16 +10130,18 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
         _ensure_bot_can_check_channel(required_channel)
 
     # Esseli testda mavzu majburiy (o'qituvchi ham, AI ham tekshirganda): o'quvchi uni esse maydoni ustida ko'radi,
-    # AI esa mavzuga moslikni ham baholaydi. Oflayn esse qog'ozda — AI o'qiy olmaydi
+    # AI esa mavzuga moslikni ham baholaydi. Oflayn (titulli) testda AI skanerlangan qo'lyozma esse betini o'qiydi
     essay_on = bool(body.essay and essay_max(body.subject))
-    essay_by_ai = essay_on and body.essay_ai and body.enrollment_type != "closed"
+    essay_by_ai = essay_on and body.essay_ai
     if essay_by_ai and not _subscription_active(teacher):
         raise HTTPException(status_code=403, detail=PRO_ONLY_AI_MESSAGE)
     essay_topic = (body.essay_topic or "").strip()
     if essay_on and not essay_topic:
         raise HTTPException(status_code=422, detail="Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi")
     # Esse pulini o'quvchi to'lashi — faqat bepul testda AI tekshirganda (pullik testda AI tekshiruvi bepul)
-    essay_fee_payer = "student" if essay_by_ai and body.price == 0 and body.essay_fee_payer == "student" else "teacher"
+    # Oflayn testda o'quvchi ilovaga kirmaydi — AI esse pulini o'qituvchi to'laydi
+    essay_fee_payer = "student" if (essay_by_ai and body.price == 0 and body.essay_fee_payer == "student"
+                                    and body.enrollment_type != "closed") else "teacher"
     if essay_fee_payer == "student" and not _can_sell_tests(teacher):
         raise HTTPException(
             status_code=422,
@@ -10921,10 +11126,13 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
 
     from .ai_reader import AIReadError, grade_essay
 
-    text_value = (attempt.essay_text or "").strip()
     charged = _charge_essay_ai(db, test, attempt)
     try:
-        score, comment = grade_essay(test.subject, text_value, test.essay_max, test.essay_topic or "")
+        text_value = _essay_text_for_ai(db, test, attempt)
+        if text_value:
+            score, comment = grade_essay(test.subject, text_value, test.essay_max, test.essay_topic or "")
+        else:
+            score, comment = 0, "Esse beti bo'sh — AI qo'lyozmada matn topmadi."
     except AIReadError:
         if charged:  # AI baholay olmadi — pul qaytariladi (qayta so'ralganda yana yechiladi)
             db.refresh(attempt)
@@ -10938,6 +11146,30 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
         attempt.essay_score = score
     db.commit()
     return score, comment
+
+
+def _essay_text_for_ai(db: Session, test: Test, attempt: Attempt) -> str:
+    """
+    AI baholaydigan esse matni. Ilovada yozilgan bo'lsa — o'sha. Yo'q bo'lsa, qog'ozdagi esse rasmlari (skanerlangan
+    titul beti yoki o'quvchi yuklagan sahifalar) AI bilan matnga aylantiriladi va essay_text ga yoziladi — o'qituvchi
+    rasm bilan solishtira oladi. Xato bo'lsa — AIReadError.
+    """
+
+    from .ai_reader import transcribe_essay
+
+    text_value = (attempt.essay_text or "").strip()
+    if text_value:
+        return text_value
+    images = db.scalars(select(EssayImage.image).where(EssayImage.attempt_id == attempt.id)
+                        .order_by(EssayImage.page)).all()
+    if not images:
+        return ""
+    pages = [transcribe_essay(test.subject, image).strip() for image in images]
+    text_value = "\n\n".join(page for page in pages if page)[:ESSAY_MAX_CHARS]
+    db.refresh(attempt)
+    attempt.essay_text = text_value or None
+    db.commit()
+    return text_value
 
 
 class EssayFeeError(Exception):
@@ -11006,7 +11238,9 @@ def _ai_grade_essay(attempt_id: int) -> None:
             if not attempt or attempt.status != "done" or attempt.essay_ai_score is not None:
                 return
             test = db.get(Test, attempt.test_id)
-            if not test or not test.essay_max or not test.essay_ai or not (attempt.essay_text or "").strip():
+            if not test or not test.essay_max or not test.essay_ai:
+                return
+            if not (attempt.essay_text or "").strip() and not _essay_photo_pages(db, attempt.id):
                 return
             try:
                 _ai_grade_essay_now(db, test, attempt, overwrite=False)
@@ -11037,9 +11271,8 @@ def essay_ai_grade(
     attempt = db.get(Attempt, attempt_id)
     if not attempt or attempt.test_id != test.id:
         raise HTTPException(status_code=404, detail="O'quvchi topilmadi")
-    text_value = (attempt.essay_text or "").strip()
-    if not text_value:
-        raise HTTPException(status_code=400, detail="Esse ilovada yozilmagan — AI faqat ilovada yozilgan esseni baholaydi")
+    if not (attempt.essay_text or "").strip() and not _essay_photo_pages(db, attempt.id):
+        raise HTTPException(status_code=400, detail="Esse yozilmagan: na ilovada matn, na qog'ozdagi esse rasmi bor")
     if not essay_ai_enabled():
         raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
 
@@ -11896,13 +12129,18 @@ def save_scanned_sheet(
         attempt.variant = body.variant
         db.flush()
     _store_written_images(db, test, attempt, body.written)
-    _store_page_images(db, test, attempt, body.page_images)
+    essay_scanned = _store_page_images(db, test, attempt, body.page_images)
     if body.certificates is not None:
         _store_sheet_certificates(attempt, body.certificates)
         db.flush()  # saqlashda yozuv bazadan qayta o'qiladi — tanlov yo'qolmasin
     result = _store_offline_answers(db, test, teacher, attempt, body.answers)
     if body.written:
         _queue_ai_reading(db, [attempt.id])  # AI yoqilgan bo'lsa — kataklarni fonda o'qiydi
+    if essay_scanned and test.essay_ai:
+        from .ai_reader import essay_ai_enabled
+
+        if essay_ai_enabled():  # qo'lda yozilgan esse betini AI fonda matnga aylantiradi va baholaydi
+            _ai_pool.submit(_ai_grade_essay, attempt.id)
     return result
 
 
@@ -12037,13 +12275,15 @@ def _ai_read_attempt(attempt_id: int) -> None:
 PAGE_IMAGE_LIMIT = 2_500_000  # titulning bitta beti rasmi (base64 matni) — ko'pi bilan
 
 
-def _store_page_images(db: Session, test: Test, attempt: Attempt, images: list[dict]) -> None:
+def _store_page_images(db: Session, test: Test, attempt: Attempt, images: list[dict]) -> bool:
     """
     Milliy sertifikat titulidagi butun bet rasmlari (skanerlangan): Ona tili essesi — o'quvchining "qo'lda yozilgan
-    esse" rasmi (o'qituvchi ko'rib baholaydi); Kimyo/Biologiya yozma ish yechimi — titul beti rasmi. Qayta
-    skanerlansa — shu bet yangisi bilan almashadi.
+    esse" rasmi (o'qituvchi ko'rib baholaydi; testda "AI orqali tekshirish" bo'lsa AI o'qib baholaydi); Kimyo/Biologiya
+    yozma ish yechimi — titul beti rasmi. Qayta skanerlansa — shu bet yangisi bilan almashadi.
+    Natija: esse beti saqlandimi (AI navbatiga qo'yish uchun).
     """
 
+    essay_stored = False
     for item in images or []:
         image, page = item.get("image"), item.get("page")
         if not isinstance(image, str) or not image.startswith("data:image/") or len(image) > PAGE_IMAGE_LIMIT:
@@ -12053,10 +12293,16 @@ def _store_page_images(db: Session, test: Test, attempt: Attempt, images: list[d
         if item.get("ref") == "essay" and test.essay_max:
             db.execute(delete(EssayImage).where(EssayImage.attempt_id == attempt.id, EssayImage.page == page))
             db.add(EssayImage(attempt_id=attempt.id, page=page, image=image))
+            essay_stored = True
         elif item.get("ref") == "solution":
             db.execute(delete(SheetImage).where(SheetImage.attempt_id == attempt.id, SheetImage.page == page))
             db.add(SheetImage(attempt_id=attempt.id, page=page, image=image))
+    if essay_stored and (attempt.essay_score is None or attempt.essay_score == attempt.essay_ai_score):
+        # Yangi rasm: eski rasmdan AI o'qigan matn va bahosi endi mos emas — AI qaytadan o'qiydi.
+        # O'qituvchi o'zi qo'ygan ballga tegilmaydi
+        attempt.essay_text = attempt.essay_score = attempt.essay_ai_score = attempt.essay_ai_comment = None
     db.flush()
+    return essay_stored
 
 
 def _store_written_images(db: Session, test: Test, attempt: Attempt, images: dict[str, str]) -> None:

@@ -2328,6 +2328,7 @@ const GAME_INFO = {
   speed: { icon: "timer", text: "60 soniyada iloji boricha ko'p savol" },
   truefalse: { icon: "check-circle", text: "Tenglik to'g'rimi? Bir bosishda javob" },
   pairs: { icon: "puzzle-piece", text: "Ifodani javobi bilan juftlang" },
+  spot: { icon: "magnifying-glass", text: "Yechimdagi xato qatorni toping" },
 };
 const DUEL_STATUS = {
   your_turn: ["Sizning navbatingiz", "is-turn"],
@@ -2594,6 +2595,16 @@ function showQuizQuestion(run) {
         <button type="button" class="tf-btn is-yes" data-choice="1">To'g'ri</button>
       </div>`;
     bindSwipe(document.getElementById("tf-card"), (dx) => answerQuiz(run, dx > 0 ? 1 : 0));
+  } else if (run.data.game === "spot") {
+    // «Xatoni top»: misol va uning bosqichma-bosqich yechimi — bitta qatorda xato, o'shani bosish kerak
+    stage.innerHTML = `
+      <h2 class="game-question">${gameMath(question.text)}</h2>
+      <p class="cm-hint spot-hint">Qaysi qatorda xato bor?</p>
+      <div class="spot-lines">
+        ${question.options
+          .map((line, index) => `<button type="button" class="game-option spot-line" data-choice="${index}"><i>${index + 1}</i><span>${gameMath(line)}</span></button>`)
+          .join("")}
+      </div>`;
   } else {
     stage.innerHTML = `
       <h2 class="game-question">${gameMath(question.text)}</h2>
@@ -2618,13 +2629,14 @@ function answerQuiz(run, choice) {
   telegram?.HapticFeedback?.notificationOccurred?.(right ? "success" : "error");
   const stage = document.getElementById("game-stage");
   stage.querySelector(`[data-choice="${choice}"]`)?.classList.add(right ? "is-right" : "is-wrong");
-  if (!right) stage.querySelector(`[data-choice="${question.answer}"]`)?.classList.add("is-right");
+  // «Xatoni top»da to'g'ri javob — xato qatorning o'zi: topilmasa, u qizil hoshiya bilan ko'rsatiladi
+  if (!right) stage.querySelector(`[data-choice="${question.answer}"]`)?.classList.add(run.data.game === "spot" ? "is-culprit" : "is-right");
   document.getElementById("tf-card")?.classList.add(right ? "is-right" : "is-wrong", choice ? "fly-right" : "fly-left");
   run.timeout = setTimeout(() => {
     run.locked = false;
     run.index += 1;
     showQuizQuestion(run);
-  }, right ? 280 : 700);
+  }, right ? 280 : run.data.game === "spot" ? 1400 : 700);
 }
 
 async function finishQuizGame(run) {
@@ -2656,7 +2668,7 @@ function renderGameResult(data, result, run, seconds) {
     notes.push(
       result.xp_today >= result.xp_cap
         ? `<p class="game-result-note">Bugungi o'yin XP'si to'ldi (${result.xp_cap} XP). Ertaga yana yig'iladi, o'ynash esa cheklanmagan.</p>`
-        : `<p class="game-result-note">XP uchun to'g'ri javoblar xatolardan kamida 2 ta ko'p bo'lishi kerak.</p>`
+        : `<p class="game-result-note">XP uchun to'g'ri javoblar xatolardan kamida ${data.game === "spot" ? 1 : 2} ta ko'p bo'lishi kerak.</p>`
     );
   }
   showPage(`
@@ -3052,6 +3064,20 @@ function solverTodayHtml(data) {
     </div>`;
 }
 
+// «Bugun» bloki: seriya, takrorlash, liga va bugungi o'yin — bitta kartada (o'quvchi va o'qituvchi bosh sahifasida)
+function homeTodayBlockHtml(data) {
+  if (!data?.streak && !data?.game) return "";
+  return `
+    <section class="today-block">
+      <div class="today-block-head">
+        <h3>Bugun</h3>
+        <button type="button" class="link-button" data-action="games">O'yinlar</button>
+      </div>
+      ${solverTodayHtml(data)}
+      ${homeGameHtml(data)}
+    </section>`;
+}
+
 function solverRecentHtml(data) {
   const items = data?.recent || [];
   if (!items.length) return "";
@@ -3096,9 +3122,7 @@ function solverBodyHtml() {
     ${solverCodeHtml()}
     ${homeResumeHtml(homeData)}
     ${homeLiveHtml(homeData)}
-    <div class="solver-head"><h3>Bugun</h3></div>
-    ${solverTodayHtml(homeData)}
-    ${homeGameHtml(homeData)}
+    ${homeTodayBlockHtml(homeData)}
     ${solverRecentHtml(homeData)}
     ${homePlacesHtml(homeData)}
     <p class="section-label">BOSHQA BO'LIMLAR</p>
@@ -3109,13 +3133,6 @@ function homeBodyHtml() {
   if (!isTeacher) return solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
-  // Test qidirish (kod bilan) — hammaga, bosh sahifaning o'zida
-  const codeHtml = `<p class="section-label">TEST QIDIRISH</p>
-       <form class="card home-code" id="home-code-form" autocomplete="off">
-         <input class="input" id="home-code-input" placeholder="Test kodini kiriting" enterkeyhint="go"
-                autocapitalize="characters" aria-label="Test kodi" />
-         <button class="btn" type="submit">Boshlash</button>
-       </form>`;
   const sections = [
     homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar", 'data-action="teacher"'),
     homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
@@ -3129,12 +3146,10 @@ function homeBodyHtml() {
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
   ];
   return `
-    ${homeStreakHtml(homeData)}
-    ${homeMistakesHtml(homeData)}
-    ${homeLeagueHtml(homeData)}
+    ${solverCodeHtml()}
+    ${homeTodayBlockHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
-    ${codeHtml}
     ${homePlacesHtml(homeData)}
     <p class="section-label">TEZKOR AMALLAR</p>
     <div class="quick-actions home-quick" style="--home-quick-cols:${quick.length}">
@@ -17030,6 +17045,7 @@ async function renderMyAttemptReview(attemptId) {
       ${review.rank ? `<div class="stat-tile"><span class="stat-value">${review.rank}</span>O'rin (${review.participants} tadan)</div>` : ""}
     </div>
     ${review.ball != null && review.dtm_ball == null ? `<p class="subtitle" style="margin:8px 0 0;font-size:13px">${RASCH_SCORE_NOTE}</p>` : ""}
+    <button class="btn" id="share-card-button" style="margin-top:12px">📤 Natijani ulashish</button>
     ${
       sections.length
         ? `<div class="panel section-bars">
@@ -17069,6 +17085,93 @@ async function renderMyAttemptReview(attemptId) {
     document.getElementById("review-answers").innerHTML = list.map(rowHtml).join("");
     event.currentTarget.textContent = onlyWrong ? "📋 Hammasini ko'rsatish" : `❌ Faqat xatolar (${wrongCount})`;
   });
+  document.getElementById("share-card-button")?.addEventListener("click", guarded(() => renderResultCard(attemptId)));
+}
+
+/* ---------- Natija kartasi ---------- */
+// O'quvchi natijasini rasm qilib ulashadi: storis / post / kvadrat, ism va o'rinni yashirish mumkin.
+// Rasmni server chizadi; «Telegramga» — bot rasmni o'quvchiga yuboradi (u yerdan uzatadi), «Saqlash» — yuklab olish.
+async function renderResultCard(attemptId) {
+  const options = { size: "post", name: true, rank: true };
+  const sizes = [["story", "Storis 9:16"], ["post", "Post 4:5"], ["square", "Kvadrat"]];
+  const query = () => `size=${options.size}&name=${options.name}&rank=${options.rank}`;
+
+  showPage(`
+    <div class="page-header">
+      <button class="back-button" data-action="back">←</button>
+      <div class="page-title-stack">
+        <small>Natija kartasi</small>
+        <h2>Natijani ulashish</h2>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:center;margin:4px 0 14px">
+      <img id="result-card-image" alt="Natija kartasi" style="width:100%;max-width:340px;border-radius:20px;background:#0b1f2a;min-height:200px;box-shadow:0 10px 30px -12px rgba(11,31,42,.45)" />
+    </div>
+    <div class="tabs">
+      ${sizes.map(([key, label]) => `<button class="tab ${key === options.size ? "active" : ""}" data-card-size="${key}">${label}</button>`).join("")}
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <label class="setting-row" style="margin:0">
+        <input type="checkbox" id="card-show-name" checked />
+        <span><b>Ism-familiyamni ko'rsatish</b></span>
+      </label>
+      <label class="setting-row" style="margin:8px 0 0">
+        <input type="checkbox" id="card-show-rank" checked />
+        <span><b>O'rnimni ko'rsatish</b></span>
+      </label>
+    </div>
+    <button class="btn" id="card-send-button" style="margin-top:14px">📤 Telegramga</button>
+    <button class="btn btn-ghost" id="card-save-button">⬇️ Saqlash</button>
+    <p class="subtitle" style="margin:8px 2px 0;font-size:12px">«Telegramga» bosilsa, bot kartani sizga yuboradi — uni do'stlaringizga,
+      guruh yoki kanalga uzating.</p>
+  `);
+
+  const image = document.getElementById("result-card-image");
+  let shown = null;
+  const refresh = async () => {
+    image.style.opacity = "0.5";
+    try {
+      const url = await fetchProtectedImage(`/api/me/attempts/${attemptId}/card?${query()}`);
+      if (shown) URL.revokeObjectURL(shown);
+      shown = url;
+      image.src = url;
+    } finally {
+      image.style.opacity = "1";
+    }
+  };
+
+  document.querySelector('[data-action="back"]').addEventListener("click", guarded(() => renderMyAttemptReview(attemptId)));
+  document.querySelectorAll("[data-card-size]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        options.size = button.dataset.cardSize;
+        document.querySelectorAll("[data-card-size]").forEach((item) => item.classList.toggle("active", item === button));
+        await refresh();
+      })
+    )
+  );
+  document.getElementById("card-show-name").addEventListener("change", guarded(async (event) => {
+    options.name = event.target.checked;
+    await refresh();
+  }));
+  document.getElementById("card-show-rank").addEventListener("change", guarded(async (event) => {
+    options.rank = event.target.checked;
+    await refresh();
+  }));
+  document.getElementById("card-send-button").addEventListener(
+    "click",
+    guarded(async () => {
+      await api(`/api/me/attempts/${attemptId}/card/send`, { method: "POST", body: options });
+      showToast("📤 Karta Telegramga yuborildi — botdan uzating");
+      telegram?.HapticFeedback?.notificationOccurred?.("success");
+    })
+  );
+  document.getElementById("card-save-button").addEventListener(
+    "click",
+    guarded(() => downloadFile(`/api/me/attempts/${attemptId}/card?${query()}`, `chittak-natija-${options.size}.png`))
+  );
+  await refresh();
 }
 
 function renderEditName(me, onDone) {
@@ -19686,21 +19789,19 @@ function renderNewTestForm(testType, draft = {}) {
           } 0–${SUBJECT_PRESETS[subject]?.essay || 24} ball qo'yasiz — natijada 0–75 ga o'giriladi.</p>
         </span>
       </label>
-      ${
-        offline
-          ? ""
-          : `<label class="setting-row" style="margin-top:10px">
+      <label class="setting-row" style="margin-top:10px">
         <input type="radio" name="essay-mode" value="ai" ${essayMode === "ai" ? "checked" : ""} />
         <span>
           <b>🤖 AI orqali tekshirish</b> <span class="pro-badge">PRO</span>
-          <p class="subtitle" style="margin:4px 0 0">O'quvchi testni topshirishi bilan AI esseni o'qib, ballni
-            o'zi qo'yadi va qisqa izoh yozadi — har birini tasdiqlab chiqish shart emas. Istalgan o'quvchining
-            esse balini natijalarda o'zgartirishingiz mumkin.</p>
+          <p class="subtitle" style="margin:4px 0 0">${
+            offline
+              ? "Titul skanerlanishi bilan AI qo'lda yozilgan esse betini o'qib, ballni o'zi qo'yadi va qisqa izoh yozadi."
+              : "O'quvchi testni topshirishi bilan AI esseni o'qib, ballni o'zi qo'yadi va qisqa izoh yozadi."
+          } Har birini tasdiqlab chiqish shart emas — istalgan o'quvchining esse balini natijalarda o'zgartirishingiz mumkin.</p>
           <p class="subtitle" id="essay-ai-pro-note" style="margin:6px 0 0;color:#b45309;display:none">⭐ Faqat Chittak Pro'da
             ishlaydi — bosh sahifadagi «Chittak Pro» kartasidan oling.</p>
         </span>
-      </label>`
-      }
+      </label>
       <div id="essay-topic-block" style="margin-top:10px;${essayMode === "teacher" || essayMode === "ai" ? "" : "display:none"}">
         <p class="field-label" style="margin:0 0 4px">Esse mavzusi <span style="color:#dc2626">*</span></p>
         <textarea class="input" id="field-essay-topic" maxlength="2000" rows="4" style="margin:0;resize:vertical;line-height:1.45"
@@ -19712,7 +19813,9 @@ function renderNewTestForm(testType, draft = {}) {
         }<span id="essay-topic-ai-note" style="${essayMode === "ai" ? "" : "display:none"}"> AI esseni shu mavzuga mosligi bo'yicha ham baholaydi.</span></p>
         ${
           offline
-            ? ""
+            ? `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;color:#d97706;${essayMode === "ai" ? "" : "display:none"}">
+          ⚠️ <b>Pullik xizmat:</b> AI tekshirgan har bir esse — 500 so'm (Pro chegirmasi), pul hisobingizdan.
+          Qo'lyozma tushunarsiz bo'lsa AI xato o'qishi mumkin — natijalarda esse rasmi bilan solishtiring.</p>`
             : draft.paid
               ? `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;${essayMode === "ai" ? "" : "display:none"}">
           Pullik testda AI tekshiruvi bepul. AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>`
@@ -24708,9 +24811,11 @@ function essayGradingHtml(essay) {
       ${
         essay.photos
           ? `<button type="button" class="btn btn-ghost" id="essay-photos-button" style="margin:0 0 8px">📄 Qo'lda yozilgan esse rasmi (${essay.photos} sahifa)</button>
-             <p class="subtitle" style="margin:0 0 8px;font-size:12px">O'quvchi esseni qog'ozga yozib yuklagan${
+             <p class="subtitle" style="margin:0 0 8px;font-size:12px">O'quvchi esseni qog'ozga yozgan${
                !essay.text
-                 ? " — rasmni ochib, qo'lyozmaning o'zidan baholang"
+                 ? essay.ai_auto
+                   ? " — AI qo'lyozmani matnga aylantirib baholaydi (pastda). Rasmni ochib tekshirishingiz mumkin"
+                   : " — rasmni ochib, qo'lyozmaning o'zidan baholang"
                  : essay.ai_auto
                    ? " — quyidagi matn rasmdan AI o'qigan va o'quvchi tuzatgan bo'lishi mumkin. Rasm bilan solishtiring"
                    : " va ilovada matn ham yozgan (quyida)"
@@ -24725,7 +24830,7 @@ function essayGradingHtml(essay) {
             ? ""
             : `<p class="subtitle" style="margin:0">Esse ilovada yozilmagan — qog'ozdagi esseni o'qib baholang.</p>`
       }
-      ${essay.ai_auto && essay.text ? essayAiHtml(essay) : ""}
+      ${essay.ai_auto && (essay.text || essay.photos) ? essayAiHtml(essay) : ""}
       <p class="field-label" style="margin-top:12px">Ball (0–${essay.max})</p>
       <div class="row-between" style="gap:8px">
         <button type="button" class="btn btn-ghost" data-essay-step="-1" style="width:56px;margin:0" aria-label="Kamaytirish">−</button>

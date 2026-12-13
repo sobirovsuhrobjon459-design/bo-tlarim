@@ -2855,7 +2855,7 @@ GameTopic = Literal["amallar", "kasrlar", "foizlar", "darajalar", "tenglamalar"]
 
 
 class GameFinishIn(BaseModel):
-    game: Literal["speed", "truefalse", "pairs"]
+    game: Literal["speed", "truefalse", "pairs", "spot"]
     topic: GameTopic
     seed: int = Field(ge=0, le=2_000_000_000)
     # tezkor va to'g'ri/noto'g'ri: har savolda tanlangan variant (savollar tartibida)

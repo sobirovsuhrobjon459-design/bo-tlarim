@@ -6,7 +6,7 @@ from datetime import timedelta
 from test_api import SessionLocal, as_user, client, main, reset_database
 
 from backend.database import GameDuel, GamePlay, User
-from backend.games import choice_questions, pair_cards, truefalse_questions
+from backend.games import choice_questions, pair_cards, spot_questions, truefalse_questions
 
 
 def _user(tg_id: int, name: str) -> int:
@@ -33,7 +33,10 @@ def _play(tg_id: int, game: str, topic: str, right: int = 30, wrong: int = 0) ->
         body["mistakes"] = wrong
     else:
         questions = data["questions"]
-        assert questions == (truefalse_questions if game == "truefalse" else choice_questions)(topic, data["seed"], 60)
+        if game == "spot":
+            assert questions == spot_questions(topic, data["seed"], main.SPOT_QUESTIONS) and data["seconds"] == 90
+        else:
+            assert questions == (truefalse_questions if game == "truefalse" else choice_questions)(topic, data["seed"], 60)
         choices = [question["answer"] for question in questions[:right]]
         choices += [(question["answer"] + 1) % len(question["options"]) for question in questions[right:right + wrong]]
         body["choices"] = choices
@@ -48,7 +51,7 @@ def test_oyin_xp_va_bugungi_oyin():
 
     home = client.get("/api/games", headers=as_user(951)).json()
     assert home["xp_cap"] == 60 and home["xp_today"] == 0
-    assert {game["key"] for game in home["games"]} == {"speed", "truefalse", "pairs"}
+    assert {game["key"] for game in home["games"]} == {"speed", "truefalse", "pairs", "spot"}
     today = home["today"]
     assert today["reason"] == "day" and not today["done"]
 
@@ -172,3 +175,36 @@ def test_bellashuv_raqib_topish_va_durang(monkeypatch):
     assert _xp(971) == 10 and _xp(972) == 10
     mine = client.get("/api/games", headers=as_user(971)).json()["duels"]
     assert mine[0]["status"] == "draw" and mine[0]["rival"]["name"] == "Jasur T."
+
+
+def test_xatoni_top_yechimida_bitta_xato_qator():
+    """«Xatoni top»: har yechimda aynan bitta qator hisobi noto'g'ri — o'sha qator javob; XP to'g'ri hisoblanadi."""
+    import re
+
+    def wrong_lines(lines: list[str]) -> list[int]:
+        bad = []
+        for index, line in enumerate(lines):
+            # «a op b = c» ko'rinishidagi oxirgi tenglik tekshiriladi (darajada: «2^3 = 4 · 2 = 8»)
+            match = re.search(r"(-?\d+) ([+−×·:]) (-?\d+) = (-?\d+)$", line)
+            if not match:
+                continue
+            a, op, b, c = int(match[1]), match[2], int(match[3]), int(match[4])
+            value = {"+": a + b, "−": a - b, "×": a * b, "·": a * b, ":": a / b if b else None}[op]
+            if value != c:
+                bad.append(index)
+        return bad
+
+    for topic in ("amallar", "darajalar", "foizlar"):
+        for seed in range(40):
+            for question in spot_questions(topic, seed, 5):
+                assert wrong_lines(question["options"]) == [question["answer"]], (topic, question)
+    for topic in main.GAME_TOPICS:
+        questions = spot_questions(topic, 3, 30)
+        assert questions == spot_questions(topic, 3, 30)  # urug' bir xil — savollar bir xil
+        assert {question["answer"] for question in questions} == set(range(2 if topic == "foizlar" else 3))
+        assert all(2 <= len(question["options"]) <= 4 for question in questions)
+
+    reset_database()
+    _user(955, "Xatoni Topuvchi")
+    result = _play(955, "spot", "kasrlar", right=5, wrong=2)
+    assert result["correct"] == 5 and result["wrong"] == 2 and result["xp"] >= 3
