@@ -2996,9 +2996,8 @@ function homeQuickActions(hasPlaces) {
       action("new-test", svgIcon("plus"), "Yangi test"),
       action("my-tests", svgIcon("exam"), "Testlarim"),
       action("ai-advisor", phIcon("sparkle"), "AI tekshiruv"),
-      // Muassasasiz odamga kod maydoni sahifaning tepasida turadi — tugma takrorlanmaydi
-      hasPlaces ? action("test-code", svgIcon("hash"), "Test kodi") : null,
-    ].filter(Boolean);
+      // Test kodi maydoni bosh sahifaning o'zida turadi — alohida tugma kerak emas
+    ];
   }
   return hasPlaces
     ? [
@@ -3110,10 +3109,8 @@ function homeBodyHtml() {
   if (!isTeacher) return solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
-  // Muassasaga a'zo bo'lmaganlar (asosan o'quvchilar) uchun eng kerakli narsa — test kodi, sahifaning o'zida
-  const codeHtml = hasPlaces
-    ? ""
-    : `<p class="section-label">TEST ISHLASH</p>
+  // Test qidirish (kod bilan) — hammaga, bosh sahifaning o'zida
+  const codeHtml = `<p class="section-label">TEST QIDIRISH</p>
        <form class="card home-code" id="home-code-form" autocomplete="off">
          <input class="input" id="home-code-input" placeholder="Test kodini kiriting" enterkeyhint="go"
                 autocapitalize="characters" aria-label="Test kodi" />
