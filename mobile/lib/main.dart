@@ -6,11 +6,15 @@
 //  - t.me va boshqa tashqi havolalarni Telegram/brauzerda ochadi;
 //  - Android "orqaga" tugmasini saytdagi "←" ga ulaydi;
 //  - internet yo'q bo'lsa, qayta urinish oynasini ko'rsatadi;
-//  - jonli skaner uchun kameraga ruxsat beradi (sayt so'raganda).
+//  - jonli skaner uchun kameraga ruxsat beradi (sayt so'raganda);
+//  - push xabarlar (Android): Firebase tokenini saytga beradi, sayt uni serverga yozadi.
 
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:io' show Platform;
 
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -30,6 +34,9 @@ void main() {
   runApp(const TestWayApp());
 }
 
+// Ilova ochiq turganda kelgan push — ekran pastida qisqa xabar bo'lib ko'rinadi
+final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
 class TestWayApp extends StatelessWidget {
   const TestWayApp({super.key});
 
@@ -37,6 +44,7 @@ class TestWayApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Chittak',
+      scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: _navy, scaffoldBackgroundColor: _background),
       home: const WebShell(),
@@ -60,6 +68,10 @@ class _WebShellState extends State<WebShell> {
   // Ochilish ekrani har kirishda kamida 4 soniya ko'rinadi
   bool _splashTimeUp = false;
   Timer? _splashTimer;
+  // Firebase push tokeni (Android). Sayt uni shu telefondagi seanslarga yozadi
+  String? _pushToken;
+  StreamSubscription<String>? _tokenRefresh;
+  StreamSubscription<RemoteMessage>? _foregroundPush;
 
   bool get _splashDone => _firstPaint && _splashTimeUp;
 
@@ -69,11 +81,61 @@ class _WebShellState extends State<WebShell> {
     _splashTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _splashTimeUp = true);
     });
+    _initPush();
+  }
+
+  // Push xabarlar. google-services.json bo'lmasa (Firebase sozlanmagan) — jimgina o'tkaziladi, ilova ishlayveradi.
+  // iOS uchun APNs sozlanmagan — hozircha faqat Android.
+  Future<void> _initPush() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await Firebase.initializeApp();
+      final messaging = FirebaseMessaging.instance;
+      // getToken/onTokenRefresh — FCM tokeni (server HTTP v1 'token' maydoni bilan yuboradi)
+      // ignore: deprecated_member_use
+      _pushToken = await messaging.getToken();
+      _sendPushToken();
+      // ignore: deprecated_member_use
+      _tokenRefresh = messaging.onTokenRefresh.listen((token) {
+        _pushToken = token;
+        _sendPushToken();
+      });
+      _foregroundPush = FirebaseMessaging.onMessage.listen(_showForegroundPush);
+      // Android 13+ ruxsat oynasi — ochilish ekrani tugagach so'raladi
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await messaging.requestPermission();
+    } catch (_) {
+      // Firebase sozlanmagan yoki Google Play xizmatlari yo'q — push'siz ishlaymiz
+    }
+  }
+
+  // Tokenni saytga beradi: sayt (app.js, syncPushToken) uni /api/push/sync bilan serverga yozadi
+  void _sendPushToken() {
+    final token = _pushToken;
+    if (token == null || token.isEmpty) return;
+    _controller?.evaluateJavascript(
+      source: 'window.chittakPushToken = ${jsonEncode(token)}; window.chittakPushPlatform = "android";'
+          ' window.dispatchEvent(new Event("chittak-push-token"));',
+    );
+  }
+
+  void _showForegroundPush(RemoteMessage message) {
+    final notification = message.notification;
+    final body = notification?.body ?? '';
+    if (body.isEmpty) return;
+    final title = notification?.title ?? '';
+    _messengerKey.currentState?.showSnackBar(SnackBar(
+      content: Text(title.isEmpty ? body : '$title\n$body', maxLines: 4, overflow: TextOverflow.ellipsis),
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 6),
+    ));
   }
 
   @override
   void dispose() {
     _splashTimer?.cancel();
+    _tokenRefresh?.cancel();
+    _foregroundPush?.cancel();
     super.dispose();
   }
 
@@ -179,10 +241,14 @@ class _WebShellState extends State<WebShell> {
                   _progress = 1;
                   _firstPaint = true;
                 }),
-                onLoadStop: (controller, url) => setState(() {
-                  _progress = 1;
-                  _firstPaint = true;
-                }),
+                onLoadStop: (controller, url) {
+                  setState(() {
+                    _progress = 1;
+                    _firstPaint = true;
+                  });
+                  // Sahifa qayta yuklansa, token yana beriladi (sayt uni har kirish/chiqishda serverga yozadi)
+                  _sendPushToken();
+                },
                 onReceivedError: (controller, request, error) {
                   if (request.isForMainFrame ?? true) setState(() => _offline = true);
                 },

@@ -7,6 +7,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push xabarlar (Firebase): google-services.json Firebase konsolidan olinadi va android/app/ ga qo'yiladi.
+// Fayl yo'q bo'lsa ham ilova yig'iladi — faqat push ishlamaydi.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Imzolash kaliti (android/key.properties + android/chittak-upload.jks) — git'ga qo'shilmaydi.
 // Play Market'ga HAR DOIM shu upload kaliti bilan yuklanadi (yo'qolsa — Play Console orqali tiklanadi).
 val keyProperties = Properties().apply {
