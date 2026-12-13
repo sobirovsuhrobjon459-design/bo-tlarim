@@ -555,22 +555,6 @@ async def handle_teacher_digest(callback: CallbackQuery) -> None:
     await callback.answer(text, show_alert=True)
 
 
-@dispatcher.callback_query(F.data.startswith("cq:"))
-async def handle_channel_question(callback: CallbackQuery) -> None:
-    """Kanal avtopiloti: «Kun savoli» postidagi variant tugmasi — javob bazaga yoziladi, natija oynada."""
-    from backend.database import SessionLocal
-    from backend.main import channel_vote
-
-    user = callback.from_user
-
-    def apply() -> str:
-        with SessionLocal() as session:
-            return channel_vote(session, callback.data, user.id, user.full_name or "")
-
-    text = await asyncio.to_thread(apply)
-    await callback.answer(text, show_alert=True)
-
-
 @dispatcher.callback_query(F.data.startswith("mission:"))
 async def handle_daily_mission(callback: CallbackQuery) -> None:
     """O'quvchining har tongi «Bugungi missiya» xabaridagi «o'chirish» / «yoqish» tugmasi."""

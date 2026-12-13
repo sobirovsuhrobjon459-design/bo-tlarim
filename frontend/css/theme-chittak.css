@@ -10111,97 +10111,13 @@ button.branch-card {
   margin: 0;
 }
 
-/* ---------- Kanal avtopiloti ---------- */
-.autopilot-intro {
-  display: grid;
-  gap: 6px;
-  padding: 18px;
-  color: #ffffff;
-  border-radius: 22px;
-  background: var(--cm-ink);
-}
-
-.autopilot-intro b {
-  font-size: 17px;
-  color: #a8f063;
-}
-
-.autopilot-intro p {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  opacity: 0.85;
-}
-
-.autopilot-steps {
-  display: grid;
-  gap: 10px;
-}
-
-.autopilot-steps p {
-  display: flex;
-  gap: 10px;
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-
-.autopilot-steps p i {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 800;
-  border-radius: 50%;
-  background: #a8f063;
-}
-
-.autopilot-form {
-  display: flex;
-  gap: 8px;
-}
-
-.autopilot-form .input {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  margin: 0;
-}
-
-.autopilot-form .btn {
-  flex: none;
-  width: auto;
-  margin: 0;
-  padding: 0 20px;
-}
-
-.autopilot-channel {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.autopilot-avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  font-weight: 800;
-  color: #a8f063;
-  border-radius: 50%;
-  background: var(--cm-ink);
-}
-
-.autopilot-list {
+/* ---------- Tanlash ro'yxati (do'kon: to'plamga test tanlash) ---------- */
+.pick-list {
   padding: 0;
   overflow: hidden;
 }
 
-.autopilot-row {
+.pick-row {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -10209,19 +10125,11 @@ button.branch-card {
   border-bottom: 1px solid var(--cm-hair);
 }
 
-.autopilot-row:last-child {
+.pick-row:last-child {
   border-bottom: 0;
 }
 
-.autopilot-time {
-  flex: none;
-  width: 50px;
-  font-size: 13px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.autopilot-row-body {
+.pick-row-body {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -10229,68 +10137,13 @@ button.branch-card {
   min-width: 0;
 }
 
-.autopilot-row-body b {
+.pick-row-body b {
   font-size: 14px;
 }
 
-.autopilot-row-body small {
+.pick-row-body small {
   font-size: 12px;
   opacity: 0.65;
-}
-
-.autopilot-preview {
-  display: grid;
-  gap: 6px;
-  padding: 14px;
-  border-radius: 20px;
-  background: #dcedf1;
-}
-
-.autopilot-bubble {
-  padding: 12px 14px;
-  border-radius: 16px 16px 16px 6px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(11, 31, 42, 0.08);
-}
-
-.autopilot-bubble small {
-  font-size: 12px;
-  font-weight: 800;
-  color: #0a7d3a;
-}
-
-.autopilot-bubble p {
-  margin: 6px 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.autopilot-bubble i {
-  font-size: 11.5px;
-  font-style: normal;
-  opacity: 0.6;
-}
-
-.autopilot-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.autopilot-options span,
-.autopilot-open {
-  display: grid;
-  place-items: center;
-  height: 38px;
-  font-size: 13px;
-  font-weight: 700;
-  border-radius: 10px;
-  background: rgba(11, 31, 42, 0.08);
-}
-
-.autopilot-open {
-  color: #ffffff;
-  background: var(--cm-ink);
 }
 
 .ttoday-lesson-time {
