@@ -19143,6 +19143,7 @@ function drawTeacherDashboard(me, stats, tests) {
       ${hasResults ? "" : `<p class="hero-note">Natijalar birinchi test ishlangandan keyin chiqadi.</p>`}
       <button class="btn btn-sun" id="new-test-button" type="button">＋ Yangi test yaratish</button>
     </section>
+    <div id="teacher-places">${homePlacesHtml(homeData)}</div>
     <div class="teacher-home-grid">
       <section class="teacher-home-main">${recentTestsHtml(tests)}</section>
       <section class="teacher-home-side">
@@ -19165,8 +19166,31 @@ function drawTeacherDashboard(me, stats, tests) {
     guarded(() => renderEditName(me, renderTeacherDashboard))
   );
   wireAccountRows(stats, renderTeacherDashboard);
+  wireTeacherPlaces();
   document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
   maybeGuide("teacher-home");
+}
+
+// O'qituvchi bosh sahifasida maktabga tezkor kirish (o'quvchidagi «Maktabim» kabi): muassasalari kartasi.
+// Bosh sahifa ma'lumoti hali yo'q bo'lsa — fonda olinadi va karta keyin chiziladi.
+function wireTeacherPlaces() {
+  const box = document.getElementById("teacher-places");
+  if (!box) return;
+  box.addEventListener(
+    "click",
+    guarded(async (event) => {
+      const place = event.target.closest("[data-home-place]");
+      if (place) await enterInstitution(place.dataset.homePlace);
+    })
+  );
+  if (homeData) return;
+  api("/api/home")
+    .then((fresh) => {
+      homeData = fresh;
+      const current = document.getElementById("teacher-places");
+      if (current) current.innerHTML = homePlacesHtml(fresh);
+    })
+    .catch(() => {});
 }
 
 // «Hisob» qatorlari (pul hisobi, Pro/token, taklif) tugmalari — bosh sahifada ham, «Moliya»da ham
