@@ -1042,6 +1042,8 @@ class PrivateSchool(Base):
     delete_requested_at: Mapped[datetime | None] = mapped_column(default=None)
     # Platforma admini haqiqiy muassasa ekanini tasdiqlagan (✓ belgi): qidiruvda tepada va belgi bilan ko'rinadi
     verified_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Namunaviy (demo) maktab: soxta ma'lumotli sinov maktabi — qidiruvlarda ko'rinmaydi, egasi darhol o'chira oladi
+    is_demo: Mapped[bool] = mapped_column(default=False)
 
     members: Mapped[list["SchoolMember"]] = relationship(back_populates="school", order_by="SchoolMember.id")
 

@@ -72,6 +72,7 @@ from .memory import MEMORY_WARN_MB, limit_malloc_arenas, release_memory, rss_mb,
 from .games import TOPICS as GAME_TOPICS, choice_questions, pair_cards, spot_questions, truefalse_questions
 from .rasch import MIN_FOR_ANALYSIS, grade_for, item_analysis, rasch_scores
 from .timetable import ClassInput, Period, TeacherInput, build_timetable
+from .demo_school import create_demo_school, demo_pupil_login
 
 # Ko'p oqimda xotira bo'laklanib, 512 MB'dan oshib ketmasin (qarang: backend/memory.py)
 limit_malloc_arenas()
@@ -382,7 +383,8 @@ def _add_missing_columns() -> None:
         },
         "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "fee_due_day": "INTEGER", "kind": "VARCHAR(10) DEFAULT 'school'",
-                            "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP"},
+                            "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP",
+                            "is_demo": "BOOLEAN DEFAULT FALSE"},
         "class_students": {"discount_percent": "INTEGER DEFAULT 0", "trial": "BOOLEAN DEFAULT FALSE", "billing_from": "DATE", "student_code": "INTEGER", "added_by_user_id": "INTEGER",
                            "source_student_id": "INTEGER", "removed_reason": "TEXT", "removed_by_user_id": "INTEGER",
                            "basket_closed_at": "TIMESTAMP", "reassigned_to_id": "INTEGER",
@@ -14879,7 +14881,9 @@ def _school_view(db: Session, member: SchoolMember, user: User) -> dict:
         "code": school.code if member.role == "owner" else None,
         # ✓ Tasdiq belgisi: rahbariyat sotib olishi mumkin bo'lsa — narxi (aks holda 0: bo'sh belgi ko'rinmaydi)
         "verified": school.verified_at is not None,
-        "verify_price": (_verify_price(db) if leader and school.verified_at is None
+        # Namunaviy (demo) maktab — sahifada ogohlantirish va «O'chirish» tugmasi chiqadi
+        "is_demo": bool(school.is_demo),
+        "verify_price": (_verify_price(db) if leader and school.verified_at is None and not school.is_demo
                          and "payme" in _enabled_providers() else 0),
         "created_at": school.created_at,
         # Admin o'chirishga qo'ygan bo'lsa — qachon o'chishi (hamma xodimga ogohlantirish ko'rinadi)
@@ -14963,7 +14967,7 @@ def list_schools(
         raise HTTPException(status_code=422, detail="Viloyat yoki tuman noto'g'ri tanlangan")
 
     query = select(PrivateSchool).where(PrivateSchool.region == region, PrivateSchool.kind == _request_inst_kind.get(),
-                                        PrivateSchool.deleted_at.is_(None))
+                                        PrivateSchool.deleted_at.is_(None), PrivateSchool.is_demo.is_(False))
     if district:
         query = query.where(PrivateSchool.district == district)
     # Admin tasdiqlagan (haqiqiy) muassasalar — tepada, o'qituvchi o'zinikini oson topsin
@@ -15175,6 +15179,45 @@ def create_school(body: SchoolCreateIn, user: User = Depends(get_current_user), 
 
     logging.getLogger("backend").info("Muassasa ochildi (%s): id=%s kod=%s", kind, school.id, school.code)
     return {"school": _school_view(db, member, user)}
+
+
+@app.post("/api/schools/demo")
+def create_demo_school_endpoint(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Namunaviy maktab: soxta, lekin to'liq ma'lumotli sinov maktabi (xodimlar, sinflar, jadval, davomat,
+    vazifalar, to'lovlar, yotoqxona...) — har bo'lim qanday ishlashini ko'rish uchun. Ochgan kishi — uning admini.
+    Haqiqiy maktabi bo'lsa, u o'chmaydi: namunaviy maktab o'chirilgach, yana o'sha ochiladi.
+    """
+
+    current = _active_membership(db, user, "school")
+    if current and current.school.is_demo:
+        return {"school": _school_view(db, current, user), "demo_pupil": demo_pupil_login(db, current.school)}
+    _school_code_failures.pop(user.id, None)
+    phone = current.phone if current else None
+    school, member = create_demo_school(db, user, _new_school_code(db), phone)
+    db.commit()
+    db.refresh(member)
+    logging.getLogger("backend").info("Namunaviy maktab ochildi: id=%s user=%s", school.id, user.id)
+    return {"school": _school_view(db, member, user), "demo_pupil": demo_pupil_login(db, school)}
+
+
+@app.post("/api/schools/demo/delete")
+def delete_demo_school(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Namunaviy maktabni darhol o'chiradi (kodsiz, 3 kun kutmasdan). Haqiqiy maktab bo'lsa — o'shanga qaytadi."""
+
+    member = _active_membership(db, user, "school")
+    if not member or not member.school.is_demo:
+        raise HTTPException(status_code=404, detail="Namunaviy maktab topilmadi")
+    if member.role != "owner":
+        raise HTTPException(status_code=403, detail="Namunaviy maktabni uni ochgan kishi o'chiradi")
+    now = utcnow()
+    member.school.deleted_at = now
+    for item in member.school.members:
+        if item.left_at is None:
+            item.left_at = now
+    db.commit()
+    rest = _active_membership(db, user, "school")
+    return {"school": _school_view(db, rest, user) if rest else None}
 
 
 def _school_by_code(db: Session, user: User, code: str, school_id: int | None) -> PrivateSchool:
@@ -21131,6 +21174,8 @@ def pupil_school_search(q: str = "", db: Session = Depends(get_db)):
     if len(q.strip()) < 2 or not words:
         return []
     query = select(PrivateSchool).where(PrivateSchool.deleted_at.is_(None))
+    if "namunaviy" not in q.lower():  # namunaviy maktablar faqat nomi bilan qidirilganda chiqadi
+        query = query.where(PrivateSchool.is_demo.is_(False))
     for word in words:
         like = f"%{word}%"
         query = query.where(or_(func.lower(PrivateSchool.name).like(like), func.lower(PrivateSchool.district).like(like),
@@ -24064,11 +24109,11 @@ def attendance_caption(context: dict) -> str:
 def attendance_text(context: dict) -> str:
     """
     Matn ko'rinishi — ota-onalar guruhiga (maktab shabloni): salom, sana va dars vaqti, guruh, fan,
-    o'qituvchi, davomat soni va faqat darsda BO'LMAGANLAR (yo'q, sababli, kechikkan).
+    o'qituvchi, keyin «Davomat:» va darsda BO'LMAGANLARning raqamli ro'yxati.
+    Kelmaganlar — faqat ism; sababli va kechikkanlar yonida qavsda belgisi.
     To'liq ro'yxat (borlar bilan) rasm va PDF'da bo'ladi.
     """
 
-    counts = context["counts"]
     lines = [
         "Assalomu alaykum, hurmatli ota-onalar.",
         "",
@@ -24077,26 +24122,19 @@ def attendance_text(context: dict) -> str:
     ]
     if context["subject"]:
         lines.append(f"📚 Dars: {context['subject']}")
-    lines += [
-        f"👤 {context['teacher_name']}",
-        "",
-        "Davomat: " + " · ".join(
-            f"{ATTENDANCE_LABELS[s][1]} {ATTENDANCE_LABELS[s][0]}: {counts.get(s, 0)}" for s in ATTENDANCE_LABELS
-        ),
+    lines += [f"👤 {context['teacher_name']}", "", "Davomat:"]
+
+    suffix = {"absent": "", "excused": " (sababli)", "late": " (kechikdi)"}
+    missing = [
+        f"{name}{suffix[status]}"
+        for status in ("absent", "excused", "late")
+        for name, mark_status in context["marks"]
+        if mark_status == status
     ]
-
-    missing_any = False
-    for status in ("absent", "excused", "late"):
-        names = [name for name, mark_status in context["marks"] if mark_status == status]
-        if not names:
-            continue
-        missing_any = True
-        label, icon = ATTENDANCE_LABELS[status]
-        lines += ["", f"{icon} {label}:"]
-        lines += [f"{index}. {name}" for index, name in enumerate(names, start=1)]
-
-    if not missing_any:
-        lines += ["", "✅ Hamma o'quvchi darsda."]
+    if missing:
+        lines += [f"{index}. {name}" for index, name in enumerate(missing, start=1)]
+    else:
+        lines.append("✅ Hamma o'quvchi darsda.")
     return "\n".join(lines)
 
 
