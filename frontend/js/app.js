@@ -13657,6 +13657,67 @@ function openSlotSheet(schoolClass, slot, allSlots, onSaved) {
 
 /* ---------- 📅 Dars jadvali — bitta bo'lim: bugun, mening haftam, sinflar ---------- */
 
+// Sinflarni guruhlash: "9-1 (Qizlar)" → "9-sinf", "Beginner-1 (...)" → "Beginner".
+// Bitta sinfli nomsiz guruhlar "Boshqa" ga tushadi, kurator sinflari — "⭐" guruhida ham.
+function classGroupKey(name) {
+  const text = String(name || "").trim();
+  const grade = text.match(/^(\d{1,2})(?!\d)/);
+  if (grade) return { key: `g${Number(grade[1])}`, label: `${Number(grade[1])}-sinf`, order: Number(grade[1]) };
+  const word = text.match(/^[^\s\d\-–(]+/);
+  const label = word ? word[0] : text;
+  return { key: `w${label.toLowerCase()}`, label, order: 1000 };
+}
+
+function scheduleClassGroups(classes) {
+  const map = new Map();
+  for (const item of classes) {
+    const info = classGroupKey(item.name);
+    if (!map.has(info.key)) map.set(info.key, { ...info, items: [] });
+    map.get(info.key).items.push(item);
+  }
+  let groups = [...map.values()];
+  const loose = groups.filter((group) => group.order === 1000 && group.items.length === 1);
+  if (loose.length > 1) {
+    groups = groups.filter((group) => !loose.includes(group));
+    groups.push({ key: "other", label: "Boshqa", order: 2000, items: loose.flatMap((group) => group.items) });
+  }
+  groups.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+  const starred = classes.filter((item) => item.star);
+  if (starred.length) groups.unshift({ key: "star", label: "⭐", order: -1, items: starred });
+  return groups;
+}
+
+function scheduleClassPickerHtml(classes, currentId) {
+  const chip = (item) =>
+    `<button type="button" class="class-chip${item.id === currentId ? " active" : ""}" data-schedule-class="${item.id}">${
+      item.star ? "⭐ " : ""
+    }${escapeHtml(item.name)}</button>`;
+  // 12 tadan kam sinf bo'lsa guruhlash shart emas
+  if (classes.length < 12) return `<div class="class-chips">${classes.map(chip).join("")}</div>`;
+  const groups = scheduleClassGroups(classes);
+  const open = groups.find((group) => group.key !== "star" && group.items.some((item) => item.id === currentId)) || groups[0];
+  return `
+    <div class="class-chips class-groups">
+      ${groups
+        .map(
+          (group) =>
+            `<button type="button" class="class-chip is-group${group === open ? " active" : ""}" data-class-group="${escapeHtml(group.key)}"${
+              group.items.length === 1 ? ` data-only-class="${group.items[0].id}"` : ""
+            }>${escapeHtml(group.label)}${group.items.length > 1 ? ` <small>${group.items.length}</small>` : ""}</button>`
+        )
+        .join("")}
+    </div>
+    ${groups
+      .filter((group) => group.items.length > 1)
+      .map(
+        (group) =>
+          `<div class="class-chips class-group-items" data-group-classes="${escapeHtml(group.key)}"${group === open ? "" : " hidden"}>${group.items
+            .map(chip)
+            .join("")}</div>`
+      )
+      .join("")}`;
+}
+
 const SCHEDULE_VIEWS = [
   { id: "today", label: "Bugun" },
   { id: "mine", label: "Mening" },
@@ -13758,16 +13819,7 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
       const schoolClass = { id: current.id, name: current.name };
       const grid = schedule.shift ? classGridParts(schedule) : null;
       body = `
-        <div class="class-chips">
-          ${classes
-            .map(
-              (item) =>
-                `<button type="button" class="class-chip${item.id === current.id ? " active" : ""}" data-schedule-class="${item.id}">${
-                  item.star ? "⭐ " : ""
-                }${escapeHtml(item.name)}</button>`
-            )
-            .join("")}
-        </div>
+        ${scheduleClassPickerHtml(classes, current.id)}
         ${
           grid
             ? grid.html
@@ -13822,6 +13874,15 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
     guarded(async (event) => {
       const tab = event.target.closest("[data-schedule-view]");
       if (tab && tab.dataset.scheduleView !== view) return renderSchedule(tab.dataset.scheduleView);
+      const group = event.target.closest("[data-class-group]");
+      if (group) {
+        if (group.dataset.onlyClass) return renderSchedule("classes", Number(group.dataset.onlyClass));
+        document.querySelectorAll("[data-class-group]").forEach((item) => item.classList.toggle("active", item === group));
+        document.querySelectorAll("[data-group-classes]").forEach((row) => {
+          row.hidden = row.dataset.groupClasses !== group.dataset.classGroup;
+        });
+        return;
+      }
       const chip = event.target.closest("[data-schedule-class]");
       if (chip) return renderSchedule("classes", Number(chip.dataset.scheduleClass));
       const roomDay = event.target.closest("[data-room-day]");

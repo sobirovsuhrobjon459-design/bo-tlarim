@@ -912,6 +912,31 @@ button.announce-card {
   color: var(--btn-fg);
 }
 
+/* Ko'p sinf bo'lsa: yuqorida guruhlar (5-sinf, Beginner...), pastda tanlangan guruh sinflari */
+.class-chip.is-group small {
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.6;
+}
+
+.class-chip.is-group.active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--color-surface);
+}
+
+.class-group-items {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--color-border);
+}
+
+.class-group-items[hidden] {
+  display: none;
+}
+
 /* ---------- Bo'limlar — ixcham guruhlangan ro'yxat ---------- */
 
 .school-tiles {
