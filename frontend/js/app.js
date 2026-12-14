@@ -13963,41 +13963,56 @@ function classGridParts(schedule) {
   const editable = schedule.can_edit;
   const today = (new Date().getDay() + 6) % 7;
   const placed = new Set();
-  const rows = shift.periods
-    .map((period, index) => {
-      const number = index + 1;
-      const gap = index ? timeToMinutes(period.start) - timeToMinutes(shift.periods[index - 1].end) : 0;
-      const breakRow = gap > 0 ? `<tr class="tt-break"><td colspan="${shift.weekdays.length + 1}">Tanaffus · ${gap} daqiqa</td></tr>` : "";
-      const cells = shift.weekdays
-        .map((day) => {
+  // Setka ag'darilgan: kunlar — qatorlar (chapda), darslar va vaqtlari — ustunlar (tepada).
+  // Tanaffus — darslar orasidagi tor ustun, birinchi qatorda butun balandlikka (rowspan) yoziladi.
+  const gaps = shift.periods.map((period, index) =>
+    index ? timeToMinutes(period.start) - timeToMinutes(shift.periods[index - 1].end) : 0
+  );
+  const headCells = shift.periods
+    .map(
+      (period, index) =>
+        `${gaps[index] > 0 ? '<th class="tt-break-col" aria-hidden="true"></th>' : ""}<th class="tt-period"><b>${
+          index + 1
+        }</b><small>${period.start}–${period.end}</small></th>`
+    )
+    .join("");
+  const rows = shift.weekdays
+    .map((day, dayIndex) => {
+      const cells = shift.periods
+        .map((period, index) => {
+          const number = index + 1;
+          const breakCell =
+            gaps[index] > 0 && dayIndex === 0
+              ? `<td class="tt-break" rowspan="${shift.weekdays.length}"><span>Tanaffus · ${gaps[index]} daqiqa</span></td>`
+              : "";
           const slot = gridSlotAt(slots, day, number, period);
           if (slot) {
             placed.add(slot.id);
             const tag = editable ? `button type="button" data-tt-slot="${slot.id}"` : "div";
-            return `<td><${tag} class="tt-cell is-filled"><b>${escapeHtml(slot.subject || "Dars")}</b><small>${escapeHtml(
+            return `${breakCell}<td><${tag} class="tt-cell is-filled"><b>${escapeHtml(slot.subject || "Dars")}</b><small>${escapeHtml(
               slot.teacher_name || "—"
             )}${slot.room ? `, ${escapeHtml(slot.room)}` : ""}</small></${editable ? "button" : "div"}></td>`;
           }
-          return `<td>${
+          return `${breakCell}<td>${
             editable
               ? `<button type="button" class="tt-cell is-empty" data-tt-add="${day}:${number}" aria-label="${WEEKDAY_NAMES[day]}, ${number}-dars">+</button>`
               : `<div class="tt-cell"></div>`
           }</td>`;
         })
         .join("");
-      return `${breakRow}<tr><th class="tt-period"><b>${number}</b><small>${period.start}<br>${period.end}</small></th>${cells}</tr>`;
+      return `<tr><th class="tt-day${day === today ? " is-today" : ""}" title="${WEEKDAY_NAMES[day]}">${WEEKDAY_SHORT[day]}</th>${cells}</tr>`;
     })
     .join("");
+  const breakCount = gaps.filter((gap) => gap > 0).length;
+  const minWidth = 56 + shift.periods.length * 112 + breakCount * 24;
   const offGrid = slots.filter((slot) => !placed.has(slot.id));
   const html = `
     <p class="subtitle" style="margin:12px 0 0">${escapeHtml(shift.name)}${
       editable ? " · bo'sh katakni bosing — rejadagi fan qo'yiladi; darsni bosing — almashtirish yoki olib tashlash." : ""
     }</p>
     <div class="tt-scroll">
-      <table class="tt-grid">
-        <thead><tr><th></th>${shift.weekdays
-          .map((day) => `<th${day === today ? ' class="is-today"' : ""}>${WEEKDAY_SHORT[day]}</th>`)
-          .join("")}</tr></thead>
+      <table class="tt-grid" style="min-width:${minWidth}px">
+        <thead><tr><th class="tt-corner"></th>${headCells}</tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>
