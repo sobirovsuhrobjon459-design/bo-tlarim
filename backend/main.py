@@ -22424,6 +22424,128 @@ def class_assignments(class_id: int, user: User = Depends(get_current_user), db:
     }
 
 
+ASSIGNMENT_STATS_LIMIT = 30  # statistikada oxirgi nechta topshiriq
+
+
+@app.get("/api/classes/{class_id}/assignments/stats")
+def class_assignment_stats(class_id: int, subject: str = "", user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
+    """
+    Sinf topshiriqlari statistikasi: o'quvchi × topshiriq jadvali, har o'quvchining bajarish foizi va o'rtacha bali,
+    har topshiriqning bajarilishi, haftalar bo'yicha o'zgarish. Katakcha holatlari: done — o'z vaqtida,
+    late — kechikib, wait — baho kutilmoqda, missed — muddati o'tdi, topshirmadi, open — muddati hali bor.
+    """
+
+    school_class, member = _school_class(db, user, class_id)
+    visible = [
+        item for item in db.scalars(
+            select(Assignment).where(Assignment.class_id == school_class.id, Assignment.deleted_at.is_(None))
+            .order_by(Assignment.created_at.desc())
+        ).all()
+        if _sees_assignment(item, school_class, member)
+    ]
+    subjects = sorted({item.subject for item in visible if item.subject}, key=str.casefold)
+    if subject:
+        visible = [item for item in visible if item.subject.casefold() == subject.casefold()]
+    items = list(reversed(visible[:ASSIGNMENT_STATS_LIMIT]))  # eskisidan yangisiga — jadval chapdan o'ngga
+    students = _active_students(school_class)
+    student_ids = {student.id for student in students}
+    today = _local_today()
+
+    subs: dict[tuple[int, int], AssignmentSubmission] = {}
+    if items:
+        for item in db.scalars(select(AssignmentSubmission).where(
+                AssignmentSubmission.assignment_id.in_([assignment.id for assignment in items]))).all():
+            if item.student_id in student_ids:
+                subs[(item.assignment_id, item.student_id)] = item
+
+    points = {item.id: _assignment_points(item) for item in items}
+
+    def percent(submission: AssignmentSubmission, assignment: Assignment) -> float | None:
+        if submission.score is None or not points[assignment.id]:
+            return None
+        return min(100.0, submission.score * 100 / points[assignment.id])
+
+    def cell(assignment: Assignment, student: ClassStudent) -> dict:
+        submission = subs.get((assignment.id, student.id))
+        if submission is None:
+            overdue = assignment.due_on is not None and assignment.due_on < today
+            return {"state": "missed" if overdue else "open", "percent": None, "late": False}
+        value = percent(submission, assignment)
+        late = _is_late(assignment, submission.submitted_at)
+        if value is None and assignment.kind == "task":
+            state = "wait"
+        else:
+            state = "late" if late else "done"
+        return {"state": state, "percent": round(value) if value is not None else None, "late": late}
+
+    def average(values: list[float]) -> int | None:
+        return round(sum(values) / len(values)) if values else None
+
+    student_rows = []
+    for student in students:
+        cells = [cell(assignment, student) for assignment in items]
+        done = sum(1 for item in cells if item["state"] in ("done", "late", "wait"))
+        student_rows.append({
+            "student_id": student.id, "name": student.full_name, "cells": cells,
+            "done": done, "total": len(cells),
+            "late": sum(1 for item in cells if item["late"]),
+            "missed": sum(1 for item in cells if item["state"] == "missed"),
+            "percent": round(done * 100 / len(cells)) if cells else None,
+            "avg_score": average([item["percent"] for item in cells if item["percent"] is not None]),
+        })
+
+    assignment_rows = []
+    for index, assignment in enumerate(items):
+        column = [row["cells"][index] for row in student_rows]
+        submitted = sum(1 for item in column if item["state"] in ("done", "late", "wait"))
+        assignment_rows.append({
+            "id": assignment.id, "title": assignment.title, "subject": assignment.subject, "kind": assignment.kind,
+            "due_on": assignment.due_on, "created_at": assignment.created_at, "points": points[assignment.id],
+            "submitted": submitted, "students": len(student_rows),
+            "late": sum(1 for item in column if item["late"]),
+            "to_grade": sum(1 for item in column if item["state"] == "wait"),
+            "percent": round(submitted * 100 / len(student_rows)) if student_rows else None,
+            "avg_score": average([item["percent"] for item in column if item["percent"] is not None]),
+        })
+
+    # Haftalar bo'yicha bajarilish (topshiriq muddati, muddatsizida — berilgan kun haftasi), oxirgi 6 hafta
+    weeks: dict[date, list[int]] = {}
+    for row in assignment_rows:
+        moment = row["due_on"] or (row["created_at"] + TASHKENT_OFFSET).date()
+        start = moment - timedelta(days=moment.weekday())
+        bucket = weeks.setdefault(start, [0, 0, 0])
+        bucket[0] += row["submitted"]
+        bucket[1] += row["students"]
+        bucket[2] += 1
+    trend = [
+        {"week": start, "tasks": tasks, "percent": round(made * 100 / expected) if expected else None}
+        for start, (made, expected, tasks) in sorted(weeks.items())[-6:]
+    ]
+
+    expected_all = len(items) * len(student_rows)
+    done_all = sum(row["submitted"] for row in assignment_rows)
+    scores = [item["percent"] for row in student_rows for item in row["cells"] if item["percent"] is not None]
+    return {
+        "class_name": school_class.name,
+        "subject": subject,
+        "subjects": subjects,
+        "assignments": assignment_rows,
+        "students": student_rows,
+        "trend": trend,
+        "summary": {
+            "assignments": len(items),
+            "students": len(student_rows),
+            "completion": round(done_all * 100 / expected_all) if expected_all else None,
+            "avg_score": average(scores),
+            "late": sum(row["late"] for row in assignment_rows),
+            "to_grade": sum(row["to_grade"] for row in assignment_rows),
+            # Muddati o'tgan kamida 2 ta topshiriqni bajarmaganlar — e'tibor kerak
+            "debtors": sum(1 for row in student_rows if row["missed"] >= 2),
+        },
+    }
+
+
 @app.post("/api/classes/{class_id}/assignments")
 def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     school_class, member = _school_class(db, user, class_id)
