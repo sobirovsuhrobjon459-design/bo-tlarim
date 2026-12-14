@@ -1579,6 +1579,100 @@ button.tt-cell {
   text-align: center;
 }
 
+/* ---------- Dars jadvali: «Tuzish» — 4 qadam ---------- */
+
+.tt-progress {
+  height: 7px;
+  margin-top: 14px;
+  border-radius: 9px;
+  background: var(--lilac);
+  overflow: hidden;
+}
+
+.tt-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: var(--color-primary);
+}
+
+.tt-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  border: 2px solid transparent;
+  font: inherit;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tt-step.is-open {
+  border-color: var(--color-border);
+}
+
+.tt-step.is-current {
+  border-color: var(--color-primary);
+}
+
+.tt-step.is-off {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tt-step-num {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--lilac);
+  color: var(--color-text-muted);
+  font-weight: 800;
+}
+
+.tt-step.is-current .tt-step-num {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.tt-step.is-done .tt-step-num {
+  background: var(--mint);
+  color: var(--green-deep);
+}
+
+.tt-step-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tt-step-text small {
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.tt-step-go {
+  flex-shrink: 0;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: var(--btn-bg, var(--color-text));
+  color: var(--btn-fg, #fff);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.tt-section-title {
+  margin-top: 20px;
+  scroll-margin-top: 12px;
+}
+
 /* ---------- Dars jadvali: avtomatik tuzish ---------- */
 
 .tt-auto {
