@@ -19747,6 +19747,33 @@ def parent_replies(user: User = Depends(get_current_user), db: Session = Depends
     return {"items": items}
 
 
+ATTENDANCE_TREND_DAYS = 30
+
+
+def _attendance_trend(db: Session, scope, local_now: datetime) -> list[dict]:
+    """
+    Oxirgi 30 kun: har kuni darsga kelgan (bor yoki kechikkan) o'quvchilar soni.
+    Bir o'quvchi kunda bir necha darsda belgilansa ham bir marta sanaladi (fan guruhidagi
+    yozuv asl o'quvchiga bog'lanadi). Davomat olinmagan kunlar (yakshanba, bayram) ro'yxatga kirmaydi.
+    scope — kim qaysi davomatni ko'radi (bugungi davomat bilan bir xil shart).
+    """
+    first_local = datetime(local_now.year, local_now.month, local_now.day) - timedelta(days=ATTENDANCE_TREND_DAYS - 1)
+    since = first_local - TASHKENT_OFFSET
+    base = [scope, Attendance.deleted_at.is_(None), Attendance.taken_at >= since]
+    days: dict[date, set[int]] = {}
+    for taken_at in db.scalars(select(Attendance.taken_at).where(*base)):
+        days.setdefault((taken_at + TASHKENT_OFFSET).date(), set())
+    rows = db.execute(
+        select(Attendance.taken_at, func.coalesce(ClassStudent.source_student_id, ClassStudent.id))
+        .join(AttendanceMark, AttendanceMark.attendance_id == Attendance.id)
+        .join(ClassStudent, ClassStudent.id == AttendanceMark.student_id)
+        .where(*base, AttendanceMark.status.in_(("present", "late")))
+    )
+    for taken_at, student_id in rows:
+        days.setdefault((taken_at + TASHKENT_OFFSET).date(), set()).add(student_id)
+    return [{"date": day, "present": len(days[day])} for day in sorted(days)]
+
+
 @app.get("/api/schools/overview")
 def school_overview(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
@@ -19775,13 +19802,15 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
     day_start = datetime(local_now.year, local_now.month, local_now.day) - TASHKENT_OFFSET
 
     # Davomat: rahbariyat — butun maktab, kurator — o'z sinflari, qolganlar — o'zi olgani
-    attendance_query = select(Attendance).where(Attendance.deleted_at.is_(None), Attendance.taken_at >= day_start)
     if leader:
-        attendance_query = attendance_query.where(Attendance.class_id.in_([item.id for item in classes] or [-1]))
+        attendance_scope = Attendance.class_id.in_([item.id for item in classes] or [-1])
     else:
-        own = or_(Attendance.teacher_user_id == user.id, Attendance.class_id.in_([item.id for item in curated] or [-1]))
-        attendance_query = attendance_query.where(own)
+        attendance_scope = or_(Attendance.teacher_user_id == user.id,
+                               Attendance.class_id.in_([item.id for item in curated] or [-1]))
+    attendance_query = select(Attendance).where(Attendance.deleted_at.is_(None), Attendance.taken_at >= day_start,
+                                                attendance_scope)
     today_attendance = db.scalars(attendance_query).all()
+    attendance_trend = _attendance_trend(db, attendance_scope, local_now)
     marks_total = marks_present = 0
     for attendance in today_attendance:
         counts = _attendance_counts(attendance)
@@ -19870,6 +19899,7 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
             "lessons_today": len(today_lessons),
             "attendance_percent": round(marks_present / marks_total * 100) if marks_total else None,
             "debtors": debtors,
+            "attendance_trend": attendance_trend,
             "debt_sum": debt_sum,
         },
         "missing_attendance": missing_attendance,

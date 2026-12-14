@@ -12307,6 +12307,47 @@ function isCenterBoard(school) {
   return instKind === "course" && Boolean(school?.can_see_all_payments);
 }
 
+// Oxirgi 30 kun: har kuni kelgan o'quvchilar soni — chiziqli grafik (davomat olingan kunlar)
+function attendanceTrendHtml(trend) {
+  const points = Array.isArray(trend) ? trend.filter((item) => Number.isFinite(item?.present)) : [];
+  if (points.length < 2) return "";
+  const width = 270;
+  const height = 64;
+  const pad = 6;
+  const values = points.map((item) => item.present);
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  const spread = Math.max(max - min, 4);
+  min -= spread * 0.15;
+  max += spread * 0.15;
+  const x = (index) => pad + (index * (width - pad * 2)) / (points.length - 1);
+  const y = (value) => pad + (1 - (value - min) / (max - min)) * (height - pad * 2);
+  const line = points.map((item, index) => `${index ? "L" : "M"}${x(index).toFixed(1)} ${y(item.present).toFixed(1)}`).join(" ");
+  const last = points.length - 1;
+  const area = `${line} L${x(last).toFixed(1)} ${height} L${x(0).toFixed(1)} ${height} Z`;
+  const lastX = x(last).toFixed(1);
+  const lastY = y(points[last].present).toFixed(1);
+  const dayLabel = (iso) => {
+    const [, month, day] = String(iso).split("-").map(Number);
+    return month && day ? `${day}-${(CM_SHORT_MONTHS[month - 1] || "").toLowerCase()}` : "";
+  };
+  return `
+    <div class="hero-trend" aria-label="Oxirgi 30 kunda kelgan o'quvchilar soni">
+      <div class="hero-trend-head"><span>Oxirgi 30 kun</span><b>${escapeHtml(String(points[last].present))}</b></div>
+      <div class="hero-trend-plot">
+      <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="heroTrendFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#3ee08f" stop-opacity="0.32"/><stop offset="1" stop-color="#3ee08f" stop-opacity="0"/>
+        </linearGradient></defs>
+        <path d="${area}" fill="url(#heroTrendFill)"/>
+        <path d="${line}" fill="none" stroke="#3ee08f" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <i class="hero-trend-dot" style="left:${((lastX / width) * 100).toFixed(1)}%;top:${((lastY / height) * 100).toFixed(1)}%"></i>
+      </div>
+      <div class="hero-trend-axis"><span>${escapeHtml(dayLabel(points[0].date))}</span><span>${escapeHtml(dayLabel(points[last].date))}</span></div>
+    </div>`;
+}
+
 function schoolStatsHtml(overview) {
   if (isCenterBoard(currentSchool)) return centerBoardHtml(overview);
   const stats = overview?.stats;
@@ -12319,9 +12360,12 @@ function schoolStatsHtml(overview) {
       : `<div class="hero-stat"><b>${value(stats?.lessons_today ?? 0)}</b><small>dars bugun</small></div>`;
   return `
     <div class="school-hero-label">Bugungi davomat</div>
-    <div class="school-hero-value">${stats ? (attendance === null || attendance === undefined ? "—" : attendance) : "…"}${
-      stats && attendance !== null && attendance !== undefined ? "<small>%</small>" : ""
-    }</div>
+    <div class="school-hero-row">
+      <div class="school-hero-value">${stats ? (attendance === null || attendance === undefined ? "—" : attendance) : "…"}${
+        stats && attendance !== null && attendance !== undefined ? "<small>%</small>" : ""
+      }</div>
+      ${attendanceTrendHtml(stats?.attendance_trend)}
+    </div>
     <div class="hero-stats school-hero-stats">
       <div class="hero-stat"><b>${value(stats?.students)}</b><small>o'quvchi</small></div>
       <div class="hero-stat"><b>${value(stats?.classes)}</b><small>sinf</small></div>
