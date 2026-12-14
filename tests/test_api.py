@@ -2543,16 +2543,15 @@ def test_davomat_matn_rasm_va_pdf():
     assert history[0]["lesson_start"] == "11:00" and history[0]["lesson_end"] == "11:45", history[0]
 
     text = client.get(f"/api/attendance/{attendance['id']}/text", headers=as_user(701)).json()["text"]
-    # Ota-onalar guruhiga — maktab shabloni: salom, sana va vaqt, guruh, dars, o'qituvchi, davomat soni
+    # Ota-onalar guruhiga — maktab shabloni: salom, sana va vaqt, guruh, dars, o'qituvchi, kelmaganlar ro'yxati
     assert text.startswith("Assalomu alaykum, hurmatli ota-onalar.\n\n📆 Sana: "), text
     assert " · 11:00–11:45\n📋 Guruh: 10/2\n📚 Dars: Ingliz tili\n👤 Aziza Karimova\n\n" in text, text
-    assert "Davomat: ✅ Bor: 0 · ❌ Yo'q: 1 · 🟡 Sababli: 0 · ⏰ Kechikdi: 0" in text, text
+    assert text.endswith("👤 Aziza Karimova\n\nDavomat:\n1. Фаррух Комилжонов"), text
 
     # Tahrirda dars vaqti o'zgaradi
     edited = client.put(f"/api/attendance/{attendance['id']}", json={"lesson_start": "12:00", "lesson_end": "12:45"},
                         headers=as_user(701)).json()
     assert (edited["lesson_start"], edited["lesson_end"]) == ("12:00", "12:45") and edited["updated_at"], edited
-    assert "❌ Yo'q:\n1. Фаррух Комилжонов" in text, text
 
     pdf = client.get(f"/api/attendance/{attendance['id']}/file", params={"format": "pdf"}, headers=as_user(701))
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")

@@ -23897,11 +23897,11 @@ def attendance_caption(context: dict) -> str:
 def attendance_text(context: dict) -> str:
     """
     Matn ko'rinishi — ota-onalar guruhiga (maktab shabloni): salom, sana va dars vaqti, guruh, fan,
-    o'qituvchi, davomat soni va faqat darsda BO'LMAGANLAR (yo'q, sababli, kechikkan).
+    o'qituvchi, keyin «Davomat:» va darsda BO'LMAGANLARning raqamli ro'yxati.
+    Kelmaganlar — faqat ism; sababli va kechikkanlar yonida qavsda belgisi.
     To'liq ro'yxat (borlar bilan) rasm va PDF'da bo'ladi.
     """
 
-    counts = context["counts"]
     lines = [
         "Assalomu alaykum, hurmatli ota-onalar.",
         "",
@@ -23910,26 +23910,19 @@ def attendance_text(context: dict) -> str:
     ]
     if context["subject"]:
         lines.append(f"📚 Dars: {context['subject']}")
-    lines += [
-        f"👤 {context['teacher_name']}",
-        "",
-        "Davomat: " + " · ".join(
-            f"{ATTENDANCE_LABELS[s][1]} {ATTENDANCE_LABELS[s][0]}: {counts.get(s, 0)}" for s in ATTENDANCE_LABELS
-        ),
+    lines += [f"👤 {context['teacher_name']}", "", "Davomat:"]
+
+    suffix = {"absent": "", "excused": " (sababli)", "late": " (kechikdi)"}
+    missing = [
+        f"{name}{suffix[status]}"
+        for status in ("absent", "excused", "late")
+        for name, mark_status in context["marks"]
+        if mark_status == status
     ]
-
-    missing_any = False
-    for status in ("absent", "excused", "late"):
-        names = [name for name, mark_status in context["marks"] if mark_status == status]
-        if not names:
-            continue
-        missing_any = True
-        label, icon = ATTENDANCE_LABELS[status]
-        lines += ["", f"{icon} {label}:"]
-        lines += [f"{index}. {name}" for index, name in enumerate(names, start=1)]
-
-    if not missing_any:
-        lines += ["", "✅ Hamma o'quvchi darsda."]
+    if missing:
+        lines += [f"{index}. {name}" for index, name in enumerate(missing, start=1)]
+    else:
+        lines.append("✅ Hamma o'quvchi darsda.")
     return "\n".join(lines)
 
 
