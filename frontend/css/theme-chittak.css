@@ -1263,47 +1263,33 @@ h2 {
 
 .tt-grid {
   width: 100%;
-  min-width: 420px;
+  margin-top: 0;
   border-collapse: separate;
-  /* gorizontal oraliq kattaroq: kunlar ustunlari bir-biridan ajrab tursin */
-  border-spacing: 14px 4px;
+  /* vertikal oraliq kattaroq: kunlar (qatorlar) bir-biridan ajrab tursin */
+  border-spacing: 4px 12px;
   table-layout: fixed;
 }
 
-/* Kunlar orasidagi vertikal ajratkich: oraliq o'rtasida ingichka chiziq */
-.tt-grid thead th + th,
-.tt-grid tbody tr:not(.tt-break) td {
+.tt-grid th,
+.tt-grid td {
+  border-bottom: none;
+}
+
+/* Kunlar orasidagi gorizontal ajratkich: qatorlar oralig'i o'rtasida ingichka chiziq */
+.tt-grid tbody tr + tr > * {
   position: relative;
 }
 
-.tt-grid thead th + th::before,
-.tt-grid tbody tr:not(.tt-break) td::before {
+.tt-grid tbody tr + tr > *::before {
   content: "";
   position: absolute;
-  top: -2px;
-  bottom: -2px;
-  left: -8px;
-  width: 1.5px;
+  top: -7px;
+  left: -2px;
+  right: -2px;
+  height: 1.5px;
   border-radius: 1px;
   background: var(--color-border);
   pointer-events: none;
-}
-
-/* Birinchi kun ustuni oldida (dars raqami bilan orasida) chiziq kerak emas */
-.tt-grid thead th:nth-child(2)::before,
-.tt-grid tbody tr:not(.tt-break) td:nth-child(2)::before {
-  display: none;
-}
-
-@media (max-width: 560px) {
-  .tt-grid {
-    border-spacing: 9px 4px;
-  }
-
-  .tt-grid thead th + th::before,
-  .tt-grid tbody tr:not(.tt-break) td::before {
-    left: -5.5px;
-  }
 }
 
 .tt-grid th {
@@ -1314,20 +1300,16 @@ h2 {
   padding: 4px 0;
 }
 
-.tt-grid thead th:first-child {
-  width: 50px;
+.tt-grid .tt-corner {
+  width: 48px;
 }
 
-.tt-grid th.is-today {
-  color: var(--green-deep);
+.tt-grid .tt-break-col {
+  width: 20px;
 }
 
 .tt-period {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--color-surface);
-  vertical-align: middle;
+  vertical-align: bottom;
 }
 
 .tt-period b {
@@ -1342,6 +1324,20 @@ h2 {
   font-weight: 600;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
+}
+
+/* Kun nomi — chapda, gorizontal aylantirganda ham ko'rinib tursin */
+.tt-day {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
+  vertical-align: middle;
+  font-size: 13px !important;
+}
+
+.tt-grid .tt-day.is-today {
+  color: var(--green-deep);
 }
 
 .tt-grid td {
@@ -1399,12 +1395,23 @@ button.tt-cell {
   color: var(--green-deep);
 }
 
-.tt-break td {
-  padding: 1px 0;
+/* Tanaffus — darslar orasidagi tor ustun, yozuvi tik */
+.tt-grid td.tt-break {
+  padding: 0;
+  text-align: center;
+  vertical-align: middle;
   font-size: 10.5px;
   font-weight: 700;
-  text-align: center;
   color: var(--color-text-muted);
+  background: var(--color-bg, #f4f8f5);
+  border-radius: 8px;
+}
+
+.tt-break span {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
 }
 
 .tt-plan {
