@@ -13738,7 +13738,7 @@ function scheduleClassPickerHtml(classes, currentId) {
   // 12 tadan kam sinf bo'lsa guruh shart emas — bitta ro'yxat
   if (classes.length < 12) {
     return `<div class="class-picker">
-      <div><label class="field-label" for="schedule-class">Sinf</label>
+      <div><label class="field-label" for="schedule-class">Guruh</label>
       <select id="schedule-class" data-schedule-class-select>${classes.map(option).join("")}</select></div>
     </div>`;
   }
