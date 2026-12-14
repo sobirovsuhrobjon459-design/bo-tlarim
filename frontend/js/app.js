@@ -5731,7 +5731,10 @@ async function renderClassTasksTab(schoolClass) {
   showPage(`
     <div data-class-tab="tasks">
       ${classHeader(schoolClass)}
-      <p class="section-label">ONLINE TOPSHIRIQLAR</p>
+      <div class="row-between" style="margin:0">
+        <p class="section-label" style="margin:0">ONLINE TOPSHIRIQLAR</p>
+        <button type="button" class="link-button" id="assignment-stats-button" hidden>📊 Statistika</button>
+      </div>
       <div id="class-assignments"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
     </div>
   `);
@@ -5788,6 +5791,11 @@ async function renderClassTasksTab(schoolClass) {
   box.querySelectorAll("[data-assignment]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderAssignmentDetail(schoolClass, Number(button.dataset.assignment))))
   );
+  const statsButton = document.getElementById("assignment-stats-button");
+  if (statsButton && data.assignments.length) {
+    statsButton.hidden = false;
+    statsButton.addEventListener("click", guarded(() => renderAssignmentStats(schoolClass)));
+  }
   document.getElementById("new-assignment-button")?.addEventListener("click", () => renderAssignmentForm(schoolClass, data.subjects));
   document.getElementById("library-assignment-button")?.addEventListener("click", guarded(() => openAssignmentLibrary(schoolClass)));
   document.getElementById("review-queue-button")?.addEventListener(
@@ -6272,10 +6280,206 @@ async function openAssignmentLibrary(schoolClass) {
   });
 }
 
+/*
+  📊 Vazifalar statistikasi (sinf yoki fan guruhi): /api/classes/{id}/assignments/stats
+    - Tepada: bajarilish %, o'rtacha ball %, qarzdorlar (muddati o'tgan 2+ vazifa), baho kutayotgan javoblar.
+    - Haftalar bo'yicha bajarilish (oxirgi 6 hafta) — sinf yaxshilanyaptimi yoki yo'q.
+    - «E'tibor kerak»: ko'p vazifa qoldirganlar. O'quvchilar ro'yxati (eng kami tepada) va o'quvchi × vazifa jadvali.
+    - Topshiriqlar: har birining bajarilishi va o'rtacha bali; bosilsa — topshiriq sahifasi.
+*/
+const ASSIGNMENT_CELL = {
+  done: { mark: "✓", label: "bajardi" },
+  late: { mark: "✓", label: "kechikib" },
+  wait: { mark: "⏳", label: "baho kutyapti" },
+  missed: { mark: "✗", label: "bajarmadi" },
+  open: { mark: "·", label: "muddati bor" },
+};
+
+function percentTone(value) {
+  if (value === null || value === undefined) return "";
+  return value >= 70 ? "is-good" : value >= 40 ? "is-mid" : "is-low";
+}
+
+function percentBar(value) {
+  return `<span class="ttoday-bar"><span style="width:${value || 0}%" class="${percentTone(value)}"></span></span>`;
+}
+
+async function renderAssignmentStats(schoolClass, subject = "") {
+  const data = await api(`/api/classes/${schoolClass.id}/assignments/stats${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`);
+  const sum = data.summary;
+  const pct = (value) => (value === null || value === undefined ? "—" : `${value}%`);
+  const tile = (value, label, tone) => `<div class="ttoday-tile ${tone}"><b>${value}</b><small>${label}</small></div>`;
+  const debtors = data.students.filter((row) => row.missed >= 2).sort((a, b) => b.missed - a.missed);
+  const byPercent = [...data.students].sort((a, b) => (a.percent ?? 101) - (b.percent ?? 101) || a.name.localeCompare(b.name));
+  const maxTrend = 100;
+
+  const studentRow = (row, note) => `
+    <div class="ttoday-group astat-row">
+      <span class="ttoday-group-head"><b>${escapeHtml(row.name)}</b><small>${escapeHtml(note)}</small></span>
+      ${percentBar(row.percent)}
+    </div>`;
+  const studentNote = (row) =>
+    [
+      `${row.done}/${row.total} bajardi`,
+      row.avg_score !== null ? `o'rtacha ${row.avg_score}%` : "",
+      row.late ? `${row.late} kechikkan` : "",
+      row.missed ? `${row.missed} qoldirgan` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  const matrix = data.assignments.length && data.students.length
+    ? `<div class="astat-matrix-wrap"><table class="astat-matrix">
+         <thead><tr><th class="astat-name">O'quvchi</th>${data.assignments
+           .map((item, index) => `<th><button type="button" data-stat-assignment="${item.id}" title="${escapeHtml(item.title)}">${index + 1}</button></th>`)
+           .join("")}<th>%</th></tr></thead>
+         <tbody>${data.students
+           .map(
+             (row) => `<tr><th class="astat-name">${escapeHtml(row.name)}</th>${row.cells
+               .map((cell) => {
+                 const info = ASSIGNMENT_CELL[cell.state];
+                 const text = cell.percent !== null ? cell.percent : info.mark;
+                 return `<td><span class="astat-cell is-${cell.state}${cell.late ? " is-late" : ""}" title="${info.label}${cell.late ? ", kechikib" : ""}">${text}</span></td>`;
+               })
+               .join("")}<td class="astat-total ${percentTone(row.percent)}">${pct(row.percent)}</td></tr>`
+           )
+           .join("")}</tbody>
+       </table></div>
+       <p class="astat-legend">
+         <span><i class="astat-cell is-done">✓</i> bajardi (raqam — ball %)</span>
+         <span><i class="astat-cell is-late">✓</i> kechikib</span>
+         <span><i class="astat-cell is-wait">⏳</i> baho kutyapti</span>
+         <span><i class="astat-cell is-missed">✗</i> bajarmadi</span>
+         <span><i class="astat-cell is-open">·</i> muddati bor</span>
+       </p>`
+    : "";
+
+  showPage(`
+    ${schoolPageHeader("Vazifalar statistikasi", "back-tasks")}
+    <p class="subtitle" style="margin:-6px 0 12px">${escapeHtml(data.class_name)} · oxirgi ${sum.assignments} ta topshiriq</p>
+    ${
+      data.subjects.length > 1
+        ? `<div class="astat-subjects">
+             <button type="button" class="astat-chip ${subject ? "" : "active"}" data-stat-subject="">Barchasi</button>
+             ${data.subjects
+               .map((name) => `<button type="button" class="astat-chip ${name === subject ? "active" : ""}" data-stat-subject="${escapeHtml(name)}">${escapeHtml(name)}</button>`)
+               .join("")}
+           </div>`
+        : ""
+    }
+    ${
+      !sum.assignments
+        ? `<div class="empty-state" style="padding:18px 8px"><p>Bu fan bo'yicha topshiriq yo'q.</p></div>`
+        : `
+    <div class="ttoday-tiles">
+      ${tile(pct(sum.completion), "bajarilish", "is-done")}
+      ${tile(pct(sum.avg_score), "o'rtacha ball", "is-students")}
+      ${tile(sum.debtors, "qarzdor o'quvchi", sum.debtors ? "is-review" : "is-clear")}
+      ${tile(sum.to_grade, "baho kutmoqda", sum.to_grade ? "is-review" : "is-clear")}
+    </div>
+
+    ${
+      data.trend.length > 1
+        ? `<p class="section-label">HAFTALAR BO'YICHA BAJARILISH</p>
+           <div class="astat-trend">${data.trend
+             .map(
+               (week) => `
+                 <div class="astat-trend-col" title="${week.tasks} ta topshiriq">
+                   <small>${pct(week.percent)}</small>
+                   <span class="astat-trend-bar ${percentTone(week.percent)}" style="height:${Math.max(4, ((week.percent || 0) * 100) / maxTrend)}%"></span>
+                   <small>${escapeHtml(plainDate(week.week).slice(0, 5))}</small>
+                 </div>`
+             )
+             .join("")}</div>`
+        : ""
+    }
+
+    ${
+      debtors.length
+        ? `<p class="section-label">E'TIBOR KERAK: KO'P VAZIFA QOLDIRGANLAR${debtors.length > 5 ? ` (${debtors.length} tadan 5 tasi)` : ""}</p>
+           <div class="ttoday-groups">${debtors.slice(0, 5).map((row) => studentRow(row, `${row.missed} ta vazifani bajarmagan · ${pct(row.percent)} bajarilish`)).join("")}</div>`
+        : ""
+    }
+
+    ${
+      matrix
+        ? `<div class="row-between" style="margin:16px 0 6px">
+             <p class="section-label" style="margin:0">O'QUVCHILAR</p>
+             <div class="choice-toggle" id="astat-view" style="margin:0">
+               <button type="button" class="active" data-view="list">Ro'yxat</button>
+               <button type="button" data-view="table">Jadval</button>
+             </div>
+           </div>
+           <div id="astat-list" class="ttoday-groups">${byPercent.map((row) => studentRow(row, studentNote(row))).join("")}</div>
+           <div id="astat-table" hidden>${matrix}</div>`
+        : ""
+    }
+
+    <p class="section-label" style="margin-top:16px">TOPSHIRIQLAR</p>
+    <div class="ttoday-groups">${[...data.assignments]
+      .reverse()
+      .map((item) => {
+        const number = data.assignments.indexOf(item) + 1;
+        const note = [
+          `${item.submitted}/${item.students} topshirdi`,
+          item.avg_score !== null ? `o'rtacha ${item.avg_score}%` : "",
+          item.late ? `${item.late} kechikkan` : "",
+          item.to_grade ? `${item.to_grade} baho kutyapti` : "",
+          assignmentDueText(item),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return `
+          <button type="button" class="ttoday-group astat-row" data-stat-assignment="${item.id}">
+            <span class="ttoday-group-head"><b>${number}. ${escapeHtml(item.title)}</b><small>${escapeHtml(note)}</small></span>
+            ${percentBar(item.percent)}
+          </button>`;
+      })
+      .join("")}</div>`
+    }
+  `);
+  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  document.querySelectorAll("[data-stat-subject]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderAssignmentStats(schoolClass, button.dataset.statSubject)))
+  );
+  document.querySelectorAll("[data-stat-assignment]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderAssignmentDetail(schoolClass, Number(button.dataset.statAssignment))))
+  );
+  document.querySelectorAll("#astat-view [data-view]").forEach((button) =>
+    button.addEventListener("click", () => {
+      document.querySelectorAll("#astat-view [data-view]").forEach((item) => item.classList.toggle("active", item === button));
+      document.getElementById("astat-list").hidden = button.dataset.view !== "list";
+      document.getElementById("astat-table").hidden = button.dataset.view !== "table";
+    })
+  );
+}
+
 async function renderAssignmentDetail(schoolClass, assignmentId) {
   const data = await api(`/api/assignments/${assignmentId}`);
   const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
   const submitted = data.students.filter((item) => item.submitted).length;
+  const missing = data.students.filter((item) => !item.submitted);
+  const late = data.students.filter((item) => item.late).length;
+  const scored = data.students.filter((item) => item.score !== null && item.score !== undefined);
+  const avgScore = scored.length && data.points
+    ? Math.round((scored.reduce((total, item) => total + item.score, 0) * 100) / (scored.length * data.points))
+    : null;
+  const donePercent = data.students.length ? Math.round((submitted * 100) / data.students.length) : null;
+  const summary = data.students.length
+    ? `<div class="panel" style="padding:12px 14px;margin-bottom:10px">
+         <div class="row-between" style="margin:0 0 6px"><b>${donePercent}% bajardi</b>
+           <small class="subtitle" style="margin:0">${[
+             avgScore !== null ? `o'rtacha ball ${avgScore}%` : "",
+             late ? `${late} kechikkan` : "",
+           ].filter(Boolean).join(" · ")}</small></div>
+         ${percentBar(donePercent)}
+         ${
+           missing.length
+             ? `<p class="subtitle" style="margin:8px 0 0"><b>Topshirmagan (${missing.length}):</b> ${missing.map((item) => escapeHtml(item.name)).join(", ")}</p>`
+             : `<p class="subtitle" style="margin:8px 0 0">🎉 Hamma topshirdi</p>`
+         }
+       </div>`
+    : "";
   const rows = data.students
     .map((item) => {
       let state;
@@ -6310,6 +6514,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
     }<br>Bergan: ${escapeHtml(data.teacher_name)}</p>
     <div class="card" style="cursor:default;display:block;white-space:pre-wrap">${preview}</div>
     <p class="section-label" style="margin-top:14px">O'QUVCHILAR (${submitted}/${data.students.length} topshirdi)</p>
+    ${summary}
     <div class="panel" style="padding:4px 0">${rows || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
     <button class="btn btn-ghost" id="assignment-copy" style="margin-top:16px">📋 Boshqa sinfga ham berish</button>
     ${data.can_edit ? `<button class="btn btn-ghost danger-text" id="assignment-delete" style="margin-top:8px">🗑 Topshiriqni o'chirish</button>` : ""}
