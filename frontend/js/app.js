@@ -13731,35 +13731,32 @@ function scheduleClassGroups(classes) {
   return groups;
 }
 
+// Sinf tanlash — ro'yxatdan o'tishdagi viloyat → tuman kabi ikkita ochiluvchi ro'yxat: guruh → sinf
 function scheduleClassPickerHtml(classes, currentId) {
-  const chip = (item) =>
-    `<button type="button" class="class-chip${item.id === currentId ? " active" : ""}" data-schedule-class="${item.id}">${
-      item.star ? "⭐ " : ""
-    }${escapeHtml(item.name)}</button>`;
-  // 12 tadan kam sinf bo'lsa guruhlash shart emas
-  if (classes.length < 12) return `<div class="class-chips">${classes.map(chip).join("")}</div>`;
+  const option = (item) =>
+    `<option value="${item.id}"${item.id === currentId ? " selected" : ""}>${item.star ? "⭐ " : ""}${escapeHtml(item.name)}</option>`;
+  // 12 tadan kam sinf bo'lsa guruh shart emas — bitta ro'yxat
+  if (classes.length < 12) {
+    return `<div class="class-picker">
+      <div><label class="field-label" for="schedule-class">Sinf</label>
+      <select id="schedule-class" data-schedule-class-select>${classes.map(option).join("")}</select></div>
+    </div>`;
+  }
   const groups = scheduleClassGroups(classes);
   const open = groups.find((group) => group.key !== "star" && group.items.some((item) => item.id === currentId)) || groups[0];
-  return `
-    <div class="class-chips class-groups">
-      ${groups
-        .map(
-          (group) =>
-            `<button type="button" class="class-chip is-group${group === open ? " active" : ""}" data-class-group="${escapeHtml(group.key)}"${
-              group.items.length === 1 ? ` data-only-class="${group.items[0].id}"` : ""
-            }>${escapeHtml(group.label)}${group.items.length > 1 ? ` <small>${group.items.length}</small>` : ""}</button>`
-        )
-        .join("")}
-    </div>
-    ${groups
-      .filter((group) => group.items.length > 1)
+  return `<div class="class-picker is-pair">
+    <div><label class="field-label" for="schedule-group">Guruh</label>
+    <select id="schedule-group" data-schedule-group-select>${groups
       .map(
         (group) =>
-          `<div class="class-chips class-group-items" data-group-classes="${escapeHtml(group.key)}"${group === open ? "" : " hidden"}>${group.items
-            .map(chip)
-            .join("")}</div>`
+          `<option value="${escapeHtml(group.key)}"${group === open ? " selected" : ""}>${
+            group.key === "star" ? "⭐ Mening sinflarim" : escapeHtml(group.label)
+          }</option>`
       )
-      .join("")}`;
+      .join("")}</select></div>
+    <div><label class="field-label" for="schedule-class">Sinf</label>
+    <select id="schedule-class" data-schedule-class-select>${open.items.map(option).join("")}</select></div>
+  </div>`;
 }
 
 const SCHEDULE_VIEWS = [
@@ -13914,21 +13911,26 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
   `);
   wireSchoolSubPage();
   document.querySelector('[data-school-tab="schedule"]').addEventListener(
+    "change",
+    guarded(async (event) => {
+      if (event.target.matches("[data-schedule-class-select]")) return renderSchedule("classes", Number(event.target.value));
+      if (!event.target.matches("[data-schedule-group-select]")) return;
+      // Guruh tanlansa — sinf ro'yxati shu guruh sinflari bilan to'ladi (viloyat → tumanlar kabi)
+      const group = scheduleClassGroups(await attendanceClassChoices()).find((item) => item.key === event.target.value);
+      if (!group) return;
+      if (group.items.length === 1) return renderSchedule("classes", group.items[0].id);
+      const classSelect = document.querySelector("[data-schedule-class-select]");
+      classSelect.innerHTML =
+        `<option value="" selected disabled>Sinfni tanlang</option>` +
+        group.items.map((item) => `<option value="${item.id}">${item.star ? "⭐ " : ""}${escapeHtml(item.name)}</option>`).join("");
+      classSelect.focus();
+    })
+  );
+  document.querySelector('[data-school-tab="schedule"]').addEventListener(
     "click",
     guarded(async (event) => {
       const tab = event.target.closest("[data-schedule-view]");
       if (tab && tab.dataset.scheduleView !== view) return renderSchedule(tab.dataset.scheduleView);
-      const group = event.target.closest("[data-class-group]");
-      if (group) {
-        if (group.dataset.onlyClass) return renderSchedule("classes", Number(group.dataset.onlyClass));
-        document.querySelectorAll("[data-class-group]").forEach((item) => item.classList.toggle("active", item === group));
-        document.querySelectorAll("[data-group-classes]").forEach((row) => {
-          row.hidden = row.dataset.groupClasses !== group.dataset.classGroup;
-        });
-        return;
-      }
-      const chip = event.target.closest("[data-schedule-class]");
-      if (chip) return renderSchedule("classes", Number(chip.dataset.scheduleClass));
       const roomDay = event.target.closest("[data-room-day]");
       if (roomDay) {
         roomsDay = Number(roomDay.dataset.roomDay);
