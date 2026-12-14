@@ -10570,7 +10570,14 @@ async function renderPupilHome() {
       ${resultsHtml}`;
   };
 
-  const subjectsTabHtml = subjectList.length
+  // 📚 So'z banki — Reading matnlaridan qo'shilgan so'zlar va mashq
+  const wordBankHtml = `
+    <button type="button" class="wb-entry" id="pupil-word-bank">
+      <span class="wb-entry-icon">📚</span>
+      <span class="subj-task-text"><b>So'z bankim</b><small>${me.word_count ? `${me.word_count} ta so'z · mashq qilish` : "Reading matnidagi notanish so'zlar shu yerga yig'iladi"}</small></span>
+      <span aria-hidden="true">›</span>
+    </button>`;
+  const subjectsTabHtml = (subjectList.length || me.word_count ? wordBankHtml : "") + (subjectList.length
     ? `${focusHtml}
        ${lessonsHtml}
        ${
@@ -10586,7 +10593,7 @@ async function renderPupilHome() {
          <span style="font-size:26px">📚</span>
          <b>Fanlaringiz hali belgilanmagan</b>
          <small>Kurator belgilagach, har bir fan shu yerda alohida plitka bo'lib chiqadi.</small>
-       </div>`;
+       </div>`);
 
   // 👤 Ma'lumotlar — G'oyalar: maktab ilovalari (kun tanlanadigan dars jadvali, tanaffuslar, «hozir» darsi),
   // Google/Apple profil sahifalari (to'ldirilganlik, bosiladigan telefon). Ma'lumotlarni faqat xodimlar
@@ -11272,6 +11279,7 @@ async function renderPupilHome() {
       document.querySelector(".student-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" });
     })
   );
+  document.getElementById("pupil-word-bank")?.addEventListener("click", guarded(() => renderPupilWordBank()));
   const bindPupilAssignments = (root) =>
     root.querySelectorAll("[data-pupil-assignment]").forEach((button) =>
       button.addEventListener("click", guarded(() => renderPupilAssignment(Number(button.dataset.pupilAssignment))))
@@ -11578,7 +11586,17 @@ async function renderPupilAssignment(assignmentId, mode = "") {
         : "";
     mainHtml = `
       ${media ? `<div style="margin-top:16px">${media}</div>` : ""}
-      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">${data.kind === "reading" ? "MATN" : "IZOH"}</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
+      ${
+        data.body
+          ? data.kind === "reading"
+            ? `<div class="row-between" style="margin:16px 2px 8px">
+                 <p class="section-label" style="margin:0">MATN</p>
+                 <small class="subtitle" style="margin:0">👆 so'zga bosing — tarjimasi</small>
+               </div>
+               <div class="asg-text" id="reading-text">${readingTextHtml(data.body)}</div>`
+            : `<p class="section-label" style="margin:16px 2px 8px">IZOH</p><div class="asg-text">${escapeHtml(data.body)}</div>`
+          : ""
+      }
       ${
         data.questions.length
           ? `<p class="section-label" style="margin:18px 2px 8px">SAVOLLAR (${data.questions.length})${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
@@ -11591,12 +11609,23 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     <div class="page-header">
       <button class="back-button" type="button" data-action="assignment-back" style="margin:0">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(kind.label)}</h2>
+      ${data.kind === "reading" ? `<button class="back-button" type="button" id="open-word-bank" aria-label="So'z bankim" title="So'z bankim" style="margin:0">📚</button>` : ""}
     </div>
     ${heroHtml}
     ${resultHtml}
     ${mainHtml}
   `);
   document.querySelector('[data-action="assignment-back"]').addEventListener("click", guarded(renderPupilHome));
+  if (data.kind === "reading") {
+    const backHere = () => renderPupilAssignment(data.id);
+    const glossary = data.glossary || {};
+    document.getElementById("open-word-bank").addEventListener("click", guarded(() => renderPupilWordBank({ back: backHere })));
+    document.getElementById("reading-text")?.addEventListener("click", (event) => {
+      const token = event.target.closest("[data-w]");
+      if (token) openWordSheet(token.dataset.w, { assignmentId: data.id, token, glossary, onBank: () => renderPupilWordBank({ back: backHere }) });
+    });
+    pupilApi("/api/pupil/words").then((result) => markSavedReadingWords(result.words)).catch(() => {});
+  }
   document.getElementById("assignment-video-open")?.addEventListener("click", () => openExternalLink(data.video_url));
 
   // Progress: nechta savolga javob berildi (yoki yozilgan belgi soni)
@@ -11791,6 +11820,367 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   };
   document.querySelectorAll("[data-vocab-mode]").forEach((button) => button.addEventListener("click", () => setMode(button.dataset.vocabMode)));
   setMode(mode === "quiz" ? "quiz" : "cards");
+}
+
+/* --- 📚 So'z banki: Reading matnidagi so'zga bosilsa — tarjima (Google Translate) va izohlar; o'quvchi so'zni
+   bankiga qo'shadi va «So'z bankim» sahifasida mashq qiladi. G'oyalar: Kindle / Google Play Books (so'zga bosish
+   — lug'at oynasi), LingQ (bankdagi so'zlar matnda belgilanadi), Quizlet / Anki (kartochka «bildim / bilmadim»,
+   Leitner darajalari), Duolingo (javobdan keyin darhol to'g'ri/xato rangi). */
+
+// Matnni so'zlarga bo'ladi: lotin harfli har bir so'z bosiladigan <span> bo'ladi (qolgani — oddiy matn)
+function readingTextHtml(text) {
+  return String(text || "")
+    .split(/([A-Za-z][A-Za-z'’]*(?:-[A-Za-z]+)*)/)
+    .map((part, index) => (index % 2 ? `<span class="rw" data-w="${escapeHtml(part)}">${escapeHtml(part)}</span>` : escapeHtml(part)))
+    .join("");
+}
+
+function wordKey(word) {
+  return String(word || "")
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/^[^a-z]+|[^a-z]+$/g, "")
+    .replace(/'s$/, "");
+}
+
+// 🔊 Talaffuz — brauzerning o'z ovozi (internet va kalit kerak emas)
+function speakWord(word) {
+  if (!("speechSynthesis" in window)) {
+    showToast("Bu qurilmada ovoz chiqarib o'qish yo'q");
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(word);
+  utterance.lang = "en-US";
+  utterance.rate = 0.9;
+  window.speechSynthesis.speak(utterance);
+}
+
+const WORD_POS_LABELS = { noun: "ot", verb: "fe'l", adjective: "sifat", adverb: "ravish", pronoun: "olmosh", preposition: "predlog", conjunction: "bog'lovchi", interjection: "undov" };
+
+function wordDefinitionsHtml(definitions, limit = 6) {
+  if (!definitions?.length) return `<p class="subtitle" style="margin:4px 0 0">Inglizcha izohi topilmadi.</p>`;
+  return `<ol class="wb-defs">${definitions
+    .slice(0, limit)
+    .map(
+      (item) => `
+        <li>
+          ${item.pos ? `<i class="wb-pos">${escapeHtml(item.pos)}${WORD_POS_LABELS[item.pos] ? ` · ${WORD_POS_LABELS[item.pos]}` : ""}</i>` : ""}
+          <span>${escapeHtml(item.definition)}</span>
+          ${item.example ? `<small>“${escapeHtml(item.example)}”</small>` : ""}
+        </li>`
+    )
+    .join("")}</ol>`;
+}
+
+// Bankdagi so'zlar (so'z → id): Reading matnida belgilanadi (yashil tagi chiziq) va oynada «So'z bankida» chiqadi
+const savedWordIds = new Map();
+
+function markSavedReadingWords(words) {
+  savedWordIds.clear();
+  words.forEach((item) => savedWordIds.set(item.word, item.id));
+  document.querySelectorAll("#reading-text [data-w]").forEach((token) => token.classList.toggle("is-saved", savedWordIds.has(wordKey(token.dataset.w))));
+}
+
+// glossary — topshiriq bilan kelgan tayyor lug'at (o'qituvchi yuklaganda bir marta tarjima qilingan). So'z unda
+// bo'lsa — serverga so'rov ketmaydi, oyna darhol ochiladi.
+async function openWordSheet(rawWord, { assignmentId = null, token = null, onBank = null, glossary = null } = {}) {
+  const word = wordKey(rawWord);
+  if (!word) return;
+  document.querySelectorAll("#reading-text .rw.is-active").forEach((item) => item.classList.remove("is-active"));
+  token?.classList.add("is-active");
+  const { sheet, close } = openSheet(
+    `<div id="wb-sheet-body"><div class="wb-sheet-head"><div><h3 class="wb-word">${escapeHtml(word)}</h3></div></div>
+       <p class="subtitle" style="margin:8px 0 14px">⏳ Tarjima qilinmoqda…</p></div>`,
+    { onClose: () => token?.classList.remove("is-active") }
+  );
+  let data = glossary?.[word] ? { ...glossary[word], word, saved_id: savedWordIds.get(word) || null } : null;
+  try {
+    data ||= await pupilApi(`/api/pupil/words/lookup?word=${encodeURIComponent(word)}`);
+    if (glossary && !glossary[word]) glossary[word] = data; // shu sahifada qayta bosilsa — so'rovsiz
+  } catch (error) {
+    if (error.handled) return close();
+    sheet.querySelector("#wb-sheet-body").innerHTML = `
+      <div class="wb-sheet-head"><div><h3 class="wb-word">${escapeHtml(word)}</h3></div></div>
+      <p class="subtitle" style="margin:8px 0 14px">😕 ${escapeHtml(error.message)}</p>
+      <button class="btn btn-ghost" data-sheet-close style="margin:0">Yopish</button>`;
+    sheet.querySelector("[data-sheet-close]").addEventListener("click", close);
+    return;
+  }
+  const draw = () => {
+    sheet.querySelector("#wb-sheet-body").innerHTML = `
+      <div class="wb-sheet-head">
+        <div style="min-width:0">
+          <h3 class="wb-word">${escapeHtml(data.word)}</h3>
+          ${data.phonetic ? `<small class="wb-phon">${escapeHtml(data.phonetic)}</small>` : ""}
+        </div>
+        <button type="button" class="wb-speak" id="wb-speak" aria-label="Talaffuz">🔊</button>
+      </div>
+      <p class="wb-translation">${escapeHtml(data.translation || "—")}</p>
+      ${data.alternatives?.length ? `<p class="wb-alts">Boshqa ma'nolari: ${data.alternatives.map(escapeHtml).join(", ")}</p>` : ""}
+      <p class="section-label" style="margin:14px 2px 6px">INGLIZCHA IZOHI</p>
+      ${wordDefinitionsHtml(data.definitions, 4)}
+      ${
+        data.saved_id
+          ? `<button class="btn btn-ghost" id="wb-open-bank" style="margin:14px 0 0">✓ So'z bankida · ochish</button>`
+          : data.translation
+            ? `<button class="btn" id="wb-add" style="margin:14px 0 0">➕ So'z bankiga qo'shish</button>`
+            : ""
+      }`;
+    sheet.querySelector("#wb-speak").addEventListener("click", () => speakWord(data.word));
+    sheet.querySelector("#wb-open-bank")?.addEventListener("click", () => {
+      close();
+      if (onBank) guarded(onBank)();
+    });
+    sheet.querySelector("#wb-add")?.addEventListener(
+      "click",
+      guarded(async () => {
+        const saved = await pupilApi("/api/pupil/words", { method: "POST", body: { word: data.word, assignment_id: assignmentId } });
+        data.saved_id = saved.id;
+        savedWordIds.set(data.word, saved.id);
+        document.querySelectorAll("#reading-text [data-w]").forEach((item) => {
+          if (wordKey(item.dataset.w) === data.word) item.classList.add("is-saved");
+        });
+        showToast("📚 So'z bankiga qo'shildi");
+        draw();
+      })
+    );
+  };
+  draw();
+}
+
+let wordBankMode = "list";
+
+async function renderPupilWordBank({ back = null, mode = wordBankMode } = {}) {
+  let data;
+  try {
+    data = await pupilApi("/api/pupil/words");
+  } catch (error) {
+    if (error.handled) return;
+    throw error;
+  }
+  wordBankMode = mode;
+  const words = data.words;
+  const goBack = back || renderPupilHome;
+  const learning = words.length - data.learned;
+  showPage(`
+    <div class="page-header">
+      <button class="back-button" type="button" id="wb-back" style="margin:0">←</button>
+      <h2 style="margin:0;flex:1">So'z bankim</h2>
+    </div>
+    <div class="wb-stats">
+      <div><b>${words.length}</b><small>so'z</small></div>
+      <div><b>${learning}</b><small>o'rganilmoqda</small></div>
+      <div class="is-good"><b>${data.learned}</b><small>yodlangan</small></div>
+    </div>
+    ${
+      words.length
+        ? `<div class="subj-filter" style="margin:14px 0 12px">
+             <button type="button" class="${mode === "list" ? "active" : ""}" data-wb-mode="list">📋 So'zlar</button>
+             <button type="button" class="${mode === "cards" ? "active" : ""}" data-wb-mode="cards">🃏 Kartochka</button>
+             <button type="button" class="${mode === "quiz" ? "active" : ""}" data-wb-mode="quiz">✍️ Sinov</button>
+           </div>
+           <div id="wb-area"></div>`
+        : `<div class="subj-empty" style="margin-top:14px">
+             <span style="font-size:26px">📚</span>
+             <b>So'z bankingiz hali bo'sh</b>
+             <small>Reading topshirig'ida notanish so'zga bosing va «➕ So'z bankiga qo'shish»ni tanlang. So'zlar shu yerda to'planadi va ularni mashq qilasiz.</small>
+           </div>`
+    }
+  `);
+  document.getElementById("wb-back").addEventListener("click", guarded(goBack));
+  if (!words.length) return;
+  const area = document.getElementById("wb-area");
+  const reopen = (next) => renderPupilWordBank({ back, mode: next });
+  const review = (word, correct) =>
+    pupilApi(`/api/pupil/words/${word.id}/review`, { method: "POST", body: { correct } })
+      .then((result) => Object.assign(word, result))
+      .catch(() => {});
+  // Mashq tartibi: avval kam yodlanganlar (daraja past), bir xil darajadagilar aralash
+  const practiceOrder = () => shuffled(words).sort((a, b) => a.box - b.box);
+  const boxDots = (word) =>
+    `<span class="wb-box" title="Yodlash darajasi: ${word.box}/5">${[1, 2, 3, 4, 5].map((step) => `<i class="${step <= word.box ? "on" : ""}"></i>`).join("")}</span>`;
+
+  const showList = () => {
+    area.innerHTML = `<div class="res-list">${words
+      .map(
+        (word) => `
+          <details class="wb-item">
+            <summary class="res-row">
+              <span class="subj-task-text"><b>${escapeHtml(word.word)}</b><small>${escapeHtml(word.translation)}</small></span>
+              ${word.learned ? `<span class="att-pill is-present">✓ yodlangan</span>` : boxDots(word)}
+            </summary>
+            <div class="wb-item-body">
+              <div class="row-between" style="gap:8px">
+                <small class="wb-phon">${escapeHtml(word.phonetic || "")}</small>
+                <button type="button" class="wb-speak" data-wb-speak="${escapeHtml(word.word)}" aria-label="Talaffuz">🔊</button>
+              </div>
+              ${word.alternatives?.length ? `<p class="wb-alts">Boshqa ma'nolari: ${word.alternatives.map(escapeHtml).join(", ")}</p>` : ""}
+              ${wordDefinitionsHtml(word.definitions)}
+              <div class="row-between" style="margin-top:10px">
+                <small class="subtitle" style="margin:0">✓ ${word.correct} · ✕ ${word.wrong}</small>
+                <button type="button" class="btn btn-ghost" data-wb-delete="${word.id}" style="margin:0;width:auto;padding:8px 12px;font-size:14px">🗑 O'chirish</button>
+              </div>
+            </div>
+          </details>`
+      )
+      .join("")}</div>`;
+    area.querySelectorAll("[data-wb-speak]").forEach((button) => button.addEventListener("click", () => speakWord(button.dataset.wbSpeak)));
+    area.querySelectorAll("[data-wb-delete]").forEach((button) =>
+      button.addEventListener(
+        "click",
+        guarded(async () => {
+          const word = words.find((item) => item.id === Number(button.dataset.wbDelete));
+          if (!(await askConfirm(`«${word.word}» so'zini so'z bankidan o'chirasizmi?`))) return;
+          await pupilApi(`/api/pupil/words/${word.id}`, { method: "DELETE" });
+          showToast("O'chirildi");
+          await reopen("list");
+        })
+      )
+    );
+  };
+
+  const showCards = () => {
+    const order = practiceOrder();
+    let index = 0;
+    let known = 0;
+    let flipped = false;
+    const draw = () => {
+      if (index >= order.length) {
+        area.innerHTML = `
+          <div class="subj-empty">
+            <span style="font-size:30px">🎉</span>
+            <b>${order.length} ta kartochka ko'rildi</b>
+            <small>Bildingiz: ${known} ta · bilmadingiz: ${order.length - known} ta</small>
+          </div>
+          <button class="btn" id="wb-again" style="margin-top:12px">🔁 Yana bir bor</button>
+          <button class="btn btn-ghost" id="wb-to-quiz" style="margin-top:8px">✍️ Sinovga o'tish</button>`;
+        area.querySelector("#wb-again").addEventListener("click", guarded(() => reopen("cards")));
+        area.querySelector("#wb-to-quiz").addEventListener("click", guarded(() => reopen("quiz")));
+        return;
+      }
+      const word = order[index];
+      area.innerHTML = `
+        <div class="asg-bar-track asg-cards-track"><i style="width:${Math.round((index / order.length) * 100)}%"></i></div>
+        <button type="button" class="asg-flip wb-flip ${flipped ? "is-flipped" : ""}" id="wb-card" aria-label="Kartochkani aylantirish">
+          <span class="asg-flip-inner">
+            <span class="asg-flip-face"><b>${escapeHtml(word.word)}</b><small>${escapeHtml(word.phonetic || "bosing — tarjimasini ko'rish")}</small></span>
+            <span class="asg-flip-face is-back"><b>${escapeHtml(word.translation)}</b><small>${escapeHtml(word.definitions?.[0]?.definition || "tarjimasi")}</small></span>
+          </span>
+        </button>
+        <div class="row-between" style="gap:8px;margin-top:12px">
+          <button class="btn btn-ghost" id="wb-no" style="margin:0">😕 Bilmadim</button>
+          <button type="button" class="wb-speak" id="wb-card-speak" aria-label="Talaffuz">🔊</button>
+          <button class="btn" id="wb-yes" style="margin:0">✅ Bildim</button>
+        </div>
+        <p class="subtitle" style="text-align:center;margin:10px 0 0">${index + 1} / ${order.length}</p>`;
+      area.querySelector("#wb-card").addEventListener("click", () => {
+        flipped = !flipped;
+        area.querySelector("#wb-card").classList.toggle("is-flipped", flipped);
+      });
+      area.querySelector("#wb-card-speak").addEventListener("click", () => speakWord(word.word));
+      const answer = (correct) => {
+        review(word, correct);
+        if (correct) known += 1;
+        index += 1;
+        flipped = false;
+        draw();
+      };
+      area.querySelector("#wb-yes").addEventListener("click", () => answer(true));
+      area.querySelector("#wb-no").addEventListener("click", () => answer(false));
+    };
+    draw();
+  };
+
+  const showQuiz = () => {
+    if (words.length < 4) {
+      area.innerHTML = `
+        <div class="subj-empty">
+          <span style="font-size:26px">✍️</span>
+          <b>Sinov uchun kamida 4 ta so'z kerak</b>
+          <small>Hozir ${words.length} ta. Reading matnlaridan yana so'z qo'shing — hozircha kartochkalar bilan mashq qiling.</small>
+        </div>`;
+      return;
+    }
+    const translations = [...new Set(words.map((item) => item.translation))];
+    const questions = practiceOrder()
+      .slice(0, 10)
+      .map((word) => {
+        // Yarmi «so'z → tarjima», izohi borlarining bir qismi «inglizcha izoh → so'z»
+        const definition = word.definitions?.find((item) => !new RegExp(`\\b${word.word}\\b`, "i").test(item.definition))?.definition;
+        if (definition && Math.random() < 0.4) {
+          const others = shuffled(words.filter((item) => item.id !== word.id).map((item) => item.word)).slice(0, 3);
+          return { word, prompt: definition, small: "Bu qaysi so'z?", answer: word.word, options: shuffled([word.word, ...others]) };
+        }
+        const others = shuffled(translations.filter((item) => item !== word.translation)).slice(0, 3);
+        return { word, prompt: word.word, small: "Tarjimasini tanlang", answer: word.translation, options: shuffled([word.translation, ...others]) };
+      });
+    let index = 0;
+    let score = 0;
+    const draw = () => {
+      if (index >= questions.length) {
+        const percent = Math.round((score / questions.length) * 100);
+        area.innerHTML = `
+          <div class="subj-empty">
+            <span style="font-size:30px">${percent >= 80 ? "🏆" : percent >= 50 ? "👍" : "💪"}</span>
+            <b>${score} / ${questions.length} to'g'ri</b>
+            <small>${percent >= 80 ? "Zo'r! So'zlarni yaxshi bilasiz." : "Xato qilingan so'zlar keyingi mashqda birinchi chiqadi."}</small>
+          </div>
+          <button class="btn" id="wb-again" style="margin-top:12px">🔁 Yana sinov</button>`;
+        area.querySelector("#wb-again").addEventListener("click", guarded(() => reopen("quiz")));
+        return;
+      }
+      const question = questions[index];
+      area.innerHTML = `
+        <div class="asg-bar-track asg-cards-track"><i style="width:${Math.round((index / questions.length) * 100)}%"></i></div>
+        <div class="asg-question">
+          <small class="subtitle" style="margin:0">${index + 1} / ${questions.length} · ${question.small}</small>
+          <p class="wb-quiz-prompt ${question.prompt.length > 40 ? "is-long" : ""}">${escapeHtml(question.prompt)}</p>
+          <div class="asg-options">
+            ${question.options
+              .map(
+                (option, optionIndex) => `
+                  <button type="button" class="asg-option" data-wb-option="${optionIndex}">
+                    <span class="asg-letter">${"ABCD"[optionIndex]}</span><span class="asg-option-text">${escapeHtml(option)}</span>
+                  </button>`
+              )
+              .join("")}
+          </div>
+        </div>
+        <button class="btn" id="wb-next" style="margin-top:12px" hidden>Keyingi ›</button>`;
+      area.querySelectorAll("[data-wb-option]").forEach((button) =>
+        button.addEventListener("click", () => {
+          if (area.querySelector(".asg-option.is-right")) return; // javob berilgan
+          const picked = question.options[Number(button.dataset.wbOption)];
+          const correct = picked === question.answer;
+          if (correct) score += 1;
+          review(question.word, correct);
+          area.querySelectorAll("[data-wb-option]").forEach((item) => {
+            const value = question.options[Number(item.dataset.wbOption)];
+            if (value === question.answer) item.classList.add("is-right");
+            else if (item === button) item.classList.add("is-wrong");
+          });
+          if (question.prompt !== question.word.word) speakWord(question.word.word);
+          area.querySelector("#wb-next").hidden = false;
+        })
+      );
+      area.querySelector("#wb-next").addEventListener("click", () => {
+        index += 1;
+        draw();
+      });
+    };
+    draw();
+  };
+
+  const setMode = (next) => {
+    wordBankMode = next;
+    document.querySelectorAll("[data-wb-mode]").forEach((button) => button.classList.toggle("active", button.dataset.wbMode === next));
+    if (next === "cards") showCards();
+    else if (next === "quiz") showQuiz();
+    else showList();
+  };
+  document.querySelectorAll("[data-wb-mode]").forEach((button) => button.addEventListener("click", () => setMode(button.dataset.wbMode)));
+  setMode(mode);
 }
 
 // 🏫 Sinf → "🔑 Ilovaga kirish": o'quvchilarning login va parollari (kurator va rahbariyat)

@@ -6125,3 +6125,50 @@ b.qg-cell.g2 { background: #dc2626; }
   padding-left: 10px;
   padding-right: 10px;
 }
+
+/* ---------- So'z banki: Reading matnidagi so'zga bosish, lug'at oynasi, «So'z bankim» ---------- */
+.rw { cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; }
+.rw:active, .rw.is-active { background: rgba(0, 168, 68, 0.18); }
+.rw.is-saved { text-decoration: underline 2px rgba(0, 168, 68, 0.55); text-underline-offset: 3px; }
+.wb-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.wb-word { margin: 0; font-size: 26px; font-weight: 800; overflow-wrap: anywhere; }
+.wb-phon { color: var(--color-text-muted); font-size: 14px; }
+.wb-speak {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--color-border);
+  background: var(--color-surface, #fff); font-size: 18px; cursor: pointer;
+}
+.wb-translation { margin: 10px 0 0; font-size: 20px; font-weight: 700; color: var(--color-primary); }
+.wb-alts { margin: 4px 0 0; font-size: 14px; color: var(--color-text-muted); }
+.wb-defs { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.wb-defs li { line-height: 1.45; }
+.wb-defs span { display: block; }
+.wb-defs small { display: block; color: var(--color-text-muted); font-style: italic; }
+.wb-pos { display: inline-block; font-size: 12px; font-weight: 700; color: var(--color-text-muted); font-style: normal; }
+.wb-entry {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 12px; padding: 12px 14px;
+  border-radius: 16px; border: 1px solid var(--color-border); background: var(--color-surface, #fff);
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.wb-entry-icon { font-size: 24px; }
+.wb-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.wb-stats div {
+  display: flex; flex-direction: column; align-items: center; padding: 12px 6px; border-radius: 16px;
+  border: 1px solid var(--color-border); background: var(--color-surface, #fff);
+}
+.wb-stats b { font-size: 22px; font-weight: 800; }
+.wb-stats small { color: var(--color-text-muted); font-size: 12px; }
+.wb-stats .is-good b { color: var(--color-primary); }
+.wb-item > summary { list-style: none; cursor: pointer; }
+.wb-item > summary::-webkit-details-marker { display: none; }
+.wb-item + .wb-item { border-top: 1px solid var(--color-border); }
+.wb-item-body { padding: 0 12px 12px; }
+.wb-box { flex: none; display: inline-flex; gap: 3px; }
+.wb-box i { width: 7px; height: 7px; border-radius: 50%; background: var(--color-border); }
+.wb-box i.on { background: var(--color-primary); }
+.wb-flip .asg-flip-face small { text-align: center; padding: 0 12px; }
+.wb-quiz-prompt { margin: 8px 0 0; font-size: 24px; font-weight: 800; overflow-wrap: anywhere; }
+.wb-quiz-prompt.is-long { font-size: 16px; font-weight: 600; line-height: 1.45; }
+.asg-option.is-right { border-color: #1e9e4a; background: rgba(30, 158, 74, 0.12); }
+.asg-option.is-right .asg-letter { background: #1e9e4a; color: #fff; }
+.asg-option.is-wrong { border-color: #d93636; background: rgba(217, 54, 54, 0.1); }
+.asg-option.is-wrong .asg-letter { background: #d93636; color: #fff; }

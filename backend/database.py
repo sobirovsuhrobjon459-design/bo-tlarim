@@ -828,6 +828,41 @@ class PupilNotice(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class WordLookup(Base):
+    """Inglizcha so'zning tarjimasi va izohlari (Google Translate + lug'at) — kesh, hamma o'quvchilar uchun bitta."""
+
+    __tablename__ = "word_lookups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    translation: Mapped[str] = mapped_column(String(300), default="")
+    alternatives: Mapped[str] = mapped_column(Text, default="[]")  # JSON: muqobil tarjimalar
+    phonetic: Mapped[str] = mapped_column(String(80), default="")
+    definitions: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{pos, definition, example}]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class PupilWord(Base):
+    """
+    O'quvchining so'z banki: Reading matnidan qo'shgan so'zlari. box — yodlash darajasi (0–5, Leitner):
+    mashqda to'g'ri topsa +1, xato qilsa 0 ga tushadi; 4 va undan yuqori — «yodlangan».
+    """
+
+    __tablename__ = "pupil_words"
+    __table_args__ = (UniqueConstraint("account_id", "word"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("pupil_accounts.id"), index=True)
+    word: Mapped[str] = mapped_column(String(40))
+    translation: Mapped[str] = mapped_column(String(300), default="")
+    assignment_id: Mapped[int | None] = mapped_column(default=None)  # qaysi topshiriq matnidan qo'shilgan
+    box: Mapped[int] = mapped_column(default=0)
+    correct: Mapped[int] = mapped_column(default=0)
+    wrong: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
 class WrittenAnswer(Base):
     """
     Tituldagi yozma javob katagi (36a, 36b …): skaner qirqib olgan rasm va o'qituvchi bahosi.
@@ -2624,6 +2659,19 @@ class AssignmentIn(BaseModel):
         if self.kind not in ("listening", "video", "reading"):
             self.media_token = None
         return self
+
+
+class PupilWordIn(BaseModel):
+    """So'z bankiga so'z qo'shish (Reading matnidan)."""
+
+    word: str = Field(min_length=1, max_length=60)
+    assignment_id: int | None = None
+
+
+class PupilWordReviewIn(BaseModel):
+    """Mashq natijasi: so'zni topdimi."""
+
+    correct: bool
 
 
 class AssignmentAnswerIn(BaseModel):
