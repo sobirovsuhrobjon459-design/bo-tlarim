@@ -13731,21 +13731,21 @@ function scheduleClassGroups(classes) {
   return groups;
 }
 
-// Sinf tanlash — ro'yxatdan o'tishdagi viloyat → tuman kabi ikkita ochiluvchi ro'yxat: guruh → sinf
+// Sinf tanlash — ro'yxatdan o'tishdagi viloyat → tuman kabi ikkita ochiluvchi ro'yxat: sinf (10-sinf) → guruh (10-1)
 function scheduleClassPickerHtml(classes, currentId) {
   const option = (item) =>
     `<option value="${item.id}"${item.id === currentId ? " selected" : ""}>${item.star ? "⭐ " : ""}${escapeHtml(item.name)}</option>`;
   // 12 tadan kam sinf bo'lsa guruh shart emas — bitta ro'yxat
   if (classes.length < 12) {
     return `<div class="class-picker">
-      <div><label class="field-label" for="schedule-class">Sinf</label>
+      <div><label class="field-label" for="schedule-class">Guruh</label>
       <select id="schedule-class" data-schedule-class-select>${classes.map(option).join("")}</select></div>
     </div>`;
   }
   const groups = scheduleClassGroups(classes);
   const open = groups.find((group) => group.key !== "star" && group.items.some((item) => item.id === currentId)) || groups[0];
   return `<div class="class-picker is-pair">
-    <div><label class="field-label" for="schedule-group">Guruh</label>
+    <div><label class="field-label" for="schedule-group">Sinf</label>
     <select id="schedule-group" data-schedule-group-select>${groups
       .map(
         (group) =>
@@ -13754,7 +13754,7 @@ function scheduleClassPickerHtml(classes, currentId) {
           }</option>`
       )
       .join("")}</select></div>
-    <div><label class="field-label" for="schedule-class">Sinf</label>
+    <div><label class="field-label" for="schedule-class">Guruh</label>
     <select id="schedule-class" data-schedule-class-select>${open.items.map(option).join("")}</select></div>
   </div>`;
 }
@@ -13915,13 +13915,13 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
     guarded(async (event) => {
       if (event.target.matches("[data-schedule-class-select]")) return renderSchedule("classes", Number(event.target.value));
       if (!event.target.matches("[data-schedule-group-select]")) return;
-      // Guruh tanlansa — sinf ro'yxati shu guruh sinflari bilan to'ladi (viloyat → tumanlar kabi)
+      // Sinf (10-sinf) tanlansa — guruh ro'yxati shu sinf guruhlari bilan to'ladi (viloyat → tumanlar kabi)
       const group = scheduleClassGroups(await attendanceClassChoices()).find((item) => item.key === event.target.value);
       if (!group) return;
       if (group.items.length === 1) return renderSchedule("classes", group.items[0].id);
       const classSelect = document.querySelector("[data-schedule-class-select]");
       classSelect.innerHTML =
-        `<option value="" selected disabled>Sinfni tanlang</option>` +
+        `<option value="" selected disabled>Guruhni tanlang</option>` +
         group.items.map((item) => `<option value="${item.id}">${item.star ? "⭐ " : ""}${escapeHtml(item.name)}</option>`).join("");
       classSelect.focus();
     })
