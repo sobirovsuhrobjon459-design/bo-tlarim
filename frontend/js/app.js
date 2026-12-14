@@ -14196,14 +14196,26 @@ function timetablePlanHtml(data) {
 
 function wireTimetablePlan(data) {
   const reload = () => renderSchedule("plan");
+  /*
+    Smena, o'quv reja yoki yuklama o'zgargach «Reja» qayta chiziladi va sahifa tepaga sakrab
+    ketardi (ayniqsa Telegram'da: oyna/klaviatura yopilayotganda scrollY 0 bo'lib qolardi).
+    Joy amal BOSHLANGANDA (oyna ochilganda, ro'yxat tanlanganda) olinadi va chizilgach qaytariladi.
+  */
+  const keepScroll = () => {
+    const y = window.scrollY;
+    return async () => {
+      await renderSchedule("plan");
+      navRestoreScroll(y);
+    };
+  };
   document.querySelectorAll("[data-tt-section]").forEach((button) =>
     button.addEventListener("click", () => {
       timetableSection = button.dataset.ttSection;
       reload();
     })
   );
-  document.getElementById("add-shift-button")?.addEventListener("click", () => openShiftSheet(null, reload));
-  document.getElementById("auto-timetable-button")?.addEventListener("click", () => openAutoTimetableSheet(data, reload));
+  document.getElementById("add-shift-button")?.addEventListener("click", () => openShiftSheet(null, keepScroll()));
+  document.getElementById("auto-timetable-button")?.addEventListener("click", () => openAutoTimetableSheet(data, keepScroll()));
   document.getElementById("notify-timetable-button")?.addEventListener(
     "click",
     guarded(async () => {
@@ -14213,10 +14225,11 @@ function wireTimetablePlan(data) {
     })
   );
   document.querySelectorAll("[data-edit-shift]").forEach((button) =>
-    button.addEventListener("click", () => openShiftSheet(data.shifts.find((item) => item.id === Number(button.dataset.editShift)), reload))
+    button.addEventListener("click", () => openShiftSheet(data.shifts.find((item) => item.id === Number(button.dataset.editShift)), keepScroll()))
   );
   document.querySelectorAll("[data-class-shift]").forEach((select) =>
     select.addEventListener("change", async () => {
+      const restore = keepScroll();
       try {
         await api(`/api/classes/${select.dataset.classShift}/shift`, {
           method: "PUT",
@@ -14226,17 +14239,17 @@ function wireTimetablePlan(data) {
       } catch (error) {
         showToast(error.message);
       }
-      await reload();
+      await restore();
     })
   );
   document.querySelectorAll("[data-edit-plan]").forEach((button) =>
     button.addEventListener("click", () =>
-      openClassPlanSheet(data, data.classes.find((item) => item.id === Number(button.dataset.editPlan)), reload)
+      openClassPlanSheet(data, data.classes.find((item) => item.id === Number(button.dataset.editPlan)), keepScroll())
     )
   );
   document.querySelectorAll("[data-edit-workload]").forEach((button) =>
     button.addEventListener("click", () =>
-      openWorkloadSheet(data.teachers.find((item) => item.user_id === Number(button.dataset.editWorkload)), reload)
+      openWorkloadSheet(data.teachers.find((item) => item.user_id === Number(button.dataset.editWorkload)), keepScroll())
     )
   );
 }
