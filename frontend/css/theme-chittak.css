@@ -1271,8 +1271,45 @@ h2 {
   width: 100%;
   min-width: 420px;
   border-collapse: separate;
-  border-spacing: 4px;
+  /* gorizontal oraliq kattaroq: kunlar ustunlari bir-biridan ajrab tursin */
+  border-spacing: 14px 4px;
   table-layout: fixed;
+}
+
+/* Kunlar orasidagi vertikal ajratkich: oraliq o'rtasida ingichka chiziq */
+.tt-grid thead th + th,
+.tt-grid tbody tr:not(.tt-break) td {
+  position: relative;
+}
+
+.tt-grid thead th + th::before,
+.tt-grid tbody tr:not(.tt-break) td::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: -8px;
+  width: 1.5px;
+  border-radius: 1px;
+  background: var(--color-border);
+  pointer-events: none;
+}
+
+/* Birinchi kun ustuni oldida (dars raqami bilan orasida) chiziq kerak emas */
+.tt-grid thead th:nth-child(2)::before,
+.tt-grid tbody tr:not(.tt-break) td:nth-child(2)::before {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .tt-grid {
+    border-spacing: 9px 4px;
+  }
+
+  .tt-grid thead th + th::before,
+  .tt-grid tbody tr:not(.tt-break) td::before {
+    left: -5.5px;
+  }
 }
 
 .tt-grid th {
