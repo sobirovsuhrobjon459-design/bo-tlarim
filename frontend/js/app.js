@@ -3548,7 +3548,7 @@ function solverBodyHtml() {
     homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
     homeCard(svgIcon("cap"), "Maktab kabineti", "Baholar, davomat, to'lovlar", 'data-action="pupil-cabinet"'),
     homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
-    homeCard(ROLE_ICONS.teacher, "Test tuzish", "O'zingiz test yaratib, ulashing", 'data-action="teacher"'),
+    // «Test tuzish» bu yerda yo'q: o'qituvchi bo'limiga Akkaunt sahifasidan o'tiladi
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
