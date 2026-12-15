@@ -18180,6 +18180,39 @@ function drawAiAdvisor(data) {
   const packOf = (size) => data.packs.find((pack) => pack.size === size) || data.packs[0];
   const bestPack = [...data.packs].sort((a, b) => a.price / a.size - b.price / b.size || b.size - a.size)[0] || {};
   if (!data.packs.some((pack) => pack.size === advisorPackChoice)) advisorPackChoice = bestPack.size;
+  const packOff = (pack) => {
+    const full = pack.size * data.price;
+    return full > pack.price ? Math.round((1 - pack.price / full) * 100) : 0;
+  };
+  const maxOff = Math.max(0, ...data.packs.map(packOff));
+  // Paketlar sahifada bitta kartochka; bosilganda oynada — Pro tariflari kabi ro'yxat va «To'lash»
+  const packsSheetHtml = () => `
+    <div class="broadcast-sheet">
+      <h3>Tekshiruv paketlari</h3>
+      <p class="subtitle" style="margin-bottom:18px">Avval paketdagi tekshiruvlar ishlatiladi${data.checks ? ` · hozir paketda: <b>${data.checks} ta</b>` : ""}</p>
+      <div class="adv-packs">
+        ${data.packs.map((pack) => {
+          // Asl narx — dona narxi × soni; chegirma foizi shundan hisoblanadi
+          const full = pack.size * data.price;
+          const off = packOff(pack);
+          const best = pack.size === bestPack.size && off > 0;
+          return `
+            <button type="button" class="adv-pack${pack.size === advisorPackChoice ? " selected" : ""}${best ? " is-best" : ""}" data-pack="${pack.size}">
+              ${off ? `<span class="adv-pack-tag">−${off}%${best ? " · eng foydali" : ""}</span>` : ""}
+              <span class="adv-pack-main">
+                <b>${pack.size} ta tekshiruv</b>
+                <small>1 tasi ${formatNumber(Math.round(pack.price / pack.size))} so'm</small>
+              </span>
+              <span class="adv-pack-price">
+                ${off ? `<s>${formatNumber(full)}</s>` : ""}
+                <b>${formatNumber(pack.price)}</b>
+              </span>
+            </button>`;
+        }).join("")}
+      </div>
+      <button type="button" class="btn adv-pack-pay" id="adv-pack-pay">To'lash · <span id="adv-pack-sum">${formatNumber(packOf(advisorPackChoice).price)}</span> so'm</button>
+      <p class="adv-pack-note">Hisobdagi puldan yoki Payme / Click orqali</p>
+    </div>`;
 
   const modeOf = (subject) =>
     ADVISOR_MODES.find((item) => item.id !== "general" && subject.startsWith(item.title.split(" ")[0])) || ADVISOR_MODES[4];
@@ -18260,29 +18293,15 @@ function drawAiAdvisor(data) {
       </div>
     </section>
     ${data.enabled && data.packs.length ? `
-      <p class="section-label">TEKSHIRUV PAKETLARI</p>
-      <div class="adv-packs">
-        ${data.packs.map((pack) => {
-          // Asl narx — dona narxi × soni; chegirma foizi shundan hisoblanadi
-          const full = pack.size * data.price;
-          const off = full > pack.price ? Math.round((1 - pack.price / full) * 100) : 0;
-          const best = pack.size === bestPack.size && off > 0;
-          return `
-            <button type="button" class="adv-pack${pack.size === advisorPackChoice ? " selected" : ""}${best ? " is-best" : ""}" data-pack="${pack.size}">
-              ${off ? `<span class="adv-pack-tag">−${off}%${best ? " · eng foydali" : ""}</span>` : ""}
-              <span class="adv-pack-main">
-                <b>${pack.size} ta tekshiruv</b>
-                <small>1 tasi ${formatNumber(Math.round(pack.price / pack.size))} so'm</small>
-              </span>
-              <span class="adv-pack-price">
-                ${off ? `<s>${formatNumber(full)}</s>` : ""}
-                <b>${formatNumber(pack.price)}</b>
-              </span>
-            </button>`;
-        }).join("")}
-      </div>
-      <button type="button" class="btn adv-pack-pay" id="adv-pack-pay">To'lash · <span id="adv-pack-sum">${formatNumber(packOf(advisorPackChoice).price)}</span> so'm</button>
-      <p class="adv-pack-note">Hisobdagi puldan yoki Payme / Click orqali · avval paketdagi tekshiruvlar ishlatiladi</p>` : ""}
+      <button type="button" class="adv-packs-entry" id="adv-packs-open">
+        <span class="adv-packs-entry-icon">${phIcon("stack")}</span>
+        <span class="adv-packs-entry-text">
+          <b>Tekshiruv paketlari</b>
+          <small>${data.packs.map((pack) => pack.size).join(", ")} ta${maxOff ? ` · ${maxOff}% gacha arzon` : ""}</small>
+        </span>
+        ${maxOff ? `<span class="adv-packs-entry-tag">−${maxOff}%</span>` : ""}
+        <span class="adv-packs-entry-arrow" aria-hidden="true">›</span>
+      </button>` : ""}
     ${notice ? `
       <div class="adv-notice">
         <span class="adv-notice-icon">🔒</span>
@@ -18335,15 +18354,22 @@ function drawAiAdvisor(data) {
     });
   };
   document.getElementById("adv-topup").addEventListener("click", askTopUp);
-  document.querySelectorAll("[data-pack]").forEach((button) =>
-    button.addEventListener("click", () => {
-      advisorPackChoice = Number(button.dataset.pack);
-      document.querySelectorAll("[data-pack]").forEach((item) => item.classList.toggle("selected", item === button));
-      document.getElementById("adv-pack-sum").textContent = formatNumber(packOf(advisorPackChoice).price);
-    })
-  );
+  document.getElementById("adv-packs-open")?.addEventListener("click", () => {
+    const { sheet, close } = openSheet(packsSheetHtml());
+    sheet.querySelectorAll("[data-pack]").forEach((button) =>
+      button.addEventListener("click", () => {
+        advisorPackChoice = Number(button.dataset.pack);
+        sheet.querySelectorAll("[data-pack]").forEach((item) => item.classList.toggle("selected", item === button));
+        sheet.querySelector("#adv-pack-sum").textContent = formatNumber(packOf(advisorPackChoice).price);
+      })
+    );
+    sheet.querySelector("#adv-pack-pay").addEventListener("click", () => {
+      close();
+      payPack();
+    });
+  });
   // «To'lash»: usul tanlanadi — umumiy hisobdagi puldan yoki Payme / Click orqali
-  document.getElementById("adv-pack-pay")?.addEventListener("click", () => {
+  const payPack = () => {
     const pack = packOf(advisorPackChoice);
     const enough = data.balance >= pack.price;
     const { sheet, close } = openSheet(`
@@ -18384,7 +18410,7 @@ function drawAiAdvisor(data) {
         await renderAiAdvisor();
       }))
     );
-  });
+  };
   document.querySelector(".adv-photo").addEventListener("click", (event) => {
     if (!lock) return;
     event.preventDefault();
