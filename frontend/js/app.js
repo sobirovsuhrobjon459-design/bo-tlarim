@@ -3568,8 +3568,32 @@ function solverBodyHtml() {
     <div class="home-list">${more.join("")}</div>`;
 }
 
+/*
+  O'qituvchi o'quvchi rejimiga o'tishi mumkin (Akkaunt sahifasidan): bosh sahifa o'quvchi ko'rinishida ochiladi.
+  Tanlov qurilmada eslab qolinadi — ilova qayta ochilganda ham shu rejim.
+*/
+let pupilMode = (() => {
+  try {
+    return localStorage.getItem("home-mode") === "pupil";
+  } catch (_) {
+    return false;
+  }
+})();
+
+async function switchHomeMode(toPupil) {
+  pupilMode = toPupil;
+  try {
+    if (toPupil) localStorage.setItem("home-mode", "pupil");
+    else localStorage.removeItem("home-mode");
+  } catch (_) {
+    /* xotira yopiq — shu seans uchun ishlaydi */
+  }
+  showToast(toPupil ? "🎒 O'quvchi rejimi" : "🧑‍🏫 O'qituvchi rejimi");
+  await loadHome();
+}
+
 function homeBodyHtml() {
-  if (!isTeacher) return solverBodyHtml();
+  if (!isTeacher || pupilMode) return solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
   const sections = [
@@ -28935,11 +28959,19 @@ async function renderAccount() {
          <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
          <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
        </div>
-       <p class="section-label" style="margin-top:20px">O'QUVCHI BO'LIMI</p>
-       <div class="panel">
-         <p class="subtitle" style="margin:0">Testlarni o'quvchi sifatida ishlash, natijalaringiz va maktab kabineti.</p>
-         <button class="btn btn-ghost" type="button" id="account-become-student" style="margin:10px 0 0">O'quvchi bo'limiga o'tish</button>
-       </div>`
+       ${
+         pupilMode
+           ? `<p class="section-label" style="margin-top:20px">O'QITUVCHI BO'LIMI</p>
+              <div class="panel">
+                <p class="subtitle" style="margin:0">Hozir bosh sahifa o'quvchi ko'rinishida. Testlaringiz, titul va skaner — o'qituvchi bo'limida.</p>
+                <button class="btn btn-ghost" type="button" id="account-mode-teacher" style="margin:10px 0 0">O'qituvchi bo'limiga o'tish</button>
+              </div>`
+           : `<p class="section-label" style="margin-top:20px">O'QUVCHI BO'LIMI</p>
+              <div class="panel">
+                <p class="subtitle" style="margin:0">Bosh sahifa o'quvchi ko'rinishida ochiladi: test ishlash, o'yinlar, natijalaringiz.</p>
+                <button class="btn btn-ghost" type="button" id="account-become-student" style="margin:10px 0 0">O'quvchi bo'limiga o'tish</button>
+              </div>`
+       }`
     : `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="panel">
          <p class="subtitle" style="margin:0">Token va oylik obuna — o'qituvchilar uchun (test yaratish va tekshirish).</p>
@@ -29018,7 +29050,8 @@ async function renderAccount() {
   );
   document.getElementById("account-become-teacher")?.addEventListener("click", guarded(enterTeacherArea));
   // O'qituvchi ham o'quvchi bo'limiga qaytishi mumkin (ikki tomonlama o'tish)
-  document.getElementById("account-become-student")?.addEventListener("click", guarded(() => withChannelGate(renderStudentHome)));
+  document.getElementById("account-become-student")?.addEventListener("click", guarded(() => switchHomeMode(true)));
+  document.getElementById("account-mode-teacher")?.addEventListener("click", guarded(() => switchHomeMode(false)));
   // Pul balansi plitkasi — Moliya bo'limiga o'tadi
   document.getElementById("account-open-finance")?.addEventListener("click", guarded(renderTeacherFinance));
   document.querySelectorAll("[data-revoke-session]").forEach((button) =>
