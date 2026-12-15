@@ -18272,7 +18272,7 @@ function drawAiAdvisor(data) {
   // Paketlar sahifada bitta kartochka; bosilganda oynada — Pro tariflari kabi ro'yxat va «To'lash»
   const packsSheetHtml = () => `
     <div class="broadcast-sheet">
-      <h3>📦 Tekshiruv paketlari</h3>
+      <h3>Tekshiruv paketlari</h3>
       <p class="subtitle" style="margin-bottom:18px">Avval paketdagi tekshiruvlar ishlatiladi${data.checks ? ` · hozir paketda: <b>${data.checks} ta</b>` : ""}</p>
       <div class="adv-packs">
         ${data.packs.map((pack) => {
@@ -18378,7 +18378,7 @@ function drawAiAdvisor(data) {
     </section>
     ${data.enabled && data.packs.length ? `
       <button type="button" class="adv-packs-entry" id="adv-packs-open">
-        <span class="adv-packs-entry-icon">📦</span>
+        <span class="adv-packs-entry-icon">${phIcon("stack")}</span>
         <span class="adv-packs-entry-text">
           <b>Tekshiruv paketlari</b>
           <small>${data.packs.map((pack) => pack.size).join(", ")} ta${maxOff ? ` · ${maxOff}% gacha arzon` : ""}</small>
