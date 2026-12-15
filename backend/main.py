@@ -9858,6 +9858,19 @@ def _referral_view(db: Session, teacher: Teacher) -> dict:
 # ========== 5) O'qituvchi endpointlari ==========
 
 
+def _month_usage(db: Session, teacher: Teacher) -> dict:
+    """Shu oy (Toshkent vaqti) tekshirilgan natijalar soni va ular token bilan qanchaga tushishi —
+    Pro taklifida «token bilan X so'm, Pro bilan Y so'm» solishtiruvi uchun."""
+
+    local_now = utcnow() + TASHKENT_OFFSET
+    month_start = datetime(local_now.year, local_now.month, 1) - TASHKENT_OFFSET
+    count = db.scalar(
+        select(func.count()).select_from(Attempt).join(Test, Test.id == Attempt.test_id)
+        .where(Test.teacher_id == teacher.id, Attempt.status == "done", Attempt.finished_at >= month_start)
+    ) or 0
+    return {"month_results": count, "month_token_cost": _calculate_credit_price(count) if count else 0}
+
+
 @app.get("/api/teacher/stats")
 def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
     """Dashboard'dagi umumiy statistika kartalari uchun."""
@@ -9879,6 +9892,9 @@ def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Sessio
         "subscription_until": teacher.subscription_until,
         "subscription_active": _subscription_active(teacher),
         "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
+        # Bosh sahifadagi Pro banneri: 1 oylik narx (0 — sotilmaydi) va shu oyning token xarajati
+        "pro_month_price": _subscription_prices(db).get(1, 0),
+        **_month_usage(db, teacher),
         "referral": _referral_view(db, teacher),
         # Pullik test: Payme/Click orqali sotiladi (ulangan tizimlar, platforma ulushi); karta — pul yechish uchun;
         # nechta eski (karta orqali yuborilgan) chek hali tasdiq kutyapti
@@ -9903,6 +9919,7 @@ def teacher_balance(teacher: Teacher = Depends(get_current_teacher), db: Session
         "subscription_active": _subscription_active(teacher),
         "subscription_plans": _subscription_plans(db),
         "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
+        **_month_usage(db, teacher),
         "admin_card": ADMIN_CARD_NUMBER,
         "admin_cards": _admin_cards(),
         "credit_price_tiers": CREDIT_PRICE_TIERS_DISPLAY,
