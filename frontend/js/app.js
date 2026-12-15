@@ -28980,19 +28980,24 @@ async function renderAccount() {
            <b>${formatNumber(account.balance || 0)} so'm</b>
            <span class="account-money-go">Moliya ›</span>
          </button>
-         <div class="account-stat">
+         ${pupilMode ? "" : `<div class="account-stat">
            <small>Tokenlar</small>
            <b>${formatNumber(account.credits)} ta</b>
          </div>
          <div class="account-stat${account.subscription_active ? " is-active" : ""}">
            <small>Oylik obuna</small>
            <b>${account.subscription_active ? `${subscriptionUntilText(account.subscription_until)} gacha` : "Yo'q"}</b>
-         </div>
+         </div>`}
        </div>
-       <div class="account-buy">
-         <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
-         <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
-       </div>`
+       ${
+         // O'quvchi rejimida token va obuna kerak emas — faqat «Hisobdagi pul» qoladi
+         pupilMode
+           ? ""
+           : `<div class="account-buy">
+                <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
+                <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
+              </div>`
+       }`
     : `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="panel">
          <p class="subtitle" style="margin:0">Token va oylik obuna — o'qituvchilar uchun (test yaratish va tekshirish).</p>
