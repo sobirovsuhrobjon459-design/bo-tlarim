@@ -11447,12 +11447,12 @@ async function renderPupilHome() {
     ${
       pupilIsRoot()
         ? `<div class="page-header"><h2 style="margin:0;flex:1">Kabinetim</h2>
-             <button class="back-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar" style="margin:0">⚙️</button>
+             <button class="icon-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar">⚙️</button>
            </div>`
         : `<div class="page-header">
              <button class="back-button" type="button" data-action="pupil-back" style="margin:0">←</button>
              <h2 style="margin:0;flex:1">Kabinetim</h2>
-             <button class="back-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar" style="margin:0">⚙️</button>
+             <button class="icon-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar">⚙️</button>
            </div>`
     }
     ${childrenHtml}
