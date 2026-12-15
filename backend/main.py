@@ -21295,11 +21295,15 @@ def _pupil_token_hash(token: str) -> str:
 
 
 def _pupil_class(db: Session, student: ClassStudent | None) -> SchoolClass | None:
-    """O'quvchining asl sinfi — u hali ro'yxatda bo'lsa (chiqarilgan, sinfi o'chirilgan bo'lsa — None)."""
+    """O'quvchining asl sinfi — u hali ro'yxatda bo'lsa (chiqarilgan, sinfi yoki maktabi o'chirilgan bo'lsa — None)."""
     if not student or student.removed_at is not None or student.source_student_id is not None:
         return None
     school_class = db.get(SchoolClass, student.class_id)
     if not school_class or school_class.deleted_at is not None or school_class.subject:
+        return None
+    # Maktab o'chirilgan bo'lsa — kabinetga kirib bo'lmaydi, ochiq seanslar ham ishlamaydi
+    school = db.get(PrivateSchool, school_class.school_id)
+    if not school or school.deleted_at is not None:
         return None
     return school_class
 
