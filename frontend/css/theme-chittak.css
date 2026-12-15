@@ -3066,6 +3066,26 @@ button.tt-cell {
   color: var(--ink);
 }
 
+/* Hisobdagi pul — butun qator, bosilsa Moliyaga o'tadi */
+.account-money {
+  grid-column: 1 / -1;
+  position: relative;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.account-money-go {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #00a844;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .account-stat.is-active b {
   color: #00a844;
 }
