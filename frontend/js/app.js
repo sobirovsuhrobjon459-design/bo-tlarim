@@ -28908,6 +28908,11 @@ async function renderAccount() {
        <div class="account-buy">
          <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
          <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
+       </div>
+       <p class="section-label" style="margin-top:20px">O'QUVCHI BO'LIMI</p>
+       <div class="panel">
+         <p class="subtitle" style="margin:0">Testlarni o'quvchi sifatida ishlash, natijalaringiz va maktab kabineti.</p>
+         <button class="btn btn-ghost" type="button" id="account-become-student" style="margin:10px 0 0">O'quvchi bo'limiga o'tish</button>
        </div>`
     : `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="panel">
@@ -28986,6 +28991,8 @@ async function renderAccount() {
     button.addEventListener("click", guarded(() => renderCreditPurchaseForm(button.dataset.buy)))
   );
   document.getElementById("account-become-teacher")?.addEventListener("click", guarded(enterTeacherArea));
+  // O'qituvchi ham o'quvchi bo'limiga qaytishi mumkin (ikki tomonlama o'tish)
+  document.getElementById("account-become-student")?.addEventListener("click", guarded(() => withChannelGate(renderStudentHome)));
   // Pul balansi plitkasi — Moliya bo'limiga o'tadi
   document.getElementById("account-open-finance")?.addEventListener("click", guarded(renderTeacherFinance));
   document.querySelectorAll("[data-revoke-session]").forEach((button) =>
