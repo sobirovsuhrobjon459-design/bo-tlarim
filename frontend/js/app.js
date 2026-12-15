@@ -7952,7 +7952,6 @@ function renderPrivateSchoolStart() {
     ${schoolPageHeader("Xususiy maktab", "back-folder")}
     <div id="own-school-return"></div>
     ${roleCard("school-register", "📝", "MAKTABNI RO'YXATDAN O'TKAZISH", "Maktabingizni platformada birinchi bo'lib oching")}
-    ${instKind === "school" ? roleCard("school-demo", "🧪", "NAMUNAVIY MAKTABNI KO'RISH", "Tayyor ma'lumotli sinov maktabi: hamma bo'limni bosib, qanday ishlashini ko'ring") : ""}
     <div class="card" style="cursor:default;margin-top:12px">
       <div class="card-icon">✉️</div>
       <div class="card-body">
@@ -7977,67 +7976,6 @@ function renderPrivateSchoolStart() {
 
   document.querySelector('[data-action="back-folder"]').addEventListener("click", renderSchoolFolder);
   document.querySelector('[data-action="school-register"]').addEventListener("click", guarded(() => renderCreateSchool()));
-  document.querySelector('[data-action="school-demo"]')?.addEventListener("click", guarded(() => openDemoSchool()));
-}
-
-/*
-  Namunaviy maktab: soxta, lekin to'liq ma'lumotli sinov maktabi (xodimlar, sinflar, jadval, 30 kunlik davomat,
-  vazifalar, to'lovlar, yotoqxona...). Ochgan kishi — uning admini. Haqiqiy maktab bo'lsa, u joyida qoladi:
-  namunaviy maktab o'chirilgach, yana o'sha ochiladi.
-*/
-async function openDemoSchool() {
-  const sure = await askConfirm(
-    "Namunaviy maktab ochilsinmi?\nUnda soxta xodimlar, sinflar, dars jadvali, davomat, vazifalar va to'lovlar bo'ladi — " +
-      "hammasini bemalol bosib, o'zgartirib ko'ring. Ishingiz tugagach, «Profilim» yoki tepadagi tugma bilan o'chirasiz.",
-    { yes: "🧪 Ochish" }
-  );
-  if (!sure) return;
-  showToast("⏳ Namunaviy maktab tayyorlanmoqda…");
-  const { school, demo_pupil: pupil } = await api("/api/schools/demo", { method: "POST" });
-  currentSchool = school;
-  schoolMembershipKnown = true;
-  renderMySchool(school);
-  showDemoPupilSheet(pupil);
-}
-
-function showDemoPupilSheet(pupil) {
-  const { sheet, close } = openSheet(`
-    <h3 style="margin:0 0 8px">🧪 Namunaviy maktab tayyor</h3>
-    <p class="subtitle" style="margin:0 0 10px">Siz uning adminisiz. Qayerdan boshlash mumkin:</p>
-    <ul style="margin:0 0 12px;padding-left:18px;line-height:1.55">
-      <li><b>Dars jadvali → Tuzish</b>: qo'ng'iroq vaqtlari, sinf fanlari va avtomatik tuzilgan jadval</li>
-      <li><b>Barcha sinflar → 7-B</b>: davomat tarixi, test natijalari, vazifalar statistikasi, chorak baholari</li>
-      <li><b>To'lovlar</b>: qarzdorlar, chegirma, muzlatilgan oy, xarajatlar</li>
-      <li><b>Yotoqxona</b>, <b>E'lonlar</b>, <b>Biriktirilmaganlar</b>, <b>Xodimlar</b></li>
-    </ul>
-    ${
-      pupil
-        ? `<div class="panel" style="margin:0 0 12px">
-             <b>👨‍🎓 O'quvchi kabineti</b>
-             <p class="subtitle" style="margin:6px 0 0">O'quvchi va ota-ona nimani ko'rishini sinab ko'ring. Maktabni «Namunaviy» deb qidiring.<br>
-               ${escapeHtml(pupil.name)} (${escapeHtml(pupil.class_name)}) — login: <b>${escapeHtml(pupil.login)}</b>,
-               parol: <b>${escapeHtml(pupil.password)}</b></p>
-             <button class="btn btn-ghost" type="button" data-demo-pupil style="margin:8px 0 0">👨‍🎓 O'quvchi kabinetini ochish</button>
-           </div>`
-        : ""
-    }
-    <button class="btn" type="button" data-demo-ok>Tushunarli</button>
-  `);
-  sheet.querySelector("[data-demo-ok]").addEventListener("click", close);
-  sheet.querySelector("[data-demo-pupil]")?.addEventListener("click", guarded(async () => {
-    close();
-    await renderPupilEntry();
-  }));
-}
-
-async function deleteDemoSchool() {
-  if (!(await askConfirm("Namunaviy maktab o'chirilsinmi?\nUndagi barcha soxta ma'lumotlar darhol o'chadi.", { yes: "🗑 O'chirish" }))) return;
-  const { school } = await api("/api/schools/demo/delete", { method: "POST" });
-  currentSchool = school;
-  schoolMembershipKnown = true;
-  showToast("🗑 Namunaviy maktab o'chirildi");
-  if (school) renderMySchool(school);
-  else renderPrivateSchoolStart();
 }
 
 /*
@@ -8804,16 +8742,6 @@ function renderMySchool(school, { refresh = true } = {}) {
       </section>
 
       ${
-        school.is_demo
-          ? `<div class="notice is-info" style="margin:12px 0 0">🧪 Bu <b>namunaviy maktab</b>: xodimlar, o'quvchilar va to'lovlar soxta.
-               Bemalol bosib, o'zgartirib ko'ring.
-               <div style="display:flex;gap:8px;margin-top:8px">
-                 <button class="btn btn-ghost" type="button" data-demo-guide style="margin:0">📖 Qo'llanma</button>
-                 <button class="btn btn-ghost" type="button" data-demo-delete style="margin:0">🗑 O'chirish</button>
-               </div></div>`
-          : ""
-      }
-      ${
         school.delete_at
           ? `<div class="notice" style="margin:12px 0 0">🗑 Maktab admini maktabni o'chirishga qo'ygan —
                u <b>${formatDateTime(school.delete_at)}</b> da o'chiriladi.</div>`
@@ -8879,11 +8807,6 @@ function renderMySchool(school, { refresh = true } = {}) {
 
   wireSchoolTab("school");
   wireVerifyPromo(school);
-  document.querySelector("[data-demo-delete]")?.addEventListener("click", guarded(deleteDemoSchool));
-  document.querySelector("[data-demo-guide]")?.addEventListener(
-    "click",
-    guarded(async () => showDemoPupilSheet((await api("/api/schools/demo", { method: "POST" })).demo_pupil))
-  );
   // O'quv markaz: «o'quvchi yo'li» bekatlari va «Bugun» qatorlari
   document.querySelector('[data-school-tab="school"]').addEventListener(
     "click",
@@ -16374,14 +16297,9 @@ function renderSchoolProfile(school) {
       }
 
       <button class="btn" id="edit-school-profile" style="margin-top:20px">✏️ Profilni tahrirlash</button>
+      <button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>
       ${
-        school.is_demo
-          ? `<button class="btn btn-danger" id="delete-demo-school" style="margin-top:10px">🗑 Namunaviy maktabni o'chirish</button>`
-          : `<button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>
-             ${(school.kind || "school") === "school" ? `<button class="btn btn-ghost" id="open-demo-school" style="margin-top:10px">🧪 Namunaviy maktabni ko'rish</button>` : ""}`
-      }
-      ${
-        !isOwner(school) || school.is_demo
+        !isOwner(school)
           ? ""
           : school.delete_at
             ? `<div class="notice" style="margin-top:18px">🗑 Maktab <b>${formatDateTime(school.delete_at)}</b> da o'chiriladi.
@@ -16408,8 +16326,6 @@ function renderSchoolProfile(school) {
     })
   );
   document.getElementById("edit-school-profile").addEventListener("click", guarded(() => renderSchoolProfileEdit(school)));
-  document.getElementById("delete-demo-school")?.addEventListener("click", guarded(deleteDemoSchool));
-  document.getElementById("open-demo-school")?.addEventListener("click", guarded(openDemoSchool));
   document.getElementById("leave-school-button")?.addEventListener(
     "click",
     isOwner(school)
