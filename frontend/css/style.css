@@ -5930,6 +5930,28 @@ b.qg-cell.g2 { background: #dc2626; }
 .adv-pack-price b { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
 .adv-pack-pay { width: 100%; margin-top: 4px; }
 .adv-pack-note { margin: 8px 0 18px; color: var(--color-text-muted); font-size: 12.5px; text-align: center; }
+/* Sahifada paketlar bitta kartochka — bosilganda oyna ochiladi */
+.adv-packs-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 4px 0 18px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adv-packs-entry-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; background: #eefbe3; font-size: 22px; }
+.adv-packs-entry-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.adv-packs-entry-text b { font-size: 16px; font-weight: 800; }
+.adv-packs-entry-text small { color: var(--color-text-muted); font-size: 12.5px; font-weight: 600; }
+.adv-packs-entry-tag { padding: 3px 10px; border-radius: 999px; background: var(--sun, #a8f063); color: var(--ink, #0b1f2a); font-size: 12px; font-weight: 800; }
+.adv-packs-entry-arrow { color: var(--color-text-muted); font-size: 24px; line-height: 1; }
 
 .adv-icon {
   display: inline-flex;
