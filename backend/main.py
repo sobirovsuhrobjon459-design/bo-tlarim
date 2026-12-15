@@ -9717,6 +9717,8 @@ def revoke_other_sessions(
 
 ACCOUNT_DELETE_WORD = "O'CHIRISH"
 DELETED_USER_NAME = "O'chirilgan foydalanuvchi"
+# O'chirilgan hisoblarning tg_id'si: -1e12 dan pastda — haqiqiy, sinov (-100) va demo (-7e12) ID'lar bilan to'qnashmaydi
+DELETED_TG_BASE = -1_000_000_000_000
 
 
 def _all_memberships(db: Session, user: User) -> list[SchoolMember]:
@@ -9805,11 +9807,21 @@ def delete_my_account(body: AccountDeleteIn, user: User = Depends(get_current_us
         execution_options={"synchronize_session": False},
     )
     user.deleted_tg_hash = tg_fingerprint(old_tg_id)
-    user.tg_id = -user.id  # Telegram ID bo'shaydi: qaytib kirsa — yangi hisob
+    # Telegram ID bo'shaydi: qaytib kirsa — yangi hisob. Oddiy -id emas: -100 Google Play
+    # tekshiruvchisining akkaunti (REVIEW_TG_ID) — id=100 bo'lgan odam o'chira olmasdi
+    user.tg_id = DELETED_TG_BASE - user.id
     user.full_name = DELETED_USER_NAME
     user.username = user.photo_url = None
     user.deleted_at = now
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logging.getLogger("backend").exception("Hisobni o'chirib bo'lmadi: user=%s", user.id)
+        raise HTTPException(
+            status_code=500,
+            detail="Hisobni o'chirishda server xatosi yuz berdi — hech narsa o'chmadi. Birozdan keyin qayta urinib ko'ring.",
+        )
 
     _subscription_confirmed.pop(old_tg_id, None)
     logging.getLogger("backend").info("Hisob o'chirildi: user=%s", user.id)

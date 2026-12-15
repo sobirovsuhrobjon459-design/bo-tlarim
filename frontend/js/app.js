@@ -323,6 +323,13 @@ async function api(path, { method = "GET", body, keepalive = false } = {}) {
     } catch (_) {
       /* javobda JSON bo'lmasligi mumkin — standart xabar qoladi */
     }
+    // Server javobida aniq sabab yo'q (500, yoki server qayta ishga tushayotganda 502/503/504):
+    // umumiy "Xatolik yuz berdi" o'rniga tushunarliroq xabar va holat kodi
+    if (message === "Xatolik yuz berdi") {
+      message = [502, 503, 504].includes(response.status)
+        ? "Server hozir yangilanmoqda — bir daqiqadan keyin qayta urinib ko'ring"
+        : `Serverda xatolik yuz berdi (${response.status}) — qayta urinib ko'ring`;
+    }
 
     // Holat kodi xatoga biriktiriladi: chaqiruvchi ayrim xatolarni
     // (masalan "obuna bo'lmagansiz") alohida ko'rsatishi uchun kerak.
