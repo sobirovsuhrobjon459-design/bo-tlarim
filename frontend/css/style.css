@@ -5888,24 +5888,48 @@ b.qg-cell.g2 { background: #dc2626; }
 .adv-notice p { margin: 0; line-height: 1.5; }
 .adv-notice .btn { width: 100%; }
 
-/* AI ustoz: 3/5/10 talik tekshiruv paketlari (balansdan sotib olinadi) */
-.adv-packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 14px; }
+/* AI ustoz: 3/5/10 talik tekshiruv paketlari — Pro tariflari kabi butun qatorli kartochkalar */
+.adv-packs { display: grid; gap: 12px; margin-bottom: 12px; }
 .adv-pack {
-  display: grid;
-  gap: 2px;
-  justify-items: start;
-  padding: 12px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 76px;
+  padding: 16px 18px;
   border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: 20px;
   background: var(--color-surface);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.adv-pack b { font-size: 18px; }
-.adv-pack span { font-weight: 600; }
-.adv-pack small { color: var(--color-success, #2e9d4b); font-size: 12px; }
+.adv-pack:has(.adv-pack-tag) { padding-top: 22px; }
+.adv-pack.selected { border-color: var(--green, #00c853); background: #f5fdf0; box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.16); }
+.adv-pack-tag {
+  position: absolute;
+  top: -12px;
+  right: 18px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--sun, #a8f063);
+  color: var(--ink, #0b1f2a);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.adv-pack-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.adv-pack-main b { font-size: 16px; font-weight: 800; }
+.adv-pack-main small { color: var(--color-text-muted); font-size: 12.5px; font-weight: 600; }
+.adv-pack-price { display: grid; justify-items: end; line-height: 1.1; }
+.adv-pack-price s { color: #8fa3ad; font-size: 13px; font-weight: 700; }
+.adv-pack-price b { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.adv-pack-pay { width: 100%; margin-top: 4px; }
+.adv-pack-note { margin: 8px 0 18px; color: var(--color-text-muted); font-size: 12.5px; text-align: center; }
 
 .adv-icon {
   display: inline-flex;

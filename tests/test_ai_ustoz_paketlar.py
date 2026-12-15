@@ -64,3 +64,29 @@ def test_ai_ustoz_narxi_va_paketlari(monkeypatch):
     done = client.post("/api/ai-advisor", headers=teacher, json=BODY).json()
     assert done["from_pack"] is False and done["charged"] == 700 and balance_of() == 0
     assert client.post("/api/ai-advisor", headers=teacher, json=BODY).status_code == 402
+
+
+def test_ai_ustoz_paketi_payme_orqali(monkeypatch):
+    """Paket Payme/Click orqali: buyurtma yaratiladi, to'lov o'tgach tekshiruvlar qo'shiladi, bekor bo'lsa olinadi."""
+
+    reset_database()
+    register_teacher()
+    admin, pupil = as_user(4242), as_user(9003)
+    monkeypatch.setattr(main, "_enabled_providers", lambda: ["payme"])
+    client.post("/api/admin/advisor-price", headers=admin, json={"price": 1000, "packs": {"10": 7000}})
+
+    assert client.post("/api/ai-advisor/pack", headers=pupil, json={"size": 10, "provider": "click"}).status_code == 503
+    order = client.post("/api/ai-advisor/pack", headers=pupil, json={"size": 10, "provider": "payme"})
+    assert order.status_code == 200, order.text
+    assert order.json()["amount"] == 7000 and order.json()["checkout_url"] and _checks(9003) == 0
+    with SessionLocal() as session:
+        purchase = session.query(main.CreditPurchase).filter_by(kind="advisor_pack").one()
+        assert purchase.amount == 7000 and purchase.credits == 10 and purchase.teacher_id is None
+        assert main._purchase_label(purchase) == "AI ustoz — 10 ta tekshiruv paketi"
+        main._grant_purchase(purchase)
+        session.commit()
+    assert _checks(9003) == 10
+    with SessionLocal() as session:
+        main._revoke_purchase(session.query(main.CreditPurchase).filter_by(kind="advisor_pack").one())
+        session.commit()
+    assert _checks(9003) == 0

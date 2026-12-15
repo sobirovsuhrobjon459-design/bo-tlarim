@@ -18221,6 +18221,7 @@ const ADVISOR_ENGLISH_PARTS = [
   ["Task 1.2 — rasmiy xat", "120–150 so'z", 120, 150],
   ["Part 2 — esse / blog post", "180–200 so'z", 180, 200],
 ];
+let advisorPackChoice = null; // AI ustoz sahifasida tanlangan paket (soni)
 const advisorDraft = {
   mode: "ona_tili_esse", subject: "Ona tili va adabiyot", maxScore: 10, task: "", text: "", parts: ["", "", ""],
 };
@@ -18261,6 +18262,10 @@ function drawAiAdvisor(data) {
   // Balans yetmasa — tekshirish/rasm bosilganda to'ldirish oynasi chiqadi
   const notice = data.enabled ? "" : "AI hali ulanmagan — administrator API kalitini sozlashi kerak.";
   const lock = !data.checks && data.balance < data.price;
+  // Paketlar: eng arzon donali (odatda eng katta) paket «eng foydali» va oldindan tanlangan
+  const packOf = (size) => data.packs.find((pack) => pack.size === size) || data.packs[0];
+  const bestPack = [...data.packs].sort((a, b) => a.price / a.size - b.price / b.size || b.size - a.size)[0] || {};
+  if (!data.packs.some((pack) => pack.size === advisorPackChoice)) advisorPackChoice = bestPack.size;
 
   const modeOf = (subject) =>
     ADVISOR_MODES.find((item) => item.id !== "general" && subject.startsWith(item.title.split(" ")[0])) || ADVISOR_MODES[4];
@@ -18341,18 +18346,29 @@ function drawAiAdvisor(data) {
       </div>
     </section>
     ${data.enabled && data.packs.length ? `
-      <p class="section-label">TEKSHIRUV PAKETLARI · BALANSDAN</p>
+      <p class="section-label">TEKSHIRUV PAKETLARI</p>
       <div class="adv-packs">
         ${data.packs.map((pack) => {
-          const save = pack.size * data.price - pack.price;
+          // Asl narx — dona narxi × soni; chegirma foizi shundan hisoblanadi
+          const full = pack.size * data.price;
+          const off = full > pack.price ? Math.round((1 - pack.price / full) * 100) : 0;
+          const best = pack.size === bestPack.size && off > 0;
           return `
-            <button type="button" class="adv-pack" data-pack="${pack.size}" data-pack-price="${pack.price}">
-              <b>${pack.size} ta</b>
-              <span>${formatNumber(pack.price)} so'm</span>
-              ${save > 0 ? `<small>${formatNumber(save)} so'm tejaysiz</small>` : ""}
+            <button type="button" class="adv-pack${pack.size === advisorPackChoice ? " selected" : ""}${best ? " is-best" : ""}" data-pack="${pack.size}">
+              ${off ? `<span class="adv-pack-tag">−${off}%${best ? " · eng foydali" : ""}</span>` : ""}
+              <span class="adv-pack-main">
+                <b>${pack.size} ta tekshiruv</b>
+                <small>1 tasi ${formatNumber(Math.round(pack.price / pack.size))} so'm</small>
+              </span>
+              <span class="adv-pack-price">
+                ${off ? `<s>${formatNumber(full)}</s>` : ""}
+                <b>${formatNumber(pack.price)}</b>
+              </span>
             </button>`;
         }).join("")}
-      </div>` : ""}
+      </div>
+      <button type="button" class="btn adv-pack-pay" id="adv-pack-pay">To'lash · <span id="adv-pack-sum">${formatNumber(packOf(advisorPackChoice).price)}</span> so'm</button>
+      <p class="adv-pack-note">Hisobdagi puldan yoki Payme / Click orqali · avval paketdagi tekshiruvlar ishlatiladi</p>` : ""}
     ${notice ? `
       <div class="adv-notice">
         <span class="adv-notice-icon">🔒</span>
@@ -18406,18 +18422,55 @@ function drawAiAdvisor(data) {
   };
   document.getElementById("adv-topup").addEventListener("click", askTopUp);
   document.querySelectorAll("[data-pack]").forEach((button) =>
-    button.addEventListener("click", guarded(async () => {
-      const size = Number(button.dataset.pack);
-      if (data.balance < Number(button.dataset.packPrice)) {
-        askTopUp();
-        return;
-      }
-      const result = await api("/api/ai-advisor/pack", { method: "POST", body: { size } });
-      showToast(`✅ ${size} ta tekshiruv qo'shildi — paketda ${result.checks} ta`);
-      remember();
-      await renderAiAdvisor();
-    }))
+    button.addEventListener("click", () => {
+      advisorPackChoice = Number(button.dataset.pack);
+      document.querySelectorAll("[data-pack]").forEach((item) => item.classList.toggle("selected", item === button));
+      document.getElementById("adv-pack-sum").textContent = formatNumber(packOf(advisorPackChoice).price);
+    })
   );
+  // «To'lash»: usul tanlanadi — umumiy hisobdagi puldan yoki Payme / Click orqali
+  document.getElementById("adv-pack-pay")?.addEventListener("click", () => {
+    const pack = packOf(advisorPackChoice);
+    const enough = data.balance >= pack.price;
+    const { sheet, close } = openSheet(`
+      <div class="broadcast-sheet">
+        <h3>To'lov usuli</h3>
+        <p class="subtitle">${pack.size} ta tekshiruv paketi — <b>${formatNumber(pack.price)} so'm</b></p>
+        <button class="btn ${enough ? "" : "btn-ghost"}" data-pack-method="balance" style="margin-top:10px">
+          💰 Hisobimdagi puldan to'lash<br><small>Hisobingizda: ${formatNumber(data.balance)} so'm</small>
+        </button>
+        ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(pack.price - data.balance)} so'm</b> kerak.</p>`}
+        ${data.providers
+          .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-pack-method="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+          .join("")}
+        <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+      </div>`);
+    sheet.querySelectorAll("[data-pack-method]").forEach((button) =>
+      button.addEventListener("click", guarded(async () => {
+        const provider = button.dataset.packMethod;
+        if (provider === "balance" && !enough) {
+          throw new Error(`Hisobingizda pul yetarli emas: kerak ${formatNumber(pack.price)} so'm, bor ${formatNumber(data.balance)} so'm. Payme orqali to'lang yoki hisobni to'ldiring`);
+        }
+        button.disabled = true;
+        let result;
+        try {
+          result = await api("/api/ai-advisor/pack", { method: "POST", body: { size: pack.size, provider } });
+        } catch (error) {
+          button.disabled = false;
+          throw error;
+        }
+        close();
+        if (provider !== "balance") {
+          openExternalLink(result.checkout_url);
+          showToast("💳 To'lov sahifasi ochildi — to'lov o'tgach tekshiruvlar paketingizga qo'shiladi");
+          return;
+        }
+        showToast(`✅ ${pack.size} ta tekshiruv qo'shildi — paketda ${result.checks} ta`);
+        remember();
+        await renderAiAdvisor();
+      }))
+    );
+  });
   document.querySelector(".adv-photo").addEventListener("click", (event) => {
     if (!lock) return;
     event.preventDefault();
