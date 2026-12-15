@@ -3542,19 +3542,12 @@ function solverRecentHtml(data) {
 }
 
 function solverBodyHtml() {
-  const hasPlaces = Boolean(homeData?.places?.length);
   const more = [
     homeCard(ROLE_ICONS.student, "Natijalarim", "Topshirgan va boshlangan testlarim", 'data-action="student"'),
     homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
     homeCard(svgIcon("cap"), "Maktab kabineti", "Baholar, davomat, to'lovlar", 'data-action="pupil-cabinet"'),
     homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
-    // «Test tuzish» bu yerda yo'q: o'qituvchi bo'limiga Akkaunt sahifasidan o'tiladi
-    homeCard(
-      ROLE_ICONS.school,
-      "Ta'lim muassasasi",
-      hasPlaces ? "Yangi muassasa ochish yoki boshqasiga qo'shilish" : "Maktab, o'quv markazi, to'garak",
-      'data-action="school-folder"'
-    ),
+    // «Test tuzish» va «Ta'lim muassasasi» bu yerda yo'q: ular o'qituvchi bo'limida (Akkaunt sahifasidan o'tiladi)
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
   ];
   return `
@@ -16600,7 +16593,7 @@ async function refreshHomeInBackground() {
     applyHomeData(me);
 
     // Foydalanuvchi hali ham bosh sahifada bo'lsa va nimadir o'zgargan bo'lsa
-    if (changed && document.querySelector('[data-action="school-folder"]')) {
+    if (changed && document.getElementById("home-body")) {
       renderHome(me.full_name || null, true);
     }
   } catch (_) {
