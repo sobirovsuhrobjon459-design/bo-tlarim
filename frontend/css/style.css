@@ -6172,3 +6172,45 @@ b.qg-cell.g2 { background: #dc2626; }
 .asg-option.is-right .asg-letter { background: #1e9e4a; color: #fff; }
 .asg-option.is-wrong { border-color: #d93636; background: rgba(217, 54, 54, 0.1); }
 .asg-option.is-wrong .asg-letter { background: #d93636; color: #fff; }
+
+/* O'quvchi: fan topshiriqlari «Natijalar» tabi */
+.subj-stats {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface, #fff);
+}
+.subj-mastery { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.subj-mastery b { font-size: 18px; }
+.subj-mastery b.is-good { color: var(--color-primary-dark); }
+.subj-mastery b.is-mid { color: #b8620e; }
+.subj-mastery b.is-low { color: #c62a2f; }
+.subj-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.subj-stat-grid div { padding: 10px 8px; border-radius: 12px; background: rgba(107, 114, 128, 0.08); text-align: center; }
+.subj-stat-grid b { display: block; font-size: 17px; }
+.subj-stat-grid small { color: var(--color-text-muted); font-size: 11px; }
+.subj-stat-grid .is-good b { color: var(--color-primary-dark); }
+.subj-stat-grid .is-mid b { color: #b8620e; }
+.subj-stat-grid .is-low b { color: #c62a2f; }
+@media (max-width: 480px) { .subj-stat-grid { grid-template-columns: repeat(2, 1fr); } }
+.subj-stat-na { color: var(--color-text-muted); white-space: nowrap; }
+.subj-trend { font-size: 12px; font-weight: 600; color: var(--color-text-muted); }
+.subj-trend.is-up { color: var(--color-primary-dark); }
+.subj-trend.is-down { color: #c62a2f; }
+.subj-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 110px;
+  padding: 12px 12px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface, #fff);
+}
+.subj-spark-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 3px; }
+.subj-spark-bar { flex: 1; display: flex; align-items: flex-end; justify-content: center; width: 100%; }
+.subj-spark-col i { display: block; width: 100%; max-width: 26px; border-radius: 6px 6px 2px 2px; background: var(--color-primary); }
+.subj-spark-col i.is-mid { background: #f08a24; }
+.subj-spark-col i.is-low { background: #e5484d; }
+.subj-spark-col small { font-size: 10px; color: var(--color-text-muted); }

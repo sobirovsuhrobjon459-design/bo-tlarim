@@ -77,6 +77,8 @@ def test_topshiriq_vocabulary_va_reading_avtomatik_tekshiriladi():
     assert detail["students"][0]["submitted"] and detail["students"][0]["score"] == 2
     me = client.get("/api/pupil/me", headers=pupil).json()
     assert all(item["done"] for item in me["assignments"])
+    # «Natijalar» tabi uchun: topshirilgan vaqt va kechikish belgisi
+    assert all(item["submitted_at"] and item["late"] is False for item in me["assignments"])
     assert any(item["source"] == "assignment" and item["title"] == "My family" for item in me["results"])
 
 
