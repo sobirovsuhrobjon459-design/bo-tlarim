@@ -3501,11 +3501,11 @@ function solverTodayHtml(data) {
 function homeTodayBlockHtml(data) {
   if (!data?.streak && !data?.game) return "";
   return `
+    <div class="section-label today-block-label">
+      <span>O'YINLAR</span>
+      <button type="button" class="today-block-more" data-action="games" aria-label="O'yinlar bo'limi">›</button>
+    </div>
     <section class="today-block">
-      <div class="today-block-head">
-        <h3>Bugun</h3>
-        <button type="button" class="link-button" data-action="games">O'yinlar</button>
-      </div>
       ${solverTodayHtml(data)}
       ${homeGameHtml(data)}
     </section>`;
