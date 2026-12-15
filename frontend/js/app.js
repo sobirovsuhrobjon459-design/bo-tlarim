@@ -10152,7 +10152,7 @@ function bindPasswordToggles(root = document) {
 }
 
 // ⚙️ O'quvchi kabinetining sozlamalari: login va parolni almashtirish (majburiy emas)
-function renderPupilSettings(login = "") {
+function renderPupilSettings(login = "", name = "") {
   showPage(`
     <div class="page-header">
       <button class="back-button" type="button" data-action="pupil-settings-back" style="margin:0">←</button>
@@ -10168,9 +10168,14 @@ function renderPupilSettings(login = "") {
       ${passwordField('id="pupil-new-password2" autocomplete="new-password" minlength="6" placeholder="Yangi parolni takrorlang" required')}
       <button class="btn" type="submit" style="margin:0">💾 Saqlash</button>
     </form>
+
+    <div style="margin-top:28px">
+      <button class="btn btn-ghost" type="button" id="pupil-logout" style="margin:0;width:100%">🚪 Kabinetdan chiqish</button>
+    </div>
   `);
 
   bindPasswordToggles();
+  document.getElementById("pupil-logout").addEventListener("click", guarded(() => pupilLogout(name)));
   document.querySelector('[data-action="pupil-settings-back"]').addEventListener("click", guarded(renderPupilHome));
   document.getElementById("pupil-password-form").addEventListener(
     "submit",
@@ -10187,6 +10192,21 @@ function renderPupilSettings(login = "") {
       await renderPupilHome();
     })
   );
+}
+
+// 🚪 Kabinetdan chiqish (sozlamalardan). Boshqa farzand kabinetlari bo'lsa, ulardan biriga o'tadi
+async function pupilLogout(name = "") {
+  const others = pupilChildren().filter((child) => child.token !== pupilSession);
+  if (!(await askConfirm(others.length ? `${name} kabinetidan chiqasizmi? Boshqa farzandlaringiz qoladi.` : "Kabinetdan chiqasizmi?"))) return;
+  await pupilApi("/api/pupil/logout", { method: "POST", body: {} }).catch(() => {});
+  forgetPupilChild(pupilSession);
+  if (others.length) {
+    setPupilSession(others[0].token);
+    await renderPupilHome();
+    return;
+  }
+  setPupilSession("");
+  await pupilBack();
 }
 
 let pupilProfileTab = "info"; // o'quvchi kabinetida ochiq tab (qaytib kelganda o'sha tab turadi)
@@ -11332,11 +11352,6 @@ async function renderPupilHome() {
     <div data-pupil-panel="subjects" ${tab === "subjects" ? "" : "hidden"}>${subjectsTabHtml}</div>
     <div data-pupil-panel="results" ${tab === "results" ? "" : "hidden"}>${resultsPanelHtml}</div>
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
-
-    <div style="margin-top:20px">
-      <button class="btn btn-ghost" id="pupil-logout" style="margin:0;width:100%">🚪 Chiqish</button>
-    </div>
-    <p class="subtitle" style="text-align:center;margin-top:10px;font-size:13px">Login: ${escapeHtml(me.login)}</p>
   `, { exitRoot: pupilIsRoot() });
 
   // Tab almashganda faqat panel ko'rinishi o'zgaradi — ma'lumotlar allaqachon yuklangan
@@ -11457,7 +11472,7 @@ async function renderPupilHome() {
   );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
-  document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login));
+  document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login, me.name));
   document.querySelectorAll("[data-pupil-child]").forEach((button) =>
     button.addEventListener(
       "click",
@@ -11473,22 +11488,6 @@ async function renderPupilHome() {
     pupilAddingChild = true;
     renderPupilLogin();
   });
-  document.getElementById("pupil-logout").addEventListener(
-    "click",
-    guarded(async () => {
-      const others = pupilChildren().filter((child) => child.token !== pupilSession);
-      if (!(await askConfirm(others.length ? `${me.name} kabinetidan chiqasizmi? Boshqa farzandlaringiz qoladi.` : "Kabinetdan chiqasizmi?"))) return;
-      await pupilApi("/api/pupil/logout", { method: "POST", body: {} }).catch(() => {});
-      forgetPupilChild(pupilSession);
-      if (others.length) {
-        setPupilSession(others[0].token);
-        await renderPupilHome();
-        return;
-      }
-      setPupilSession("");
-      await pupilBack();
-    })
-  );
 }
 
 /* --- 📝 O'quvchi topshiriqni bajaradi ---
@@ -27516,7 +27515,7 @@ const GUIDES = {
     { el: '[data-pupil-tab="info"]', title: "Kabinetingiz", text: "Sinfingiz va ma'lumotlaringiz." },
     { el: '[data-pupil-tab="results"]', title: "Natijalar", text: "Testlardagi ballaringiz shu yerda." },
     { el: '[data-pupil-tab="attendance"]', title: "Davomat", text: "Qaysi darsda bo'lganingiz." },
-    { el: "#pupil-settings", title: "Sozlamalar", text: "Parolingizni shu yerda almashtirasiz." },
+    { el: "#pupil-settings", title: "Sozlamalar", text: "Parolni almashtirish va kabinetdan chiqish shu yerda." },
   ],
 };
 const GUIDE_MIN_STEP_MS = 3000; // har qadam kamida 3 soniya — tugmalar undan oldin chiqmaydi (o'qimay o'tib ketilmasin)
