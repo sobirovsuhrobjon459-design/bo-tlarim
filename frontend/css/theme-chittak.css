@@ -9823,22 +9823,21 @@ button.branch-card {
   box-shadow: inset 0 0 0 1px var(--cm-hair);
 }
 
-/* «O'yinlar» yorlig'i boshqa bo'lim yorliqlari kabi kartadan tashqarida, o'ngda › */
-.today-block-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+/* O'yinlar bo'limiga › strelka — kartaning yuqori o'ng burchagida */
+.today-block {
+  position: relative;
+  padding-top: 34px;
 }
 
-/* SVG strelka: matn shriftiga bog'liq emas, yorliq bilan bir chiziqda,
-   o'ngda kartalardagi › bilan bir ustunda turadi */
 .today-block-more {
+  position: absolute;
+  top: 4px;
+  right: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 32px;
   height: 32px;
-  margin: -10px 6px -10px 0;
   padding: 0;
   border: 0;
   background: none;

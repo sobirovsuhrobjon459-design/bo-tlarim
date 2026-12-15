@@ -3508,11 +3508,9 @@ function solverTodayHtml(data) {
 function homeTodayBlockHtml(data) {
   if (!data?.streak && !data?.game) return "";
   return `
-    <div class="section-label today-block-label">
-      <span>O'YINLAR</span>
-      <button type="button" class="today-block-more" data-action="games" aria-label="O'yinlar bo'limi">${phIcon("caret-right")}</button>
-    </div>
+    <p class="section-label">O'YINLAR</p>
     <section class="today-block">
+      <button type="button" class="today-block-more" data-action="games" aria-label="O'yinlar bo'limi">${phIcon("caret-right")}</button>
       ${solverTodayHtml(data)}
       ${homeGameHtml(data)}
     </section>`;
