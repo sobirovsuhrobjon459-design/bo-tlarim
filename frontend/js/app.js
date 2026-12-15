@@ -6841,6 +6841,10 @@ async function renderReviewQueue({ classId = null, back } = {}) {
           } catch (error) {
             box.innerHTML = reviewAiHtml(item, ai);
             bindAi();
+            if (error.status === 402 && error.message.includes("Chittak Pro")) {
+              await openProOffer("task-ai");
+              return;
+            }
             throw error;
           }
           box.innerHTML = reviewAiHtml(item, ai);
@@ -20235,6 +20239,123 @@ function proCardHtml(stats) {
     </div>`;
 }
 
+// Pro faol bo'lsa, necha kun qolgani (yaxlitlab yuqoriga)
+function proDaysLeft(until) {
+  const date = parseUtc(until);
+  return date ? Math.max(0, Math.ceil((date - Date.now()) / 86400000)) : 0;
+}
+
+// Banner yopilsa — 7 kun ixcham qator bo'lib turadi
+const PRO_BANNER_KEY = "proBannerHiddenUntil";
+const proBannerHidden = () => Number(localStorage.getItem(PRO_BANNER_KEY) || 0) > Date.now();
+
+/*
+  Bosh sahifadagi Chittak Pro bloki (salomlashuv kartasi ostida):
+    • Pro faol — blok yo'q, hero'da «⭐ Pro · N kun» belgisi;
+    • token oz qoldi (≤ 20) — sariq ogohlantirish: Pro yoki token;
+    • aks holda — to'q banner: shu oyning natijalari token bilan va Pro bilan qanchaga tushishi.
+      Yopilsa, 7 kun ixcham qator bo'lib turadi.
+*/
+function proHomeHtml(stats) {
+  if (stats.subscription_active) return "";
+  const price = Number(stats.pro_month_price) || 0;
+  const credits = Number(stats.credits) || 0;
+  if (credits <= 20) {
+    const width = Math.max(3, Math.min(100, credits * 5));
+    return `
+    <div class="pro-low" id="pro-home">
+      <div class="pro-low-head">
+        <span class="pro-low-icon">🎫</span>
+        <div><b>${credits ? `${formatNumber(credits)} ta token qoldi` : "Token tugadi"}</b>
+          <small>${credits ? "Tugasa, yangi natijalar tekshirilmaydi." : "Yangi natijalar tekshirilmaydi."}${price ? " Pro bilan tekshiruv cheksiz." : ""}</small></div>
+      </div>
+      <div class="pro-low-bar"><i style="width:${width}%"></i></div>
+      <div class="pro-low-actions">
+        ${price ? `<button class="btn" type="button" data-pro-open="subscription">⭐ Pro · cheksiz</button>` : ""}
+        <button class="btn btn-ghost" type="button" data-pro-open="tokens">🎫 Token olish</button>
+      </div>
+    </div>`;
+  }
+  if (!price) {
+    return `<button class="pro-slim" id="pro-home" type="button" data-pro-open="tokens">🎫 <span>Token: <b>${formatNumber(credits)} ta</b></span><em>Token olish ›</em></button>`;
+  }
+  if (proBannerHidden()) {
+    return `<button class="pro-slim" id="pro-home" type="button" data-pro-open="subscription">⭐ <span><b>Chittak Pro</b> · ${formatNumber(price)} so'm/oy</span><em>Token: ${formatNumber(credits)} ›</em></button>`;
+  }
+  const results = Number(stats.month_results) || 0;
+  const cost = Number(stats.month_token_cost) || 0;
+  const month = FEE_MONTH_NAMES[new Date().getMonth()];
+  const compare = cost > price;
+  return `
+    <section class="pro-banner" id="pro-home">
+      <div class="pro-banner-top">
+        <span class="pro-banner-star">⭐</span>
+        <b>${compare ? `${escapeHtml(month)}da ${formatNumber(results)} ta natija tekshirdingiz` : "Chittak Pro"}</b>
+        <button class="pro-banner-close" type="button" id="pro-banner-close" aria-label="Yopish">✕</button>
+      </div>
+      ${
+        compare
+          ? `<div class="pro-banner-cmp">
+              <div><small>Token bilan</small><s>${formatNumber(cost)} so'm</s></div>
+              <div class="is-pro"><small>Chittak Pro bilan</small><em>${formatNumber(price)} so'm</em></div>
+            </div>`
+          : ""
+      }
+      <div class="pro-banner-bottom">
+        <small>${compare ? "Cheksiz tekshiruv, AI esse va Pro belgisi" : `Cheksiz tekshiruv, AI esse va Pro belgisi · ${formatNumber(price)} so'm/oy`}</small>
+        <button class="btn" type="button" data-pro-open="subscription">Batafsil</button>
+      </div>
+    </section>`;
+}
+
+function wireProHome(stats, rerender) {
+  document.querySelectorAll("[data-pro-open]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderCreditPurchaseForm(button.dataset.proOpen)))
+  );
+  document.getElementById("pro-banner-close")?.addEventListener("click", () => {
+    localStorage.setItem(PRO_BANNER_KEY, String(Date.now() + 7 * 86400000));
+    const box = document.getElementById("pro-home");
+    if (box) box.outerHTML = proHomeHtml(stats);
+    wireProHome(stats, rerender);
+  });
+}
+
+/*
+  Chittak Pro taklif oynasi — Pro kerak bo'lgan joyda (AI esse, AI tavsiyasi, test yaratilgach).
+  reason: "essay" | "task-ai" | "badge". Narx serverdan olinadi (admin «Narxlar»da belgilaydi).
+*/
+async function openProOffer(reason = "essay") {
+  const info = await api("/api/teacher/balance").catch(() => null);
+  if (info?.subscription_active) return;
+  const plans = info?.subscription_plans || [];
+  const cheapest = plans.length ? Math.min(...plans.map((plan) => Math.round(plan.price / plan.months))) : 0;
+  const texts = {
+    essay: ["🤖 AI esse tekshiruvi — Pro'da", "AI esseni o'qib, ballni o'zi qo'yadi va qisqa izoh yozadi. Har birini tekshirib chiqish shart emas."],
+    "task-ai": ["✨ AI tavsiyasi — Pro'da", "AI javobni o'qib, taxminiy ball va izoh beradi — «qo'yish» bilan bir bosishda."],
+    badge: ["⭐ O'quvchilar sizni Pro belgisi bilan ko'radi", "Pro belgisi testingiz sahifasida chiqadi: o'quvchi va ota-onalarda ishonch uyg'otadi."],
+  };
+  const [title, text] = texts[reason] || texts.essay;
+  const { sheet, close } = openSheet(`
+    <div class="pro-offer">
+      <h3>${title}</h3>
+      <p class="subtitle">${text}</p>
+      ${proPerksHtml(info?.pro_essay_price || 500)}
+      ${
+        plans.length
+          ? `<button class="btn" type="button" id="pro-offer-buy">⭐ Pro olish · oyiga ${formatNumber(cheapest)} so'mdan</button>`
+          : `<p class="subtitle">Chittak Pro hozircha sotilmayapti.</p>`
+      }
+      <button class="btn btn-ghost" type="button" data-sheet-close>Hozir emas</button>
+    </div>`);
+  sheet.querySelector("#pro-offer-buy")?.addEventListener(
+    "click",
+    guarded(async () => {
+      close();
+      await renderCreditPurchaseForm("subscription");
+    })
+  );
+}
+
 // Bosh sahifadagi «Pul hisobi» qatori — balans, karta va pul amallari (tugmalar id'si avvalgidek)
 function balanceRowHtml(stats) {
   const canSell = Boolean(stats.payment_providers?.length);
@@ -20318,7 +20439,11 @@ function drawTeacherDashboard(me, stats, tests) {
           <div class="hero-hello">Salom, ${escapeHtml((me.full_name || "").split(" ")[0] || "ustoz")}!</div>
           <div class="hero-chips">
             <span class="hero-chip is-sun">O'qituvchi</span>
-            ${stats.subscription_active ? `<span class="hero-chip is-pro">⭐ Pro</span>` : ""}
+            ${
+              stats.subscription_active
+                ? `<button class="hero-chip is-pro" type="button" data-pro-open="subscription">⭐ Pro · ${proDaysLeft(stats.subscription_until)} kun</button>`
+                : ""
+            }
             <span class="hero-chip">ID ${me.tg_id}</span>
           </div>
         </div>
@@ -20333,15 +20458,20 @@ function drawTeacherDashboard(me, stats, tests) {
       ${hasResults ? "" : `<p class="hero-note">Natijalar birinchi test ishlangandan keyin chiqadi.</p>`}
       <button class="btn btn-sun" id="new-test-button" type="button">＋ Yangi test yaratish</button>
     </section>
+    ${proHomeHtml(stats)}
     <div id="teacher-places">${homePlacesHtml(homeData)}</div>
     <div class="teacher-home-grid">
       <section class="teacher-home-main">${recentTestsHtml(tests)}</section>
-      <section class="teacher-home-side">
+      ${
+        stats.referral
+          ? `<section class="teacher-home-side">
         <div class="t-section-head"><h3 class="t-section-title">Hisob</h3></div>
         <div class="t-list">
-          ${accountRowsHtml(stats, { balance: false })}
+          ${accountRowsHtml(stats, { balance: false, pro: false })}
         </div>
-      </section>
+      </section>`
+          : ""
+      }
     </div>
     </div>
   `);
@@ -20356,6 +20486,7 @@ function drawTeacherDashboard(me, stats, tests) {
     guarded(() => renderEditName(me, renderTeacherDashboard))
   );
   wireAccountRows(stats, renderTeacherDashboard);
+  wireProHome(stats, renderTeacherDashboard);
   wireTeacherPlaces();
   document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
   maybeGuide("teacher-home");
@@ -20945,6 +21076,8 @@ const planTitle = (months) => (months === 12 ? "1 yil" : `${months} oy`);
 */
 let purchaseTab = "tokens";
 let purchasePlan = null;
+// Yangi test formasida aniqlanadi: o'qituvchida Pro bormi (null — hali noma'lum)
+let newTestIsPro = null;
 
 async function renderCreditPurchaseForm(tab = purchaseTab) {
   purchaseTab = tab;
@@ -20953,7 +21086,11 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     api("/api/teacher/credit-purchases"),
   ]);
   const plans = balanceInfo.subscription_plans || [];
-  if (!plans.some((plan) => plan.months === purchasePlan)) purchasePlan = plans[0]?.months ?? null;
+  // Hali tanlanmagan bo'lsa — oyiga eng arzon tushadigan muddat (odatda yillik) oldindan belgilanadi
+  if (!plans.some((plan) => plan.months === purchasePlan)) {
+    const best = [...plans].sort((a, b) => a.price / a.months - b.price / b.months)[0];
+    purchasePlan = best?.months ?? null;
+  }
 
   const tierRows = balanceInfo.credit_price_tiers
     .map((tier) => {
@@ -21066,6 +21203,14 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     </section>
 
     <section data-purchase-panel="subscription" ${tab === "subscription" ? "" : "hidden"}>
+      ${
+        !balanceInfo.subscription_active && monthly && balanceInfo.month_token_cost > monthly
+          ? `<div class="pro-compare">
+              <div><small>${FEE_MONTH_NAMES[new Date().getMonth()]}: ${formatNumber(balanceInfo.month_results)} ta natija, token bilan</small><s>${formatNumber(balanceInfo.month_token_cost)} so'm</s></div>
+              <div class="is-pro"><small>Chittak Pro bilan</small><em>${formatNumber(monthly)} so'm</em></div>
+            </div>`
+          : ""
+      }
       ${
         plans.length
           ? `${proPerksHtml(balanceInfo.pro_essay_price || 500)}
@@ -21812,7 +21957,7 @@ function renderNewTestForm(testType, draft = {}) {
               : "O'quvchi testni topshirishi bilan AI esseni o'qib, ballni o'zi qo'yadi va qisqa izoh yozadi."
           } Har birini tasdiqlab chiqish shart emas — istalgan o'quvchining esse balini natijalarda o'zgartirishingiz mumkin.</p>
           <p class="subtitle" id="essay-ai-pro-note" style="margin:6px 0 0;color:#b45309;display:none">⭐ Faqat Chittak Pro'da
-            ishlaydi — bosh sahifadagi «Chittak Pro» kartasidan oling.</p>
+            ishlaydi — tanlasangiz, Pro haqida ko'rsatamiz.</p>
         </span>
       </label>
       <div id="essay-topic-block" style="margin-top:10px;${essayMode === "teacher" || essayMode === "ai" ? "" : "display:none"}">
@@ -22098,13 +22243,22 @@ function renderNewTestForm(testType, draft = {}) {
     priceCardButton.classList.toggle("btn-ghost", true);
     // AI esse tekshiruvi — faqat Chittak Pro'da: Pro yo'q bo'lsa tanlov o'chiriladi (server ham rad etadi)
     const aiRadio = document.querySelector('input[name="essay-mode"][value="ai"]');
+    if (card) newTestIsPro = Boolean(card.pro);
     if (aiRadio && card && !card.pro) {
-      aiRadio.disabled = true;
       document.getElementById("essay-ai-pro-note").style.display = "";
-      if (aiRadio.checked) {
+      const backToTeacher = () => {
         const byTeacher = document.querySelector('input[name="essay-mode"][value="teacher"]');
         byTeacher.checked = true;
         byTeacher.dispatchEvent(new Event("change"));
+      };
+      if (aiRadio.checked) backToTeacher();
+      if (!aiRadio.dataset.proWired) {
+        aiRadio.dataset.proWired = "1";
+        aiRadio.addEventListener("change", () => {
+          if (!aiRadio.checked || newTestIsPro) return;
+          backToTeacher();
+          openProOffer("essay").catch(() => {});
+        });
       }
     }
   };
@@ -22669,6 +22823,11 @@ async function saveNewTest() {
   // javoblar varaqasini olish va yakunlash shu yerdan qilinadi.
   teacherTestsTab = "active";
   await renderTestDetail(result.id);
+  const badgeKey = "proBadgeOfferAt";
+  if (newTestIsPro === false && Number(localStorage.getItem(badgeKey) || 0) < Date.now() - 7 * 86400000) {
+    localStorage.setItem(badgeKey, String(Date.now()));
+    openProOffer("badge").catch(() => {});
+  }
 }
 
 /* ---------- 4.1) Test sahifasi (yaratilgandan keyin ochiladi) ---------- */
@@ -27903,7 +28062,7 @@ const GUIDES = {
   "teacher-home": [
     { el: "#new-test-button", title: "Yangi test", text: "Javoblar kalitini kiritasiz — titul va natijalar o'zi tayyor bo'ladi." },
     { el: ".hero-stats", title: "Statistika", text: "Testlar, o'quvchilar va o'rtacha natija — bir qarashda." },
-    { el: "#buy-credit-button", title: "Token va obuna", text: "Har bir o'quvchi natijasi — 1 token. Oylik obuna bilan tekshiruv cheksiz." },
+    { el: "#pro-home", title: "Token va Chittak Pro", text: "Har bir o'quvchi natijasi — 1 token. Oylik obuna bilan tekshiruv cheksiz." },
     { el: '#bottom-nav-host [data-nav="list"]', title: "Testlaringiz", text: "Barcha testlar: jarayondagi va yopilgan. Natijalar test ichida." },
   ],
   "test-page": [
