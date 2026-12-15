@@ -79,6 +79,7 @@ limit_malloc_arenas()
 from .subjects import (band_label, default_sections, essay_max, frontend_config, score_weights, subject_config,
                        subject_keyboard)
 from .regions import REGIONS, is_valid_location
+from . import dictionary
 from .student_import import names_from_rows, parse_student_file, rows_from_text
 from .auth import (
     InitDataError,
@@ -278,6 +279,10 @@ from .database import (
     PupilSession,
     PupilTelegram,
     PupilTelegramLink,
+    PupilWord,
+    PupilWordIn,
+    PupilWordReviewIn,
+    WordLookup,
     WrittenAnswer,
     WrittenRestIn,
     WrittenVerdictIn,
@@ -21027,7 +21032,7 @@ def _ensure_pupil_accounts(db: Session, school_class: SchoolClass) -> list[tuple
     ).all()
     for account in stale:
         db.execute(delete(PupilSession).where(PupilSession.account_id == account.id))
-        for model in (PupilTelegram, PupilTelegramLink, PupilNotice):
+        for model in (PupilTelegram, PupilTelegramLink, PupilNotice, PupilWord):
             db.execute(delete(model).where(model.account_id == account.id))
         db.delete(account)
     db.flush()
@@ -21774,6 +21779,7 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
         "name": student.full_name,
         "subjects": _pupil_subjects(db, school_class, ids, slots, results, group_classes.values()),
         "assignments": _pupil_assignment_list(db, pupil),
+        "word_count": db.scalar(select(func.count(PupilWord.id)).where(PupilWord.account_id == pupil.account.id)) or 0,
         "code": student.student_code,
         "login": pupil.account.login,
         "must_change": pupil.account.must_change,
@@ -22624,6 +22630,8 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
     )
     db.add(assignment)
     db.commit()
+    if assignment.kind == "reading":
+        _queue_reading_glossary(assignment.body or "")  # so'zlar tarjimasi bir marta, o'quvchilar bosishidan oldin
     _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
 
@@ -22934,6 +22942,8 @@ def copy_assignment(assignment_id: int, body: AssignmentCopyIn, user: User = Dep
     )
     db.add(assignment)
     db.commit()
+    if assignment.kind == "reading":
+        _queue_reading_glossary(assignment.body or "")  # so'zlar tarjimasi bir marta, o'quvchilar bosishidan oldin
     _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
 
@@ -23059,7 +23069,10 @@ def _pupil_assignment_view(db: Session, assignment: Assignment, record: ClassStu
             "late": _is_late(assignment, submission.submitted_at),
             "marks": _grade_assignment(assignment, _assignment_content(assignment), answers)[1] if assignment.kind != "task" else [],
         }
-    return {**_assignment_view(db, assignment), "mine": mine}
+    view = {**_assignment_view(db, assignment), "mine": mine}
+    if assignment.kind == "reading":
+        view["glossary"] = _reading_glossary(db, assignment.body or "")
+    return view
 
 
 @app.get("/api/pupil/assignments/{assignment_id}")
@@ -23100,6 +23113,205 @@ def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=
         submission.score = max(score, submission.score or 0)
     db.commit()
     return _pupil_assignment_view(db, assignment, record)
+
+
+# ---------- So'z banki: Reading matnidagi so'z tarjimasi, o'quvchining so'zlari va mashq ----------
+# So'zga bosilganda — tarjima (Google Translate) va izohlar (dictionaryapi.dev), bazada keshlanadi (backend/dictionary.py).
+# O'quvchi so'zni bankiga qo'shadi va kabinetidagi «So'z bankim» sahifasida kartochka va sinov bilan mashq qiladi.
+
+PUPIL_WORDS_LIMIT = 2000
+WORD_LEARNED_BOX = 4
+
+
+def _word_lookup(db: Session, word: str) -> WordLookup | None:
+    """Keshdan yoki (keshda yo'q bo'lsa) tashqi xizmatlardan. Xizmatlar ishlamasa — None (keshlanmaydi)."""
+
+    cached = db.scalar(select(WordLookup).where(WordLookup.word == word))
+    if cached:
+        return cached
+    translated = dictionary.translate(word)
+    defined = dictionary.define(word)
+    if translated is None and defined is None:
+        return None
+    translation, alternatives = translated or ("", [])
+    phonetic, definitions = defined or ("", [])
+    if (translated is None or defined is None) and not translation and not definitions:
+        return None  # bir xizmat ishlamadi, ikkinchisi topmadi — «topilmadi» deb keshlamaymiz
+    lookup = WordLookup(word=word, translation=translation, phonetic=phonetic,
+                        alternatives=json.dumps(alternatives, ensure_ascii=False),
+                        definitions=json.dumps(definitions, ensure_ascii=False))
+    db.add(lookup)
+    try:
+        db.commit()
+    except IntegrityError:  # shu so'zni boshqa so'rov hozirgina saqladi
+        db.rollback()
+        return db.scalar(select(WordLookup).where(WordLookup.word == word))
+    return lookup
+
+
+def _prepare_reading_glossary(text: str) -> int:
+    """
+    O'qituvchi Reading yaratganda (fonda): matndagi keshda yo'q so'zlarning hammasi bir martada tarjima qilinadi.
+    GEMINI_API_KEY bo'lsa — Gemini (bitta so'rovda tarjima + izoh + talaffuz, 120 so'zdan); qolganlari —
+    Google Translate (guruhlab) va dictionaryapi.dev. Natija WordLookup'ga yoziladi. Qaytaradi: yangi so'zlar soni.
+    """
+
+    words = dictionary.text_words(text)
+    if not words:
+        return 0
+    with SessionLocal() as db:
+        known = set(db.scalars(select(WordLookup.word).where(WordLookup.word.in_(words))))
+    missing = [word for word in words if word not in known]
+    if not missing:
+        return 0
+    found = dictionary.gemini_glossary(missing, context=text)
+    rest = [word for word in missing if word not in found]
+    if rest:
+        translations = dictionary.translate_many(rest)
+        definitions = dictionary.define_many([word for word in rest if word in translations])
+        for word in rest:
+            if word in translations and word in definitions:
+                phonetic, items = definitions[word]
+                found[word] = {"translation": translations[word], "alternatives": [], "phonetic": phonetic,
+                               "definitions": items}
+    saved = 0
+    with SessionLocal() as db:
+        known = set(db.scalars(select(WordLookup.word).where(WordLookup.word.in_(list(found) or [""]))))
+        for word, item in found.items():
+            if word in known:
+                continue
+            db.add(WordLookup(word=word, translation=item["translation"], phonetic=item["phonetic"],
+                              alternatives=json.dumps(item["alternatives"], ensure_ascii=False),
+                              definitions=json.dumps(item["definitions"], ensure_ascii=False)))
+            saved += 1
+        try:
+            db.commit()
+        except IntegrityError:  # parallel ish shu so'zlarni saqlab ulgurdi — qolganlari o'quvchi bosganda yoziladi
+            db.rollback()
+            saved = 0
+    logging.getLogger("backend").info("Reading lug'ati: %d so'zdan %d tasi yangi saqlandi", len(missing), saved)
+    return saved
+
+
+# Mahalliy ishga tushirishda (DEV_MODE, testlar) fon tarjimasi o'chiq — o'quvchi bosganda so'raladi
+READING_GLOSSARY_PREFETCH = os.getenv("READING_GLOSSARY_PREFETCH", "0" if DEV_MODE else "1") == "1"
+
+
+def _queue_reading_glossary(text: str) -> None:
+    if READING_GLOSSARY_PREFETCH and text and text.strip():
+        threading.Thread(target=_prepare_reading_glossary, args=(text,), name="reading-glossary", daemon=True).start()
+
+
+def _reading_glossary(db: Session, text: str) -> dict:
+    """O'quvchiga topshiriq bilan birga beriladigan tayyor lug'at: matndagi keshlangan so'zlar."""
+
+    words = dictionary.text_words(text)
+    if not words:
+        return {}
+    return {
+        item.word: {key: value for key, value in _word_lookup_view(item).items() if key != "word"}
+        for item in db.scalars(select(WordLookup).where(WordLookup.word.in_(words)))
+        if item.translation or item.definitions not in ("", "[]")
+    }
+
+
+def _word_lookup_view(lookup: WordLookup) -> dict:
+    return {
+        "word": lookup.word, "translation": lookup.translation, "phonetic": lookup.phonetic,
+        "alternatives": json.loads(lookup.alternatives or "[]"), "definitions": json.loads(lookup.definitions or "[]"),
+    }
+
+
+def _pupil_word_view(item: PupilWord, lookup: WordLookup | None) -> dict:
+    extra = _word_lookup_view(lookup) if lookup else {"phonetic": "", "alternatives": [], "definitions": []}
+    return {
+        **extra, "id": item.id, "word": item.word, "translation": item.translation or extra.get("translation", ""),
+        "box": item.box, "learned": item.box >= WORD_LEARNED_BOX, "correct": item.correct, "wrong": item.wrong,
+        "assignment_id": item.assignment_id, "created_at": item.created_at,
+    }
+
+
+def _normalized_word(raw: str) -> str:
+    word = dictionary.normalize_word(raw)
+    if not word:
+        raise HTTPException(status_code=422, detail="Bu inglizcha so'z emas")
+    return word
+
+
+@app.get("/api/pupil/words/lookup")
+def pupil_word_lookup(word: str, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    normalized = _normalized_word(word[:60])
+    lookup = _word_lookup(db, normalized)
+    if lookup is None:
+        raise HTTPException(status_code=503, detail="Tarjima xizmati javob bermadi — birozdan keyin qayta urinib ko'ring")
+    if not lookup.translation and lookup.definitions in ("", "[]"):
+        raise HTTPException(status_code=404, detail="Bu so'zning tarjimasi topilmadi")
+    saved = db.scalar(select(PupilWord.id).where(PupilWord.account_id == pupil.account.id, PupilWord.word == normalized))
+    return {**_word_lookup_view(lookup), "saved_id": saved}
+
+
+@app.get("/api/pupil/words")
+def pupil_words(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    items = db.scalars(select(PupilWord).where(PupilWord.account_id == pupil.account.id)
+                       .order_by(PupilWord.created_at.desc(), PupilWord.id.desc())).all()
+    lookups = {item.word: item for item in db.scalars(
+        select(WordLookup).where(WordLookup.word.in_([word.word for word in items] or [""])))}
+    words = [_pupil_word_view(item, lookups.get(item.word)) for item in items]
+    return {"words": words, "learned": sum(1 for item in words if item["learned"])}
+
+
+@app.post("/api/pupil/words")
+def pupil_add_word(body: PupilWordIn, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    normalized = _normalized_word(body.word)
+    existing = db.scalar(select(PupilWord).where(PupilWord.account_id == pupil.account.id, PupilWord.word == normalized))
+    if existing:
+        return _pupil_word_view(existing, db.scalar(select(WordLookup).where(WordLookup.word == normalized)))
+    count = db.scalar(select(func.count(PupilWord.id)).where(PupilWord.account_id == pupil.account.id)) or 0
+    if count >= PUPIL_WORDS_LIMIT:
+        raise HTTPException(status_code=409, detail=f"So'z bankida {PUPIL_WORDS_LIMIT} ta so'z bor — avval yodlanganlarini o'chiring")
+    lookup = _word_lookup(db, normalized)
+    if lookup is None or not lookup.translation:
+        raise HTTPException(status_code=404, detail="Tarjima topilmadi — birozdan keyin qayta urinib ko'ring")
+    item = PupilWord(account_id=pupil.account.id, word=normalized, translation=lookup.translation,
+                     assignment_id=body.assignment_id)
+    db.add(item)
+    try:
+        db.commit()
+    except IntegrityError:  # ikki marta bosildi
+        db.rollback()
+        item = db.scalar(select(PupilWord).where(PupilWord.account_id == pupil.account.id, PupilWord.word == normalized))
+    return _pupil_word_view(item, lookup)
+
+
+def _pupil_word(db: Session, pupil, word_id: int) -> PupilWord:
+    item = db.get(PupilWord, word_id)
+    if not item or item.account_id != pupil.account.id:
+        raise HTTPException(status_code=404, detail="So'z topilmadi")
+    return item
+
+
+@app.delete("/api/pupil/words/{word_id}")
+def pupil_delete_word(word_id: int, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    db.delete(_pupil_word(db, pupil, word_id))
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/pupil/words/{word_id}/review")
+def pupil_review_word(word_id: int, body: PupilWordReviewIn, pupil=Depends(get_current_pupil),
+                      db: Session = Depends(get_db)):
+    """Mashq natijasi: to'g'ri — daraja +1 (5 gacha), xato — 0 ga."""
+
+    item = _pupil_word(db, pupil, word_id)
+    if body.correct:
+        item.correct += 1
+        item.box = min(5, item.box + 1)
+    else:
+        item.wrong += 1
+        item.box = 0
+    item.reviewed_at = utcnow()
+    db.commit()
+    return {"id": item.id, "box": item.box, "learned": item.box >= WORD_LEARNED_BOX}
 
 
 # ---------- Yotoqxona: xonalar, joylashtirish, kechki yo'qlama ----------
