@@ -8140,18 +8140,20 @@ def my_attempts(user: User = Depends(get_current_user), db: Session = Depends(ge
         if attempt.status == "in_progress":
             in_progress.append({"code": test.code, "title": test.title, "subject": test.subject})
         elif attempt.status == "done":
-            # Natija (ball, foiz) o'quvchiga ko'rsatilmaydi — faqat o'qituvchiga
-            completed.append(
-                {
-                    "attempt_id": attempt.id,
-                    "code": test.code,
-                    "title": test.title,
-                    "subject": test.subject,
-                    "finished_at": attempt.finished_at,
-                    # Natija faqat test yakunlangach ochiladi (qarang: my_attempt_review)
-                    "can_review": test.status == "closed",
-                }
-            )
+            # Ball va foiz test yopilmaguncha o'quvchiga ko'rsatilmaydi
+            item = {
+                "attempt_id": attempt.id,
+                "code": test.code,
+                "title": test.title,
+                "subject": test.subject,
+                "finished_at": attempt.finished_at,
+                # Natija faqat test yakunlangach ochiladi (qarang: my_attempt_review)
+                "can_review": test.status == "closed",
+            }
+            # «Natijalarim» grafigi uchun — foiz faqat test yopilgach (ochiq testda kalit umuman yo'q)
+            if test.status == "closed":
+                item["percent"] = round(attempt.percent or 0)
+            completed.append(item)
     return {"in_progress": in_progress, "completed": completed}
 
 

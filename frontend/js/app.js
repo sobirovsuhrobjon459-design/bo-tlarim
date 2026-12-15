@@ -18650,7 +18650,48 @@ function fetchStudentHomeData() {
 }
 
 async function renderStudentHome() {
-  await renderWithCache("student-home", fetchStudentHomeData, (data) => drawStudentHome(...data), "#find-test-button");
+  await renderWithCache("student-home", fetchStudentHomeData, (data) => drawStudentHome(...data), "#student-results-chart");
+}
+
+/*
+  «Natijalarim» tepasidagi to'q yashil karta — faqat natijalar grafigi: oxirgi 10 ta yopilgan testdagi foiz
+  (eskidan yangiga). Natija faqat test yopilgach ochiladi (server percent=null beradi), shuning uchun
+  ochilmaganlari grafikka kirmaydi.
+*/
+function studentResultsChartHtml(completed) {
+  const known = (completed || []).filter((item) => item.percent !== null && item.percent !== undefined).slice(0, 10).reverse();
+  if (!known.length) {
+    return `
+      <section class="hero-card pupil-chart" id="student-results-chart">
+        <div class="pupil-chart-head"><div><small>NATIJALARIM</small><b>—</b></div></div>
+        <p class="pupil-chart-empty">Hali natija yo'q. Test yopilgach foizingiz shu grafikda chiqadi.</p>
+      </section>`;
+  }
+  const average = Math.round(known.reduce((sum, item) => sum + item.percent, 0) / known.length);
+  const last = known[known.length - 1];
+  const previous = known[known.length - 2];
+  const trend = previous ? last.percent - previous.percent : null;
+  const trendHtml =
+    trend === null
+      ? ""
+      : `<span class="pupil-chart-trend ${trend >= 0 ? "is-up" : "is-down"}">${trend >= 0 ? "▲" : "▼"} ${Math.abs(trend)}%</span>`;
+  const bars = known
+    .map(
+      (item) => `
+        <div class="pupil-chart-col${item === last ? " is-last" : ""}" title="${escapeHtml(item.title)}">
+          <span class="pupil-chart-value">${item.percent}</span>
+          <span class="pupil-chart-bar" style="height:${Math.max(4, Math.round(item.percent * 0.78))}%"></span>
+        </div>`
+    )
+    .join("");
+  return `
+    <section class="hero-card pupil-chart" id="student-results-chart">
+      <div class="pupil-chart-head">
+        <div><small>O'RTACHA NATIJA · ${known.length} TA TEST</small><b>${average}%</b></div>
+        ${trendHtml}
+      </div>
+      <div class="pupil-chart-bars" style="--bars:${Math.max(known.length, 5)}">${bars}</div>
+    </section>`;
 }
 
 // O'quvchi bosh sahifasi: "Jarayondagi" va "Yakunlangan" testlar — alohida tablarda
@@ -18690,21 +18731,7 @@ function drawStudentHome(me, attempts) {
 
   showPage(`
     ${pageHeader("Testlar")}
-    <section class="hero-card">
-      <div class="hero-brand"><img src="/img/chittak-icon.png" alt="">Chittak</div>
-      <div class="hero-top">
-        ${heroAvatarHtml(me)}
-        <div class="hero-who">
-          <div class="hero-hello">Salom, ${escapeHtml((me.full_name || "").split(" ")[0] || "do'stim")}!</div>
-          <div class="hero-chips">
-            <span class="hero-chip is-sun">O'quvchi</span>
-            <span class="hero-chip">ID ${me.tg_id}</span>
-          </div>
-        </div>
-        <button class="hero-edit" id="edit-name-button" type="button" aria-label="Ismni o'zgartirish">✏️</button>
-      </div>
-      <button class="btn btn-sun" id="find-test-button" type="button">🔍 Yangi test qidirish</button>
-    </section>
+    ${studentResultsChartHtml(attempts.completed)}
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${tab === "progress" ? "active" : ""}" data-home-tab="progress">⏳ Jarayondagi (${attempts.in_progress.length})</button>
       <button class="tab ${tab === "done" ? "active" : ""}" data-home-tab="done">✅ Yakunlangan (${attempts.completed.length})</button>
@@ -18722,11 +18749,6 @@ function drawStudentHome(me, attempts) {
     })
   );
   document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
-  document.getElementById("find-test-button").addEventListener("click", renderTestCodeSearch);
-  document.getElementById("edit-name-button").addEventListener(
-    "click",
-    guarded(() => renderEditName(me, renderStudentHome))
-  );
   document.querySelectorAll("[data-resume-code]").forEach((card) => {
     card.addEventListener("click", guarded(() => startTest(card.dataset.resumeCode)));
   });
@@ -28105,7 +28127,7 @@ const GUIDES = {
     { el: "#class-settings-button", title: "Sozlamalar", text: "Sinf nomi, kurator va boshqa sozlamalar." },
   ],
   "student-home": [
-    { el: "#find-test-button", title: "Test qidirish", text: "O'qituvchi bergan kodni kiriting va testni boshlang." },
+    { el: "#student-results-chart", title: "Natijalar grafigi", text: "Oxirgi testlaringizdagi foizlar. Natija test yopilgach qo'shiladi." },
     { el: ".student-tabs", title: "Testlaringiz", text: "Jarayondagi va yakunlangan testlar — natijalari bilan." },
   ],
   "pupil-home": [
