@@ -18712,14 +18712,6 @@ function drawStudentHome(me, attempts) {
       </div>
       <button class="btn btn-sun" id="find-test-button" type="button">🔍 Yangi test qidirish</button>
     </section>
-    <div class="card video-entry" id="pupil-entry-card">
-      <div class="card-icon">🏫</div>
-      <div class="card-body">
-        <h3 style="margin:0">Maktabim</h3>
-        <p style="margin:4px 0 0">Maktab o'quvchisi kabineti: davomat, baholar, reyting</p>
-      </div>
-      <span aria-hidden="true">›</span>
-    </div>
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${tab === "progress" ? "active" : ""}" data-home-tab="progress">⏳ Jarayondagi (${attempts.in_progress.length})</button>
       <button class="tab ${tab === "done" ? "active" : ""}" data-home-tab="done">✅ Yakunlangan (${attempts.completed.length})</button>
@@ -18738,7 +18730,6 @@ function drawStudentHome(me, attempts) {
   );
   document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
   document.getElementById("find-test-button").addEventListener("click", renderTestCodeSearch);
-  document.getElementById("pupil-entry-card").addEventListener("click", guarded(renderPupilEntry));
   document.getElementById("edit-name-button").addEventListener(
     "click",
     guarded(() => renderEditName(me, renderStudentHome))
@@ -28122,7 +28113,6 @@ const GUIDES = {
   ],
   "student-home": [
     { el: "#find-test-button", title: "Test qidirish", text: "O'qituvchi bergan kodni kiriting va testni boshlang." },
-    { el: "#pupil-entry-card", title: "Maktab kabineti", text: "Maktabingiz bergan login bilan kiring: baholar va davomat." },
     { el: ".student-tabs", title: "Testlaringiz", text: "Jarayondagi va yakunlangan testlar — natijalari bilan." },
   ],
   "pupil-home": [
