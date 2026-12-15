@@ -18675,13 +18675,27 @@ function studentResultsChartHtml(completed) {
     trend === null
       ? ""
       : `<span class="pupil-chart-trend ${trend >= 0 ? "is-up" : "is-down"}">${trend >= 0 ? "▲" : "▼"} ${Math.abs(trend)}%</span>`;
-  const bars = known
+  // Chiziqli grafik (SVG): 0–100% balandlik, nuqtalar teng oraliqda; bitta natija bo'lsa — o'rtada nuqta
+  const width = 300;
+  const height = 120;
+  const top = 16;
+  const bottom = 8;
+  const side = 12;
+  const step = known.length > 1 ? (width - side * 2) / (known.length - 1) : 0;
+  const points = known.map((item, index) => ({
+    x: known.length > 1 ? side + index * step : width / 2,
+    y: top + (1 - item.percent / 100) * (height - top - bottom),
+    item,
+  }));
+  const line = points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  const area = points.length > 1
+    ? `<polygon class="pupil-chart-area" points="${points[0].x.toFixed(1)},${height - bottom} ${line} ${points[points.length - 1].x.toFixed(1)},${height - bottom}" />`
+    : "";
+  const dots = points
     .map(
-      (item) => `
-        <div class="pupil-chart-col${item === last ? " is-last" : ""}" title="${escapeHtml(item.title)}">
-          <span class="pupil-chart-value">${item.percent}</span>
-          <span class="pupil-chart-bar" style="height:${Math.max(4, Math.round(item.percent * 0.78))}%"></span>
-        </div>`
+      (point) => `
+        <circle class="pupil-chart-dot${point.item === last ? " is-last" : ""}" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="${point.item === last ? 5 : 3.5}"><title>${escapeHtml(point.item.title)}: ${point.item.percent}%</title></circle>
+        <text class="pupil-chart-value" x="${point.x.toFixed(1)}" y="${(point.y - 9).toFixed(1)}" text-anchor="middle">${point.item.percent}</text>`
     )
     .join("");
   return `
@@ -18690,7 +18704,12 @@ function studentResultsChartHtml(completed) {
         <div><small>O'RTACHA NATIJA · ${known.length} TA TEST</small><b>${average}%</b></div>
         ${trendHtml}
       </div>
-      <div class="pupil-chart-bars" style="--bars:${Math.max(known.length, 5)}">${bars}</div>
+      <svg class="pupil-chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Natijalar grafigi">
+        <line class="pupil-chart-grid" x1="0" x2="${width}" y1="${top + (height - top - bottom) / 2}" y2="${top + (height - top - bottom) / 2}" />
+        ${area}
+        ${points.length > 1 ? `<polyline class="pupil-chart-line" points="${line}" />` : ""}
+        ${dots}
+      </svg>
     </section>`;
 }
 

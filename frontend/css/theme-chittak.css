@@ -11103,39 +11103,47 @@ button.hero-chip.is-pro {
   color: #ffb4ab;
 }
 
-.pupil-chart-bars {
-  display: grid;
-  grid-template-columns: repeat(var(--bars, 5), minmax(0, 1fr));
-  gap: 8px;
-  height: 130px;
-  align-items: end;
-}
-
-.pupil-chart-col {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 4px;
-}
-
-.pupil-chart-bar {
+.pupil-chart-svg {
+  display: block;
   width: 100%;
-  max-width: 30px;
-  border-radius: 8px 8px 4px 4px;
-  background: currentColor;
-  opacity: 0.3;
+  height: auto;
+  overflow: visible;
 }
 
-.pupil-chart-col.is-last .pupil-chart-bar {
-  opacity: 1;
+.pupil-chart-grid {
+  stroke: currentColor;
+  stroke-opacity: 0.15;
+  stroke-dasharray: 4 4;
+}
+
+.pupil-chart-area {
+  fill: currentColor;
+  fill-opacity: 0.1;
+}
+
+.pupil-chart-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pupil-chart-dot {
+  fill: currentColor;
+}
+
+.pupil-chart-dot.is-last {
+  stroke: currentColor;
+  stroke-opacity: 0.3;
+  stroke-width: 6;
 }
 
 .pupil-chart-value {
-  font-size: 11.5px;
+  fill: currentColor;
+  font-size: 10.5px;
   font-weight: 800;
-  opacity: 0.75;
+  opacity: 0.8;
 }
 
 .pupil-chart-empty {
