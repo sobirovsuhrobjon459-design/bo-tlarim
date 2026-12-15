@@ -9830,16 +9830,25 @@ button.branch-card {
   justify-content: space-between;
 }
 
+/* SVG strelka: matn shriftiga bog'liq emas, yorliq bilan bir chiziqda,
+   o'ngda kartalardagi › bilan bir ustunda turadi */
 .today-block-more {
-  margin: -8px -4px -8px 0;
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -10px 6px -10px 0;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--color-text-muted);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1;
   cursor: pointer;
+}
+
+.today-block-more svg {
+  width: 16px;
+  height: 16px;
 }
 
 .today-block .game-home {
