@@ -6490,7 +6490,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
       const watched = item.watch
         ? !item.watch.seconds
           ? "⏱ ochdi, ko'rmadi"
-          : `⏱ ${Math.round(item.watch.seconds / 60) || "<1"} daq ko'rdi${item.watch.percent !== null ? ` (${item.watch.percent}%)` : ""}`
+          : `⏱ ${item.watch.seconds < 60 ? `${item.watch.seconds} son` : `${Math.round(item.watch.seconds / 60)} daq`} ko'rdi${item.watch.percent !== null ? ` (${item.watch.percent}%)` : ""}`
         : ["video", "listening"].includes(data.kind) ? "ochmagan" : "";
       return `
         <button type="button" class="att-row" data-submission="${item.student_id}" ${item.submitted ? "" : "disabled"}
