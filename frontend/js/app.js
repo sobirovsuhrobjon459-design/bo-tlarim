@@ -3501,11 +3501,11 @@ function solverTodayHtml(data) {
 function homeTodayBlockHtml(data) {
   if (!data?.streak && !data?.game) return "";
   return `
+    <div class="section-label today-block-label">
+      <span>O'YINLAR</span>
+      <button type="button" class="today-block-more" data-action="games" aria-label="O'yinlar bo'limi">›</button>
+    </div>
     <section class="today-block">
-      <div class="today-block-head">
-        <h3>Bugun</h3>
-        <button type="button" class="link-button" data-action="games">O'yinlar</button>
-      </div>
       ${solverTodayHtml(data)}
       ${homeGameHtml(data)}
     </section>`;
@@ -28917,6 +28917,11 @@ async function renderAccount() {
   const balanceHtml = account.is_teacher
     ? `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="account-balance">
+         <button class="account-stat account-money" type="button" id="account-open-finance">
+           <small>Hisobdagi pul</small>
+           <b>${formatNumber(account.balance || 0)} so'm</b>
+           <span class="account-money-go">Moliya ›</span>
+         </button>
          <div class="account-stat">
            <small>Tokenlar</small>
            <b>${formatNumber(account.credits)} ta</b>
@@ -29007,6 +29012,8 @@ async function renderAccount() {
     button.addEventListener("click", guarded(() => renderCreditPurchaseForm(button.dataset.buy)))
   );
   document.getElementById("account-become-teacher")?.addEventListener("click", guarded(enterTeacherArea));
+  // Pul balansi plitkasi — Moliya bo'limiga o'tadi
+  document.getElementById("account-open-finance")?.addEventListener("click", guarded(renderTeacherFinance));
   document.querySelectorAll("[data-revoke-session]").forEach((button) =>
     button.addEventListener(
       "click",

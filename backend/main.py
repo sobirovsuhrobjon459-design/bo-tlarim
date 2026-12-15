@@ -9656,6 +9656,8 @@ def my_account(
         "photo_url": user.photo_url,
         "is_teacher": teacher is not None,
         "credits": teacher.credits if teacher else None,
+        # Moliyadagi bitta umumiy hisob (so'm)
+        "balance": teacher.balance if teacher else None,
         "subscription_until": teacher.subscription_until if teacher else None,
         "subscription_active": _subscription_active(teacher) if teacher else False,
         # Telegram ichida (Mini App) — seans yo'q, Telegram akkaunti bilan kirilgan
