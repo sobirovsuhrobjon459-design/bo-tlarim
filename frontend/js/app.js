@@ -20339,7 +20339,7 @@ function drawTeacherDashboard(me, stats, tests) {
       <section class="teacher-home-side">
         <div class="t-section-head"><h3 class="t-section-title">Hisob</h3></div>
         <div class="t-list">
-          ${accountRowsHtml(stats)}
+          ${accountRowsHtml(stats, { balance: false })}
         </div>
       </section>
     </div>
@@ -20388,11 +20388,11 @@ function wireAccountRows(stats, onCardSaved) {
   document.getElementById("withdraw-button")?.addEventListener("click", guarded(renderWithdrawalForm));
   document.getElementById("topup-button")?.addEventListener("click", () => openBalanceTopUpSheet(stats.payment_providers));
   document.getElementById("test-payments-button")?.addEventListener("click", guarded(renderTestPaymentsPage));
-  document.getElementById("card-settings-button").addEventListener("click", () => openCardSettingsSheet(onCardSaved));
+  document.getElementById("card-settings-button")?.addEventListener("click", () => openCardSettingsSheet(onCardSaved));
   // Pro'si faol o'qituvchi uchun oyna Pro tabida ochiladi (uzaytirish uchun)
   document
     .getElementById("buy-credit-button")
-    .addEventListener("click", guarded(() => renderCreditPurchaseForm(stats.subscription_active ? "subscription" : "tokens")));
+    ?.addEventListener("click", guarded(() => renderCreditPurchaseForm(stats.subscription_active ? "subscription" : "tokens")));
   document.getElementById("buy-pro-button")?.addEventListener("click", guarded(() => renderCreditPurchaseForm("subscription")));
   document.getElementById("referral-share-button")?.addEventListener("click", () => shareReferral(stats.referral));
   document.getElementById("referral-copy-button")?.addEventListener(
@@ -20401,19 +20401,19 @@ function wireAccountRows(stats, onCardSaved) {
   );
 }
 
-function accountRowsHtml(stats) {
+// «Hisob» qatorlari: bosh sahifada — Pro va taklif (pul hisobi Moliyada), Moliyada — pul hisobi va taklif (Pro'siz)
+function accountRowsHtml(stats, { balance = true, pro = true } = {}) {
   return `
-    ${balanceRowHtml(stats)}
-    ${proCardHtml(stats)}
+    ${balance ? balanceRowHtml(stats) : ""}
+    ${pro ? proCardHtml(stats) : ""}
     ${stats.referral ? referralCardHtml(stats.referral) : ""}`;
 }
 
-// «Moliya» bo'limi (pastki menyu): o'qituvchining o'z pullari — balans, obuna, test va do'kon tushumlari.
+// «Moliya» bo'limi (pastki menyu): o'qituvchining o'z pullari — balans, test va do'kon tushumlari (Pro bosh sahifada).
 // Maktab to'lovlari bu yerda emas (ular maktab bo'limida).
 async function renderTeacherFinance() {
   testForClass = null;
   const [stats, money] = await Promise.all([api("/api/teacher/stats"), api("/api/teacher/finance")]);
-  const sub = money.subscription;
   const incomeCard = (icon, title, data, id = "") => `
     <div class="t-row"${id ? ` id="${id}" role="button" style="cursor:pointer"` : ""}>
       <span class="t-row-icon">${icon}</span>
@@ -20423,16 +20423,17 @@ async function renderTeacherFinance() {
       </div>
       ${id ? `<span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>` : ""}
     </div>`;
-  const historyLabel = { test: "Pullik test", bundle: "Do'kon", subscription: "Obuna" };
+  const historyLabel = { test: "Pullik test", bundle: "Do'kon" };
+  // Pro obuna to'lovlari Moliyada ko'rsatilmaydi (Pro bosh sahifada)
+  const history = (money.history || []).filter((item) => item.kind !== "subscription");
   showPage(`
     ${pageHeader("Moliya")}
     <section class="shop-revenue">
       <small>Balans</small>
       <div class="shop-revenue-sum"><b>${formatNumber(money.balance || 0)}</b><span>so'm</span></div>
-      <div class="shop-revenue-grid">
+      <div class="shop-revenue-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div><b>${formatNumber(money.tests.month.sum)}</b><small>testlar, ${escapeHtml(money.month_label)}</small></div>
         <div><b>${formatNumber(money.bundles.month.sum)}</b><small>do'kon, ${escapeHtml(money.month_label)}</small></div>
-        <div class="is-dark"><b>${sub.active ? "Faol" : "Yo'q"}</b><small>obuna (Pro)</small></div>
       </div>
     </section>
     <p class="section-label" style="margin:16px 0 4px">TUSHUMLAR</p>
@@ -20448,21 +20449,14 @@ async function renderTeacherFinance() {
         </div>
         <span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>
       </div>
-      <div class="t-row">
-        <span class="t-row-icon is-sun">⭐</span>
-        <div class="t-row-body">
-          <b>Obuna · ${sub.active ? `${subscriptionUntilText(sub.until)} gacha` : "faol emas"}</b>
-          <small>Chittak Pro uchun jami to'langan: ${formatNumber(sub.spent)} so'm (${sub.purchases} marta) · token: ${formatNumber(money.credits || 0)} ta</small>
-        </div>
-      </div>
     </div>
     <p class="section-label" style="margin:16px 0 8px">HISOB</p>
-    <div class="t-list">${accountRowsHtml(stats)}</div>
+    <div class="t-list">${accountRowsHtml(stats, { pro: false })}</div>
     <p class="section-label" style="margin:16px 0 8px">SO'NGGI HARAKATLAR</p>
     <div class="t-list">
       ${
-        money.history.length
-          ? money.history
+        history.length
+          ? history
               .map(
                 (item) => `
                   <div class="t-row">
@@ -21815,7 +21809,7 @@ function renderNewTestForm(testType, draft = {}) {
           <label class="setting-row" style="margin-top:6px">
             <input type="radio" name="essay-fee" value="teacher" ${draft.essayFee === "student" ? "" : "checked"} />
             <span><b>Men to'layman</b> — har esse 500 so'm (Pro chegirmasi)
-              <p class="subtitle" style="margin:2px 0 0">Pul hisobingizdan (bosh sahifadagi «Pul hisobi») yechiladi.
+              <p class="subtitle" style="margin:2px 0 0">Pul hisobingizdan (Moliya bo'limidagi «Pul hisobi») yechiladi.
                 Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.</p></span>
           </label>
           <label class="setting-row" style="margin-top:6px">
