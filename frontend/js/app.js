@@ -28968,25 +28968,20 @@ async function renderAccount() {
        <div class="account-buy">
          <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
          <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
-       </div>
-       ${
-         pupilMode
-           ? `<p class="section-label" style="margin-top:20px">O'QITUVCHI BO'LIMI</p>
-              <div class="panel">
-                <p class="subtitle" style="margin:0">Hozir bosh sahifa o'quvchi ko'rinishida. Testlaringiz, titul va skaner — o'qituvchi bo'limida.</p>
-                <button class="btn btn-ghost" type="button" id="account-mode-teacher" style="margin:10px 0 0">O'qituvchi bo'limiga o'tish</button>
-              </div>`
-           : `<p class="section-label" style="margin-top:20px">O'QUVCHI BO'LIMI</p>
-              <div class="panel">
-                <p class="subtitle" style="margin:0">Bosh sahifa o'quvchi ko'rinishida ochiladi: test ishlash, o'yinlar, natijalaringiz.</p>
-                <button class="btn btn-ghost" type="button" id="account-become-student" style="margin:10px 0 0">O'quvchi bo'limiga o'tish</button>
-              </div>`
-       }`
+       </div>`
     : `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="panel">
          <p class="subtitle" style="margin:0">Token va oylik obuna — o'qituvchilar uchun (test yaratish va tekshirish).</p>
-         <button class="btn btn-ghost" type="button" id="account-become-teacher" style="margin:10px 0 0">O'qituvchi bo'limiga o'tish</button>
        </div>`;
+
+  // Profilni almashtirish (o'quvchi ↔ o'qituvchi) — profil kartasining darhol ostida
+  const switchButton = (id, label) =>
+    `<button class="btn btn-ghost" type="button" id="${id}" style="margin:10px 0 0">🔄 ${label}</button>`;
+  const switchHtml = !account.is_teacher
+    ? switchButton("account-become-teacher", "O'qituvchi bo'limiga o'tish")
+    : pupilMode
+      ? switchButton("account-mode-teacher", "O'qituvchi bo'limiga o'tish")
+      : switchButton("account-become-student", "O'quvchi bo'limiga o'tish");
 
   const telegramRow = account.via_telegram
     ? `<div class="device-row">
@@ -29021,6 +29016,8 @@ async function renderAccount() {
         <p class="subtitle" style="margin:4px 0 0">${account.username ? `@${escapeHtml(account.username)} · ` : ""}Telegram ID ${account.tg_id}</p>
       </div>
     </div>
+
+    ${switchHtml}
 
     ${balanceHtml}
 
