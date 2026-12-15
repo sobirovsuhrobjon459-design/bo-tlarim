@@ -469,6 +469,30 @@ def _add_missing_columns() -> None:
 _add_missing_columns()
 
 
+def _create_missing_indexes(target=None) -> None:
+    """
+    Mavjud jadvalga keyin qo'shilgan ustunning indeksi (index=True) — create_all uni yaratmaydi,
+    _add_missing_columns ham faqat ustunni qo'shadi. Indekssiz bunday ustun bo'yicha qidiruv butun
+    jadvalni ko'rib chiqadi. Yetishmagan indekslar shu yerda yaratiladi.
+    """
+
+    target = target or engine
+    inspector = inspect(target)
+    existing_tables = set(inspector.get_table_names())
+    with target.begin() as connection:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables or not table.indexes:
+                continue
+            existing = {item["name"] for item in inspector.get_indexes(table.name)}
+            for index in table.indexes:
+                if index.name and index.name not in existing:
+                    index.create(connection)
+                    logging.getLogger("backend").info("Bazaga indeks qo'shildi: %s", index.name)
+
+
+_create_missing_indexes()
+
+
 def _purchase_teacher_nullable() -> None:
     """O'qituvchi bo'lmagan foydalanuvchi ham balans to'ldiradi — credit_purchases.teacher_id bo'sh bo'la oladi.
     PostgreSQL'da cheklov olib tashlanadi (qayta ishlasa ham zarari yo'q); SQLite — faqat sinov bazasi."""
@@ -701,7 +725,74 @@ from .database import DEV_MODE  # noqa: E402
 _API_DOCS = {} if DEV_MODE else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="Chittak API", lifespan=lifespan, **_API_DOCS)
 # JS/CSS fayllar siqilib yuboriladi (~320 KB → ~70 KB) — ilova tezroq ochiladi
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+# compresslevel=6: 9 (standart) bilan deyarli bir xil hajm, lekin protsessor ikki barobar kam ishlaydi
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+
+
+class PrecompressedAssets:
+    """
+    Katta js/css fayllar (app.js ~1,4 MB) bir marta siqilib, xotirada saqlanadi.
+
+    Ilgari GZipMiddleware har yuklashda app.js'ni qaytadan siqardi — bu event loop ichida
+    bajariladi va 0.1 CPU serverda ~0,7 s davom etadi: shu vaqtda sayt ham, bot ham (u ham
+    shu loopda) hech kimga javob bermasdi. Har deploydan keyin hamma foydalanuvchi faylni
+    yangidan yuklaydi — server bir necha daqiqa «qotib» qolardi.
+    Endi siqish fayl o'zgarganda bir marta, alohida ipda bajariladi.
+    """
+
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+        self._cache: dict[str, tuple[float, bytes, str]] = {}
+        self._lock = asyncio.Lock()
+
+    def _build(self, path: Path) -> tuple[float, bytes, str]:
+        mtime = path.stat().st_mtime
+        data = gzip.compress(path.read_bytes(), compresslevel=9, mtime=0)
+        return mtime, data, '"' + hashlib.md5(data).hexdigest()[:16] + '"'
+
+    async def _get(self, asset: str):
+        path = FRONTEND_DIR / asset.lstrip("/")
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return None
+        cached = self._cache.get(asset)
+        if cached and cached[0] == mtime:
+            return cached
+        async with self._lock:
+            cached = self._cache.get(asset)
+            if not cached or cached[0] != mtime:
+                cached = await asyncio.to_thread(self._build, path)
+                self._cache[asset] = cached
+        return cached
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        if path not in VERSIONED_ASSETS or scope.get("method") not in ("GET", "HEAD"):
+            await self.app(scope, receive, send)
+            return
+        request_headers = dict(scope.get("headers") or [])
+        if b"gzip" not in request_headers.get(b"accept-encoding", b""):
+            await self.app(scope, receive, send)
+            return
+        cached = await self._get(path)
+        if cached is None:
+            await self.app(scope, receive, send)
+            return
+        _, data, etag = cached
+        content_type = b"application/javascript" if path.endswith(".js") else b"text/css"
+        headers = [(b"content-type", content_type + b"; charset=utf-8"), (b"content-encoding", b"gzip"),
+                   (b"vary", b"Accept-Encoding"), (b"etag", etag.encode())]
+        if request_headers.get(b"if-none-match", b"").decode("latin-1") == etag:
+            await send({"type": "http.response.start", "status": 304, "headers": headers})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        headers.append((b"content-length", str(len(data)).encode()))
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+        await send({"type": "http.response.body", "body": b"" if scope["method"] == "HEAD" else data})
+
+
+app.add_middleware(PrecompressedAssets)
 
 
 class AutosaveLoadShedding:
@@ -906,24 +997,122 @@ class SecurityHeaders:
 app.add_middleware(SecurityHeaders)
 
 
+# ---------- Sekin so'rovlarni o'lchash ----------
+# Har /api/ so'rovi: qancha vaqt ketdi, nechta SQL so'rov va ular bazada qancha vaqt oldi.
+# Javobga «Server-Timing» sarlavhasi qo'shiladi (brauzer DevTools'da ko'rinadi), SLOW_REQUEST_MS dan
+# sekinlari logga yoziladi, yo'llar bo'yicha yig'indi — /api/admin/slow.
+SLOW_REQUEST_MS = int(os.getenv("SLOW_REQUEST_MS", "1500"))
+_request_db_stats: contextvars.ContextVar[list | None] = contextvars.ContextVar("request_db_stats", default=None)
+_route_stats: dict[str, list] = {}  # yo'l -> [soni, jami ms, eng ko'p ms, jami SQL, jami baza ms]
+_route_stats_lock = threading.Lock()
+
+
+@event.listens_for(engine, "before_cursor_execute")
+def _sql_started(conn, cursor, statement, parameters, context, executemany):
+    conn.info.setdefault("query_started", []).append(time.perf_counter())
+
+
+@event.listens_for(engine, "after_cursor_execute")
+def _sql_finished(conn, cursor, statement, parameters, context, executemany):
+    started = conn.info.get("query_started")
+    if not started:
+        return
+    elapsed = time.perf_counter() - started.pop()
+    stats = _request_db_stats.get()
+    if stats is not None:
+        stats[0] += 1
+        stats[1] += elapsed
+
+
+def _route_key(scope) -> str:
+    route = scope.get("route")
+    path = getattr(route, "path", None) or re.sub(r"/\d+", "/{id}", scope.get("path", ""))
+    return f"{scope.get('method', '')} {path}"
+
+
+class RequestTiming:
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope.get("path", "").startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+        stats = [0, 0.0]
+        token = _request_db_stats.set(stats)
+        started = time.perf_counter()
+
+        async def send_with_timing(message):
+            if message["type"] == "http.response.start":
+                total = (time.perf_counter() - started) * 1000
+                headers = MutableHeaders(scope=message)
+                headers.append("server-timing", f"db;desc=\"{stats[0]} sql\";dur={stats[1] * 1000:.0f}, app;dur={total:.0f}")
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_timing)
+        finally:
+            _request_db_stats.reset(token)
+            total_ms = (time.perf_counter() - started) * 1000
+            key = _route_key(scope)
+            with _route_stats_lock:
+                item = _route_stats.setdefault(key, [0, 0.0, 0.0, 0, 0.0])
+                item[0] += 1
+                item[1] += total_ms
+                item[2] = max(item[2], total_ms)
+                item[3] += stats[0]
+                item[4] += stats[1] * 1000
+            if total_ms >= SLOW_REQUEST_MS:
+                logging.getLogger("backend").warning("Sekin so'rov: %s — %.0f ms, %d SQL (%.0f ms bazada)",
+                                                     key, total_ms, stats[0], stats[1] * 1000)
+
+
+app.add_middleware(RequestTiming)
+
+
 _STARTED_AT = time.monotonic()
 
 
 # HEAD ham: tashqi kuzatuv xizmatlari (UptimeRobot) saytni HEAD so'rovi bilan tekshiradi
 @app.api_route("/api/health", methods=["GET", "HEAD"])
-def health():
+def health(db: int = 0):
     """
     Server tirikligini tekshirish (uyg'oq tutish uchun ham). Nosozlikni tashqaridan kuzatish uchun:
     qaysi versiya ishlayapti (Render beradigan commit), necha daqiqadan beri (qayta ishga tushganmi)
     va qancha xotira egallagan (Render bepul tarifi 512 MB'dan oshsa serverni o'ldiradi).
+    ?db=1 — bazagacha bitta so'rov necha ms ketishi (3 marta: birinchisi baza uyqudan uyg'onishini ham
+    ko'rsatadi). Oddiy tekshiruvda bazaga tegilmaydi — uyg'oq tutish Neon'ni behuda uyg'otmasin.
     """
     used = rss_mb()
-    return {
+    result = {
         "ok": True,
         "commit": os.getenv("RENDER_GIT_COMMIT", "")[:7] or None,
         "uptime_min": round((time.monotonic() - _STARTED_AT) / 60),
         "memory_mb": round(used) if used is not None else None,
     }
+    if db:
+        timings = []
+        with SessionLocal() as session:
+            for _ in range(3):
+                started = time.perf_counter()
+                session.execute(text("SELECT 1"))
+                timings.append(round((time.perf_counter() - started) * 1000, 1))
+        result["db_ms"] = timings
+    return result
+
+
+@app.get("/api/admin/slow")
+def admin_slow_routes(admin: User = Depends(get_current_admin)):
+    """Server ishga tushganidan beri eng sekin yo'llar: o'rtacha va eng ko'p vaqt, so'rov boshiga SQL soni."""
+
+    with _route_stats_lock:
+        items = [(key, *values) for key, values in _route_stats.items()]
+    rows = [{
+        "route": key, "count": count, "avg_ms": round(total / count), "max_ms": round(peak),
+        "avg_sql": round(sql / count, 1), "avg_db_ms": round(db_ms / count),
+    } for key, count, total, peak, sql, db_ms in items if count]
+    rows.sort(key=lambda row: row["avg_ms"] * row["count"], reverse=True)
+    return {"uptime_min": round((time.monotonic() - _STARTED_AT) / 60), "routes": rows[:40]}
 
 
 # Render'ning bepul tarifi 15 daqiqa so'rov kelmasa serverni uxlatib qo'yadi:
