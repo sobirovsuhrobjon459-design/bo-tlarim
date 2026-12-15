@@ -20160,7 +20160,17 @@ async function submitTeacherRegister() {
 
   await api("/api/teacher/register", { method: "POST", body: { first_name: firstName, last_name: lastName } });
   isTeacher = true;
-  await renderTeacherDashboard();
+  // Ro'yxatdan o'tgach — o'qituvchi bosh sahifasi (o'quvchi rejimi bo'lsa o'chadi, ism serverdan yangidan olinadi)
+  homeSnapshot = null;
+  pageDataCache.clear();
+  pupilMode = false;
+  try {
+    localStorage.removeItem("home-mode");
+  } catch (_) {
+    /* xotira yopiq */
+  }
+  showToast("✅ O'qituvchi sifatida ro'yxatdan o'tdingiz");
+  await loadHome();
 }
 
 /*
