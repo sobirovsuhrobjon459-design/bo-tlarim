@@ -3439,9 +3439,9 @@ const HOME_ACTIONS = {
 };
 
 // Tezkor amallar — roliga qarab: o'qituvchiga test ishi, qolganlarga test ishlash va maktab kabineti
-function homeQuickActions(hasPlaces) {
+function homeQuickActions(hasPlaces, forPupil = false) {
   const action = (target, icon, label) => ({ target, icon, label });
-  if (isTeacher) {
+  if (isTeacher && !forPupil) {
     return [
       action("new-test", svgIcon("plus"), "Yangi test"),
       action("ai-advisor", phIcon("sparkle"), "AI ustoz"),
@@ -3451,16 +3451,29 @@ function homeQuickActions(hasPlaces) {
       // Test kodi maydoni bosh sahifaning o'zida turadi — alohida tugma kerak emas
     ].filter(Boolean);
   }
-  return hasPlaces
-    ? [
-        action("test-code", svgIcon("hash"), "Test kodi"),
-        action("teacher", svgIcon("plus"), "Test tuzish"),
-        action("student", svgIcon("chart"), "Natijalarim"),
-      ]
-    : [
-        action("student", svgIcon("chart"), "Natijalarim"),
-        action("pupil-cabinet", svgIcon("cap"), "Maktab kabineti"),
-      ];
+  // O'quvchi (yoki o'quvchi rejimidagi o'qituvchi): test kodi maydoni tepada, bu yerda — qolgan asosiy bo'limlar
+  return [
+    action("student", svgIcon("chart"), "Natijalarim"),
+    action("ai-advisor", phIcon("sparkle"), "AI ustoz"),
+    action("market", phIcon("books"), "Test bozori"),
+    action("pupil-cabinet", svgIcon("cap"), "Maktab kabineti"),
+  ];
+}
+
+function homeQuickHtml(quick) {
+  return `
+    <p class="section-label">TEZKOR AMALLAR</p>
+    <div class="quick-actions home-quick" style="--home-quick-cols:${quick.length}">
+      ${quick
+        .map(
+          (item) => `
+            <button type="button" class="quick-action" data-action="${item.target}">
+              <span class="quick-action-icon">${item.icon}</span>
+              <span>${item.label}</span>
+            </button>`
+        )
+        .join("")}
+    </div>`;
 }
 
 /*
@@ -3542,23 +3555,21 @@ function solverRecentHtml(data) {
 }
 
 function solverBodyHtml() {
-  const more = [
-    homeCard(ROLE_ICONS.student, "Natijalarim", "Topshirgan va boshlangan testlarim", 'data-action="student"'),
-    homeCard(phIcon("books"), "Test bozori", "Ustozlar tuzgan test to'plamlari", 'data-action="market"'),
-    homeCard(svgIcon("cap"), "Maktab kabineti", "Baholar, davomat, to'lovlar", 'data-action="pupil-cabinet"'),
-    homeCard(ROLE_ICONS.advisor, "AI ustoz", "Esse va yozma ish tekshiruvi", 'data-action="ai-advisor"'),
-    // «Test tuzish» va «Ta'lim muassasasi» bu yerda yo'q: ular o'qituvchi bo'limida (Akkaunt sahifasidan o'tiladi)
-    isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
-  ];
+  // Asosiy bo'limlar — «Tezkor amallar»da. «Test tuzish» va «Ta'lim muassasasi» o'qituvchi bo'limida
+  // (Akkaunt sahifasidan o'tiladi). Pastki ro'yxatda faqat admin paneli qoladi.
+  const adminHtml = isAdmin
+    ? `<p class="section-label">BOSHQA BO'LIMLAR</p>
+       <div class="home-list">${homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"')}</div>`
+    : "";
   return `
     ${solverCodeHtml()}
+    ${homeQuickHtml(homeQuickActions(false, true))}
     ${homeResumeHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeTodayBlockHtml(homeData)}
     ${solverRecentHtml(homeData)}
     ${homePlacesHtml(homeData)}
-    <p class="section-label">BOSHQA BO'LIMLAR</p>
-    <div class="home-list">${more.join("")}</div>`;
+    ${adminHtml}`;
 }
 
 /*
@@ -3602,18 +3613,7 @@ function homeBodyHtml() {
   ];
   return `
     ${solverCodeHtml()}
-    <p class="section-label">TEZKOR AMALLAR</p>
-    <div class="quick-actions home-quick" style="--home-quick-cols:${quick.length}">
-      ${quick
-        .map(
-          (item) => `
-            <button type="button" class="quick-action" data-action="${item.target}">
-              <span class="quick-action-icon">${item.icon}</span>
-              <span>${item.label}</span>
-            </button>`
-        )
-        .join("")}
-    </div>
+    ${homeQuickHtml(quick)}
     ${homeTodayBlockHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
