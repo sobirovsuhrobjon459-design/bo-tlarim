@@ -6839,6 +6839,8 @@ def _purchase_label(purchase: CreditPurchase) -> str:
         return f"«{purchase.school.name}» — ✓ tasdiq belgisi" if purchase.school else "✓ Tasdiq belgisi"
     if purchase.kind == "subscription":
         return f"Chittak Pro — {purchase.months} oy"
+    if purchase.kind == "advisor_pack":
+        return f"AI ustoz — {purchase.credits} ta tekshiruv paketi"
     if purchase.kind in ("balance", "user_balance"):
         return f"Balansni to'ldirish — {purchase.amount:,} so'm".replace(",", " ")
     if purchase.kind == "bundle":
@@ -6881,6 +6883,9 @@ def _grant_purchase(purchase: CreditPurchase) -> None:
     if purchase.kind == "user_balance":
         add_user_balance(purchase.user, purchase.amount)  # o'quvchi va boshqalar balansi (AI ustoz)
         return
+    if purchase.kind == "advisor_pack":
+        add_ai_checks(purchase.user, purchase.credits)  # AI ustoz tekshiruv paketi (Payme/Click orqali)
+        return
     if purchase.kind != "subscription":
         add_credits(teacher, purchase.credits)
         return
@@ -6913,6 +6918,9 @@ def _revoke_purchase(purchase: CreditPurchase) -> None:
         return
     if purchase.kind == "user_balance":
         add_user_balance(purchase.user, -purchase.amount)
+        return
+    if purchase.kind == "advisor_pack":
+        add_ai_checks(purchase.user, -purchase.credits)
         return
     if purchase.kind != "subscription":
         add_credits(teacher, -purchase.credits)
@@ -10693,11 +10701,13 @@ def _advisor_ready(db: Session, user: User) -> Teacher | None:
 
 class AdvisorPackIn(BaseModel):
     size: int
+    # balance — umumiy hisobdagi puldan darhol; payme/click — to'lov sahifasi, to'lov o'tgach paket qo'shiladi
+    provider: str = Field(default="balance", pattern="^(balance|payme|click)$")
 
 
 @app.post("/api/ai-advisor/pack")
 def ai_advisor_buy_pack(body: AdvisorPackIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """3, 5 yoki 10 talik tekshiruv paketini balansdan sotib olish."""
+    """3, 5 yoki 10 talik tekshiruv paketini sotib olish: balansdan yoki Payme/Click orqali."""
 
     if body.size not in ADVISOR_PACK_SIZES:
         raise HTTPException(status_code=422, detail="Bunday paket yo'q")
@@ -10705,6 +10715,13 @@ def ai_advisor_buy_pack(body: AdvisorPackIn, user: User = Depends(get_current_us
     if price <= 0:
         raise HTTPException(status_code=409, detail="Bu paket hozir sotilmaydi")
     teacher = _advisor_wallet(db, user)
+    if body.provider != "balance":
+        _require_provider(body.provider)
+        purchase = CreditPurchase(teacher_id=teacher.id if teacher else None, user_id=user.id, kind="advisor_pack",
+                                  credits=body.size, amount=price, method=body.provider)
+        db.add(purchase)
+        db.commit()
+        return {"ok": True, "amount": price, "checkout_url": _checkout_url(body.provider, purchase, price)}
     if not _advisor_pay(teacher, user, price):
         raise HTTPException(status_code=402, detail=(
             f"Balansingizda mablag' yetarli emas — paket {price:,} so'm. Avval balansni to'ldiring".replace(",", " ")))
