@@ -159,6 +159,8 @@ class User(Base):
     # Shaxsiy pul balansi (so'm) — o'qituvchi bo'lmaganlar uchun (o'quvchi va h.k.): AI ustoz shundan to'lanadi.
     # O'qituvchining balansi — Teacher.balance
     balance: Mapped[int] = mapped_column(default=0)
+    # AI ustoz paketidan qolgan tekshiruvlar soni: avval shu ishlatiladi, tugasa — balansdan narx yechiladi
+    ai_checks: Mapped[int] = mapped_column(default=0)
 
 
 def tg_fingerprint(tg_id: int) -> str:
@@ -267,6 +269,28 @@ def withdraw_user_balance(user: "User", amount: int) -> bool:
         execution_options={"synchronize_session": False},
     )
     session.refresh(user, ["balance"])
+    return result.rowcount == 1
+
+
+def add_ai_checks(user: "User", delta: int) -> None:
+    """AI ustoz paket tekshiruvlarini atomar qo'shadi (manfiy — qaytarib oladi, 0 dan pastga tushmaydi)."""
+
+    session = object_session(user)
+    value = User.ai_checks + delta if delta >= 0 else case((User.ai_checks + delta > 0, User.ai_checks + delta), else_=0)
+    session.execute(update(User).where(User.id == user.id).values(ai_checks=value),
+                    execution_options={"synchronize_session": False})
+    session.refresh(user, ["ai_checks"])
+
+
+def use_ai_check(user: "User") -> bool:
+    """Paketdan bitta tekshiruvni ishlatadi — qolgan bo'lsa True, aks holda False (hech narsa o'zgarmaydi)."""
+
+    session = object_session(user)
+    result = session.execute(
+        update(User).where(User.id == user.id, User.ai_checks > 0).values(ai_checks=User.ai_checks - 1),
+        execution_options={"synchronize_session": False},
+    )
+    session.refresh(user, ["ai_checks"])
     return result.rowcount == 1
 
 

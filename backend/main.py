@@ -295,6 +295,8 @@ from .database import (
     utcnow,
     withdraw_balance,
     withdraw_user_balance,
+    add_ai_checks,
+    use_ai_check,
 )
 from bot.bot import SUPPORT_CONTACTS, run_bot
 from bot.config import WEBAPP_URL
@@ -369,7 +371,8 @@ def _add_missing_columns() -> None:
         "users": {"username": "VARCHAR(64)", "photo_url": "VARCHAR(500)", "deleted_at": "TIMESTAMP",
                   "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE",
                   "xp": "INTEGER DEFAULT 0", "streak_freezes": "INTEGER DEFAULT 0", "streak_best": "INTEGER DEFAULT 0",
-                  "league_tier": "INTEGER DEFAULT 0", "balance": "INTEGER DEFAULT 0"},
+                  "league_tier": "INTEGER DEFAULT 0", "balance": "INTEGER DEFAULT 0",
+                  "ai_checks": "INTEGER DEFAULT 0"},
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP"},
         "school_classes": {
@@ -10533,10 +10536,14 @@ def topup_balance(body: BalanceTopUpIn, teacher: Teacher = Depends(get_current_t
 
 # ---------- AI ustoz: esse va yozma ishlarni tekshirish ----------
 # Istalgan yozma ishning matni (yoki qo'lyozma rasmi) yuboriladi. Pro shart emas — hamma uchun:
-# har tekshiruv — AI_ADVISOR_PRICE so'm balansdan; AI xato bersa pul qaytariladi.
+# har tekshiruv — narx (admin «Narxlar» bo'limida belgilaydi, AppSetting "advisor_price") balansdan;
+# AI xato bersa pul qaytariladi. 3, 5, 10 talik paketlar ham bor (narxi admin belgilaydi, 0 — sotilmaydi):
+# balansdan sotib olinadi, tekshiruvlar User.ai_checks ga qo'shiladi va avval shular ishlatiladi.
 # Balans: o'qituvchida — Teacher.balance, qolganlarda (o'quvchi va h.k.) — User.balance.
 
-AI_ADVISOR_PRICE = 500
+AI_ADVISOR_PRICE = 500  # admin narx qo'ymaguncha ishlatiladigan narx
+ADVISOR_PRICE_KEY = "advisor_price"
+ADVISOR_PACK_SIZES = (3, 5, 10)
 AI_ADVISOR_TEXT_MAX = 10_000
 AI_ADVISOR_PHOTOS_PER_DAY = 30  # rasm o'qish bepul, shuning uchun kunlik chegara bor
 _advisor_photo_uses: dict[tuple[int, date], int] = {}
@@ -10566,6 +10573,36 @@ def _advisor_balance(teacher: Teacher | None, user: User) -> int:
     return teacher.balance if teacher else user.balance
 
 
+def _advisor_price(db: Session) -> int:
+    """Bitta AI ustoz tekshiruvi narxi (so'm): admin belgilagani, bo'lmasa AI_ADVISOR_PRICE."""
+
+    row = db.get(AppSetting, ADVISOR_PRICE_KEY)
+    if not row or not (row.value or "").strip():
+        return AI_ADVISOR_PRICE
+    return _setting_price(db, ADVISOR_PRICE_KEY)
+
+
+def _advisor_pack_key(size: int) -> str:
+    return f"advisor_pack_{size}"
+
+
+def _advisor_packs(db: Session) -> list[dict]:
+    """Paketlar: [{size, price}] — narxi 0 bo'lgani sotilmaydi (ro'yxatda price=0)."""
+
+    return [{"size": size, "price": _setting_price(db, _advisor_pack_key(size))} for size in ADVISOR_PACK_SIZES]
+
+
+def _advisor_pay(teacher: Teacher | None, user: User, amount: int) -> bool:
+    return withdraw_balance(teacher, amount) if teacher else withdraw_user_balance(user, amount)
+
+
+def _advisor_refund(teacher: Teacher | None, user: User, amount: int) -> None:
+    if teacher:
+        add_balance(teacher, amount)
+    else:
+        add_user_balance(user, amount)
+
+
 def _advisor_ready(db: Session, user: User) -> Teacher | None:
     """AI ulangan va balansda bitta tekshiruvga yetadigan pul bor — aks holda 400/402."""
 
@@ -10574,11 +10611,34 @@ def _advisor_ready(db: Session, user: User) -> Teacher | None:
     if not essay_ai_enabled():
         raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
     teacher = _advisor_wallet(db, user)
-    if _advisor_balance(teacher, user) < AI_ADVISOR_PRICE:
+    price = _advisor_price(db)
+    if (user.ai_checks or 0) <= 0 and _advisor_balance(teacher, user) < price:
         raise HTTPException(status_code=402, detail=(
-            f"Balansingizda mablag' yetarli emas — bitta tekshiruv {AI_ADVISOR_PRICE} so'm. "
-            "«AI ustoz» bo'limida balansni to'ldiring"))
+            f"Balansingizda mablag' yetarli emas — bitta tekshiruv {price:,} so'm. ".replace(",", " ")
+            + "«AI ustoz» bo'limida balansni to'ldiring yoki paket oling"))
     return teacher
+
+
+class AdvisorPackIn(BaseModel):
+    size: int
+
+
+@app.post("/api/ai-advisor/pack")
+def ai_advisor_buy_pack(body: AdvisorPackIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """3, 5 yoki 10 talik tekshiruv paketini balansdan sotib olish."""
+
+    if body.size not in ADVISOR_PACK_SIZES:
+        raise HTTPException(status_code=422, detail="Bunday paket yo'q")
+    price = _setting_price(db, _advisor_pack_key(body.size))
+    if price <= 0:
+        raise HTTPException(status_code=409, detail="Bu paket hozir sotilmaydi")
+    teacher = _advisor_wallet(db, user)
+    if not _advisor_pay(teacher, user, price):
+        raise HTTPException(status_code=402, detail=(
+            f"Balansingizda mablag' yetarli emas — paket {price:,} so'm. Avval balansni to'ldiring".replace(",", " ")))
+    add_ai_checks(user, body.size)
+    db.commit()
+    return {"ok": True, "checks": user.ai_checks, "balance": _advisor_balance(teacher, user), "charged": price}
 
 
 @app.post("/api/ai-advisor/topup")
@@ -10614,9 +10674,11 @@ def ai_advisor_home(user: User = Depends(get_current_user), db: Session = Depend
         select(AiReview).where(AiReview.user_id == user.id).order_by(AiReview.id.desc()).limit(20)
     ).all()
     return {
-        "enabled": essay_ai_enabled(), "price": AI_ADVISOR_PRICE, "text_max": AI_ADVISOR_TEXT_MAX,
+        "enabled": essay_ai_enabled(), "price": _advisor_price(db), "text_max": AI_ADVISOR_TEXT_MAX,
         "is_teacher": teacher is not None,
         "balance": _advisor_balance(teacher, user),
+        "checks": user.ai_checks or 0,
+        "packs": [pack for pack in _advisor_packs(db) if pack["price"] > 0],
         "topup_min": BALANCE_TOPUP_MIN, "providers": _enabled_providers(),
         "history": [
             {"id": item.id, "subject": item.subject, "title": (item.task or item.text)[:80],
@@ -10680,18 +10742,20 @@ def ai_advisor_check(body: AiReviewIn, user: User = Depends(get_current_user), d
     if body.mode == "general" and not body.subject.strip():
         raise HTTPException(status_code=422, detail="Fanni tanlang")
     teacher = _advisor_ready(db, user)
-    paid = withdraw_balance(teacher, AI_ADVISOR_PRICE) if teacher else withdraw_user_balance(user, AI_ADVISOR_PRICE)
-    if not paid:
+    # Avval paketdagi tekshiruv, u bo'lmasa — balansdan narx
+    from_pack = use_ai_check(user)
+    price = 0 if from_pack else _advisor_price(db)
+    if not from_pack and not _advisor_pay(teacher, user, price):
         raise HTTPException(status_code=402, detail="Balansingizda mablag' yetarli emas")
     user_id = user.id
     db.commit()  # pul yechildi — AI javobini kutayotganda baza band bo'lib turmasin
     try:
         subject, max_score, result = _advisor_run(body, work)
-    except Exception as error:  # nima bo'lsa ham natija yo'q — pul qaytariladi
-        if teacher:
-            add_balance(teacher, AI_ADVISOR_PRICE)
+    except Exception as error:  # nima bo'lsa ham natija yo'q — pul (yoki paket tekshiruvi) qaytariladi
+        if from_pack:
+            add_ai_checks(user, 1)
         else:
-            add_user_balance(user, AI_ADVISOR_PRICE)
+            _advisor_refund(teacher, user, price)
         db.commit()
         if not isinstance(error, AIReadError):
             raise
@@ -10701,7 +10765,7 @@ def ai_advisor_check(body: AiReviewIn, user: User = Depends(get_current_user), d
                       max_score=max_score, result=json.dumps(result, ensure_ascii=False))
     db.add(review)
     db.commit()
-    return {**_ai_review_view(review), "charged": AI_ADVISOR_PRICE}
+    return {**_ai_review_view(review), "charged": price, "from_pack": from_pack}
 
 
 @app.post("/api/ai-advisor/photo")
@@ -26332,6 +26396,46 @@ def admin_save_teacher_commission(body: TeacherCommissionIn, admin: User = Depen
             f"{after}% platformaga.\nBu faqat yangi to'lovlarga taalluqli."
         )))
     return _commission_settings_view(db)
+
+
+# ---------- AI ustoz narxi va paketlari ----------
+
+
+class AdvisorPricesIn(BaseModel):
+    """Admin panelidan: bitta tekshiruv narxi va 3/5/10 talik paketlar narxi (so'm; paketda 0 — sotilmaydi)."""
+
+    price: int = Field(ge=0, le=10_000_000)
+    packs: dict[int, int] = Field(default_factory=dict)
+
+
+def _advisor_settings_view(db: Session) -> dict:
+    return {"price": _advisor_price(db), "default_price": AI_ADVISOR_PRICE, "packs": _advisor_packs(db)}
+
+
+@app.get("/api/admin/advisor-price")
+def admin_advisor_price(admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    return _advisor_settings_view(db)
+
+
+@app.post("/api/admin/advisor-price")
+def admin_save_advisor_price(body: AdvisorPricesIn, admin: User = Depends(get_current_admin),
+                             db: Session = Depends(get_db)):
+    """AI ustoz narxlarini saqlaydi — darhol kuchga kiradi (sotib olingan paketlar o'z kuchida qoladi)."""
+
+    if any(size not in ADVISOR_PACK_SIZES for size in body.packs):
+        raise HTTPException(status_code=422, detail="Paket faqat 3, 5 yoki 10 talik bo'ladi")
+    if any(not 0 <= price <= 100_000_000 for price in body.packs.values()):
+        raise HTTPException(status_code=422, detail="Paket narxi noto'g'ri")
+    values = {ADVISOR_PRICE_KEY: body.price, **{_advisor_pack_key(size): price for size, price in body.packs.items()}}
+    for key, value in values.items():
+        row = db.get(AppSetting, key)
+        if row:
+            row.value, row.updated_at, row.updated_by = str(value), utcnow(), admin.id
+        else:
+            db.add(AppSetting(key=key, value=str(value), updated_by=admin.id))
+    db.commit()
+    logging.getLogger("backend").info("AI ustoz narxlari yangilandi: %s (admin=%s)", values, admin.id)
+    return _advisor_settings_view(db)
 
 
 @app.get("/api/admin/broadcast-price")

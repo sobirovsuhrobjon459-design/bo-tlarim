@@ -17969,11 +17969,12 @@ function wireCommissionCard(info) {
 
 async function adminBroadcastPriceView() {
   const query = adminState.commissionQuery ? `?q=${encodeURIComponent(adminState.commissionQuery)}` : "";
-  const [info, verify, subscription, commission] = await Promise.all([
+  const [info, verify, subscription, commission, advisor] = await Promise.all([
     api("/api/admin/broadcast-price"),
     api("/api/admin/verify-price"),
     api("/api/admin/subscription-settings"),
     api(`/api/admin/commission${query}`),
+    api("/api/admin/advisor-price"),
   ]);
   const recent = adminList(
     info.recent.map((item) =>
@@ -18054,6 +18055,28 @@ async function adminBroadcastPriceView() {
           <button class="btn" id="verifyprice-save" style="margin-top:12px">💾 Saqlash</button>
         </div>
       </div>
+
+      <div class="card" style="cursor:default">
+        <div class="card-body" style="width:100%">
+          <h3>🤖 AI ustoz tekshiruvi narxi</h3>
+          <p class="admin-card-note">
+            Esse va yozma ishni AI tekshiradi — pul foydalanuvchi balansidan yechiladi. Paketlar ham balansdan
+            sotib olinadi va avval paketdagi tekshiruvlar ishlatiladi. Paket narxi <b>0</b> — sotilmaydi.
+          </p>
+          <label class="field-label" for="advprice-input">Bitta tekshiruv narxi (so'm)</label>
+          <input class="input" id="advprice-input" inputmode="numeric" autocomplete="off"
+                 placeholder="masalan: ${advisor.default_price}" value="${advisor.price}" />
+          ${advisor.packs
+            .map(
+              (pack) => `
+                <label class="field-label" for="advpack-${pack.size}">${pack.size} ta tekshiruv paketi, so'm</label>
+                <input class="input" id="advpack-${pack.size}" data-adv-pack="${pack.size}" inputmode="numeric"
+                       autocomplete="off" placeholder="0 — sotilmaydi" value="${pack.price || ""}" />`
+            )
+            .join("")}
+          <button class="btn" id="advprice-save" style="margin-top:12px">💾 Saqlash</button>
+        </div>
+      </div>
       </div>
 
       <div class="stats-grid">
@@ -18100,6 +18123,22 @@ async function adminBroadcastPriceView() {
           const price = Number(digits) || 0;
           await api("/api/admin/verify-price", { method: "POST", body: { price } });
           showToast(price ? `✅ Tasdiq belgisi narxi: ${formatNumber(price)} so'm` : "✅ Tasdiq belgisi endi sotilmaydi");
+          await renderAdminDashboard("adprice");
+        })
+      );
+      document.getElementById("advprice-save").addEventListener(
+        "click",
+        guarded(async () => {
+          const readPrice = (input) => {
+            const digits = input.value.replace(/\s/g, "");
+            if (digits && !/^\d+$/.test(digits)) throw new Error("Narxni faqat raqam bilan yozing");
+            return Number(digits) || 0;
+          };
+          const price = readPrice(document.getElementById("advprice-input"));
+          const packs = {};
+          document.querySelectorAll("[data-adv-pack]").forEach((input) => { packs[input.dataset.advPack] = readPrice(input); });
+          await api("/api/admin/advisor-price", { method: "POST", body: { price, packs } });
+          showToast("✅ AI ustoz narxlari saqlandi");
           await renderAdminDashboard("adprice");
         })
       );
@@ -18210,7 +18249,7 @@ function drawAiAdvisor(data) {
   // Hamma uchun (o'quvchi ham), Pro shart emas: har tekshiruv balansdan to'lanadi.
   // Balans yetmasa — tekshirish/rasm bosilganda to'ldirish oynasi chiqadi
   const notice = data.enabled ? "" : "AI hali ulanmagan — administrator API kalitini sozlashi kerak.";
-  const lock = data.balance < data.price;
+  const lock = !data.checks && data.balance < data.price;
 
   const modeOf = (subject) =>
     ADVISOR_MODES.find((item) => item.id !== "general" && subject.startsWith(item.title.split(" ")[0])) || ADVISOR_MODES[4];
@@ -18285,10 +18324,24 @@ function drawAiAdvisor(data) {
       <p>Mezonlar bo'yicha ball, xatolar to'g'risi bilan va o'quvchiga aniq maslahatlar — bir daqiqada.</p>
       <div class="adv-hero-chips">
         <span>Balans: <b>${formatNumber(data.balance)} so'm</b></span>
+        ${data.checks ? `<span>Paketda: <b>${data.checks} ta tekshiruv</b></span>` : ""}
         <span class="is-sun">1 tekshiruv — ${formatNumber(data.price)} so'm</span>
         ${data.enabled ? `<button type="button" id="adv-topup">＋ To'ldirish</button>` : ""}
       </div>
     </section>
+    ${data.enabled && data.packs.length ? `
+      <p class="section-label">TEKSHIRUV PAKETLARI · BALANSDAN</p>
+      <div class="adv-packs">
+        ${data.packs.map((pack) => {
+          const save = pack.size * data.price - pack.price;
+          return `
+            <button type="button" class="adv-pack" data-pack="${pack.size}" data-pack-price="${pack.price}">
+              <b>${pack.size} ta</b>
+              <span>${formatNumber(pack.price)} so'm</span>
+              ${save > 0 ? `<small>${formatNumber(save)} so'm tejaysiz</small>` : ""}
+            </button>`;
+        }).join("")}
+      </div>` : ""}
     ${notice ? `
       <div class="adv-notice">
         <span class="adv-notice-icon">🔒</span>
@@ -18316,7 +18369,7 @@ function drawAiAdvisor(data) {
         </label>
       </div>
       <button type="button" class="btn adv-submit" id="adv-check">
-        ${ROLE_ICONS.advisor}<span>Tekshirish · ${formatNumber(data.price)} so'm</span>
+        ${ROLE_ICONS.advisor}<span>Tekshirish · ${data.checks ? "paketdan" : `${formatNumber(data.price)} so'm`}</span>
       </button>
       <p class="adv-balance">Bu AI taxmini — yakuniy bahoni o'qituvchi qo'yadi.</p>`}
     ${history ? `<p class="section-label">OLDINGI TEKSHIRUVLAR</p><div class="adv-history-list">${history}</div>` : ""}
@@ -18341,6 +18394,19 @@ function drawAiAdvisor(data) {
     });
   };
   document.getElementById("adv-topup").addEventListener("click", askTopUp);
+  document.querySelectorAll("[data-pack]").forEach((button) =>
+    button.addEventListener("click", guarded(async () => {
+      const size = Number(button.dataset.pack);
+      if (data.balance < Number(button.dataset.packPrice)) {
+        askTopUp();
+        return;
+      }
+      const result = await api("/api/ai-advisor/pack", { method: "POST", body: { size } });
+      showToast(`✅ ${size} ta tekshiruv qo'shildi — paketda ${result.checks} ta`);
+      remember();
+      await renderAiAdvisor();
+    }))
+  );
   document.querySelector(".adv-photo").addEventListener("click", (event) => {
     if (!lock) return;
     event.preventDefault();
