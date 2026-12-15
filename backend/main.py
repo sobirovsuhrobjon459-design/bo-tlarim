@@ -9687,8 +9687,8 @@ def my_account(
         "photo_url": user.photo_url,
         "is_teacher": teacher is not None,
         "credits": teacher.credits if teacher else None,
-        # Moliyadagi bitta umumiy hisob (so'm)
-        "balance": teacher.balance if teacher else None,
+        # Bitta umumiy hisob (so'm): o'qituvchida — Teacher.balance, qolganlarda — User.balance
+        "balance": teacher.balance if teacher else user.balance,
         "subscription_until": teacher.subscription_until if teacher else None,
         "subscription_active": _subscription_active(teacher) if teacher else False,
         # Telegram ichida (Mini App) — seans yo'q, Telegram akkaunti bilan kirilgan
@@ -14324,6 +14324,8 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "required_channel": test.required_channel,
         "required_channels": _required_channels(test),
         "payment_providers": _enabled_providers(),
+        # Umumiy hisobdagi pul — «Hisobdan to'lash» tugmasi uchun (o'qituvchida o'quvchi rejimida ham shu hisob)
+        "wallet_balance": _advisor_balance(_advisor_wallet(db, user), user) if test.price > 0 or _student_pays_essay(test) else None,
         "start_time": test.start_time,
         "end_time": test.end_time,
         "live": _live_card(db, test, user) if test.live else None,
@@ -14349,6 +14351,9 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
         if _locking_bundle_ids(db, test):
             raise HTTPException(status_code=402, detail="Bu test to'plamda — to'plamni sotib oling")
         return {"paid": True}  # bepul test — to'lovning hojati yo'q
+
+    if provider == "balance":
+        return _pay_test_from_balance(db, user, test, price)
 
     _require_provider(provider)
 
@@ -14378,6 +14383,30 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
         "amount": payment.amount,
         "checkout_url": _checkout_url(provider, payment, payment.amount),
     }
+
+
+def _pay_test_from_balance(db: Session, user: User, test: Test, price: int) -> dict:
+    """
+    Pullik testni umumiy hisobdan to'lash. Hisob bitta: o'qituvchida — Teacher.balance (o'quvchi rejimida ham),
+    qolganlarda — User.balance (AI ustoz bilan bir xil hamyon, qarang: _advisor_wallet). Pul yechiladi,
+    to'lov darhol "paid" bo'ladi va muallifga ulushi Payme'dagidek yoziladi (_payme_apply_paid).
+    """
+
+    wallet = _advisor_wallet(db, user)
+    if test.teacher and wallet is not None and wallet.id == test.teacher_id:
+        raise HTTPException(status_code=400, detail="O'z testingizni sotib olish shart emas")
+    if not _advisor_pay(wallet, user, price):
+        have = _advisor_balance(wallet, user)
+        raise HTTPException(status_code=402, detail=(
+            f"Hisobingizda pul yetarli emas: kerak {_format_sum(price)} so'm, hisobingizda {_format_sum(have)} so'm. "
+            "Hisobni to'ldiring yoki Payme/Click orqali to'lang"))
+    payment = Payment(user_id=user.id, test_id=test.id, amount=price, status="paid", provider="balance",
+                      performed_at=utcnow())
+    db.add(payment)
+    db.flush()
+    _payme_apply_paid(payment)
+    db.commit()
+    return {"paid": True, "balance": _advisor_balance(wallet, user)}
 
 
 # ========== 6.1) Pullik test: o'quvchi o'qituvchining kartasiga to'laydi ==========

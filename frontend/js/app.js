@@ -19155,6 +19155,7 @@ function renderTestFound(test) {
       const payment = await api(`/api/tests/${test.code}/pay?provider=${button.dataset.testPay}`, { method: "POST", body: {} });
 
       if (payment.paid) {
+        if (button.dataset.testPay === "balance") showToast("✅ Hisobdan to'landi");
         renderTestFound(await api(`/api/tests/${test.code}`));
         return;
       }
@@ -19316,8 +19317,17 @@ function studentPaymentHtml(test) {
         `<button class="btn btn-ghost" data-test-pay="${provider}">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali ${formatNumber(test.price)} so'm to'lash</button>`
     )
     .join("");
+  // Umumiy hisobdan to'lash (o'qituvchi o'quvchi rejimida bo'lsa ham — o'sha bitta hisob)
+  const wallet = test.wallet_balance;
+  const balanceButton =
+    wallet === null || wallet === undefined
+      ? ""
+      : wallet >= test.price
+        ? `<button class="btn" data-test-pay="balance">💰 Hisobdan ${formatNumber(test.price)} so'm to'lash</button>
+           <p class="subtitle" style="margin:-4px 4px 8px;font-size:12px">Hisobingizda: ${formatNumber(wallet)} so'm</p>`
+        : `<p class="subtitle" style="margin:0 4px 8px;font-size:12px">Hisobingizda ${formatNumber(wallet)} so'm — hisobdan to'lashga yetmaydi</p>`;
 
-  if (!cardBlock && !providerButtons) {
+  if (!cardBlock && !providerButtons && !balanceButton.includes("data-test-pay")) {
     return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme/Click ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
   }
   // Bepul test, lekin esseni AI tekshiradi va uning pulini o'quvchi to'laydi
@@ -19325,7 +19335,7 @@ function studentPaymentHtml(test) {
     ? `<p class="subtitle" style="margin:0 0 8px">🤖 Test bepul. ${formatNumber(test.price)} so'm — essengizni AI tekshirishi uchun
          (ball va izoh). Bir marta to'lanadi.</p>`
     : "";
-  return `${essayNote}${cardBlock}${providerButtons}${providerButtons ? recheck : ""}`;
+  return `${essayNote}${balanceButton}${cardBlock}${providerButtons}${providerButtons ? recheck : ""}`;
 }
 
 function wireStudentCardPayment(test) {
@@ -28972,30 +28982,40 @@ async function renderAccount() {
   const account = await api("/api/me/account");
   const deviceIcon = (label) => svgIcon(/Windows|Mac|Linux/.test(label) ? "keyboard" : "device-mobile");
 
-  // Balans va Moliya — faqat o'qituvchi rejimida (o'quvchi bo'limida moliya qismi yo'q)
-  const balanceHtml =
-    account.is_teacher && !pupilMode
-      ? `<p class="section-label" style="margin-top:20px">BALANS</p>
+  // Balans — bitta umumiy hisob, hamma uchun ko'rinadi (o'quvchi uni pullik test va AI ustozga ishlatadi).
+  // Moliya havolasi, tokenlar va obuna — faqat o'qituvchi rejimida.
+  const teacherMode = account.is_teacher && !pupilMode;
+  const balanceHtml = `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="account-balance">
-         <button class="account-stat account-money" type="button" id="account-open-finance">
-           <small>Hisobdagi pul</small>
-           <b>${formatNumber(account.balance || 0)} so'm</b>
-           <span class="account-money-go">Moliya ›</span>
-         </button>
-         <div class="account-stat">
-           <small>Tokenlar</small>
-           <b>${formatNumber(account.credits)} ta</b>
-         </div>
-         <div class="account-stat${account.subscription_active ? " is-active" : ""}">
-           <small>Oylik obuna</small>
-           <b>${account.subscription_active ? `${subscriptionUntilText(account.subscription_until)} gacha` : "Yo'q"}</b>
-         </div>
+         ${
+           teacherMode
+             ? `<button class="account-stat account-money" type="button" id="account-open-finance">
+                  <small>Hisobdagi pul</small>
+                  <b>${formatNumber(account.balance || 0)} so'm</b>
+                  <span class="account-money-go">Moliya ›</span>
+                </button>
+                <div class="account-stat">
+                  <small>Tokenlar</small>
+                  <b>${formatNumber(account.credits)} ta</b>
+                </div>
+                <div class="account-stat${account.subscription_active ? " is-active" : ""}">
+                  <small>Oylik obuna</small>
+                  <b>${account.subscription_active ? `${subscriptionUntilText(account.subscription_until)} gacha` : "Yo'q"}</b>
+                </div>`
+             : `<div class="account-stat account-money">
+                  <small>Hisobdagi pul</small>
+                  <b>${formatNumber(account.balance || 0)} so'm</b>
+                </div>`
+         }
        </div>
-       <div class="account-buy">
-         <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
-         <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
-       </div>`
-      : "";
+       ${
+         teacherMode
+           ? `<div class="account-buy">
+                <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
+                <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
+              </div>`
+           : ""
+       }`;
 
   // Profilni almashtirish (o'quvchi ↔ o'qituvchi) — profil kartasining darhol ostida
   const switchButton = (id, label) =>
