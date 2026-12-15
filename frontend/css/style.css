@@ -5888,6 +5888,25 @@ b.qg-cell.g2 { background: #dc2626; }
 .adv-notice p { margin: 0; line-height: 1.5; }
 .adv-notice .btn { width: 100%; }
 
+/* AI ustoz: 3/5/10 talik tekshiruv paketlari (balansdan sotib olinadi) */
+.adv-packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.adv-pack {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: 12px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adv-pack b { font-size: 18px; }
+.adv-pack span { font-weight: 600; }
+.adv-pack small { color: var(--color-success, #2e9d4b); font-size: 12px; }
+
 .adv-icon {
   display: inline-flex;
   flex: none;
