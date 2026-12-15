@@ -1738,8 +1738,8 @@ document.addEventListener("click", (event) => {
 /*
   Bosh menyu — odam avval o'ziga keraklisini ko'radi:
     1) "Test ishlash" — kod kiritish joyi (muassasaga a'zo bo'lmaganlarga: ko'pchiligi o'quvchi);
-    2) "Mening maktabim" — a'zo bo'lgan muassasalari (ma'lumot: /api/home);
-    3) "Tezkor amallar" — roliga qarab 2–4 ta tugma (o'qituvchiga: yangi test, testlar, AI, kod);
+    2) "Tezkor amallar" — roliga qarab 2–4 ta tugma, o'yinlar blokidan yuqorida;
+    3) "Mening maktabim" — a'zo bo'lgan muassasalari (ma'lumot: /api/home);
     4) "Barcha bo'limlar" — qolgan hamma bo'lim ixcham ro'yxatda (Admin panel faqat adminga).
   Ma'lumot eslab qolinadi: qaytganda sahifa darhol chiziladi, yangisi fonda olinadi.
 */
@@ -3580,10 +3580,6 @@ function homeBodyHtml() {
   ];
   return `
     ${solverCodeHtml()}
-    ${homeTodayBlockHtml(homeData)}
-    ${homeLiveHtml(homeData)}
-    ${homeResumeHtml(homeData)}
-    ${homePlacesHtml(homeData)}
     <p class="section-label">TEZKOR AMALLAR</p>
     <div class="quick-actions home-quick" style="--home-quick-cols:${quick.length}">
       ${quick
@@ -3596,6 +3592,10 @@ function homeBodyHtml() {
         )
         .join("")}
     </div>
+    ${homeTodayBlockHtml(homeData)}
+    ${homeLiveHtml(homeData)}
+    ${homeResumeHtml(homeData)}
+    ${homePlacesHtml(homeData)}
     <p class="section-label">BARCHA BO'LIMLAR</p>
     <div class="home-list">${sections.join("")}</div>`;
 }
