@@ -10218,7 +10218,7 @@ async function pupilLogout(name = "") {
 
 let pupilProfileTab = "info"; // o'quvchi kabinetida ochiq tab (qaytib kelganda o'sha tab turadi)
 let pupilSubjectKey = ""; // «Fanlarim» tabida tanlangan fan (qaytib kelganda o'sha fan ochiq turadi)
-let pupilSubjectFilter = "todo"; // tanlangan fan topshiriqlari filtri: todo / done / all
+let pupilSubjectFilter = "todo"; // tanlangan fan topshiriqlari filtri: todo / done / stats (natijalar statistikasi)
 let pupilResultsSubject = ""; // «Natijalar» tabida tanlangan fan filtri ("" — hammasi)
 let pupilAttMonth = ""; // «Davomat» taqvimida ko'rilayotgan oy ("YYYY-MM")
 let pupilAttDay = ""; // taqvimda tanlangan kun ("YYYY-MM-DD")
@@ -10380,7 +10380,7 @@ async function renderPupilHome() {
   //      eng shoshilinch topshiriq («Boshlash» bir bosishda).
   //   2) Darslar lentasi — bugungi (tugagan bo'lsa, eng yaqin kungi) darslar; bosilsa, o'sha fan ochiladi.
   //   3) Fan plitkalari — o'qituvchi, progress, bugun darsi borligi. Bitta fan bo'lsa, plitka ko'rsatilmaydi.
-  //   4) Tanlangan fan — ma'lumot, keyingi dars, filtr (Bajarish kerak / Bajarilgan / Hammasi),
+  //   4) Tanlangan fan — ma'lumot, keyingi dars, filtr (Bajarish kerak / Bajarilgan / Natijalar),
   //      muddat bo'yicha guruhlangan topshiriqlar va shu fandan so'nggi natijalar.
   // Hammasi /api/pupil/me dan — qo'shimcha so'rov yo'q.
   // Fanlar: kurator belgilagan fanlar + topshirig'i bor, lekin ro'yxatda yo'q fanlar (fansiz topshiriq — «Boshqa»).
@@ -10594,6 +10594,105 @@ async function renderPupilHome() {
   const taskGroupHtml = (label, items) =>
     items.length ? `<p class="section-label">${label} (${items.length})</p><div class="subj-tasks">${items.slice(0, 30).map(subjectTaskHtml).join("")}</div>` : "";
 
+  // 📊 Natijalar — tanlangan fan topshiriqlari bo'yicha o'zlashtirish (o'qituvchining vazifalar
+  // statistikasidagi mantiq: ball foizi = ball / maksimal ball, tekshirilmagan topshiriq o'rtachaga kirmaydi,
+  // muddatidan keyin topshirilgan — «kechikkan», muddati o'tib topshirilmagan — «qarz»).
+  const subjectStatsHtml = (subject) => {
+    const tasks = subject.tasks;
+    const total = tasks.length;
+    const done = tasks.filter((item) => item.done);
+    const pct = (item) => (item.done && item.score !== null && item.points ? Math.min(100, (item.score / item.points) * 100) : null);
+    const graded = done.filter((item) => pct(item) !== null);
+    const avgOf = (items) => (items.length ? Math.round(items.reduce((sum, item) => sum + pct(item), 0) / items.length) : null);
+    const avg = avgOf(graded);
+    const missed = tasks.filter((item) => !item.done && item.due_on && daysUntil(item.due_on) < 0).length;
+    const late = done.filter((item) => item.late).length;
+    const withDue = done.filter((item) => item.due_on).length;
+    const onTime = withDue ? Math.round(((withDue - done.filter((item) => item.due_on && item.late).length) / withDue) * 100) : null;
+    const completion = total ? Math.round((done.length / total) * 100) : 0;
+    // O'zlashtirish: o'rtacha ball (bajarilmagan muddati o'tganlar 0 deb hisoblanadi — qarz ham ta'sir qiladi)
+    const mastery = graded.length || missed ? Math.round(graded.reduce((sum, item) => sum + pct(item), 0) / (graded.length + missed)) : null;
+    const masteryLabel = mastery === null ? "" : mastery >= 86 ? "A'lo" : mastery >= 71 ? "Yaxshi" : mastery >= 56 ? "Qoniqarli" : "Yaxshilash kerak";
+    if (!done.length && !missed) return `<p class="subj-none">Hali natija yo'q — birinchi topshiriqni bajaring, statistika shu yerda chiqadi.</p>`;
+
+    const tiles = [
+      [`${done.length}/${total}`, `bajarildi · ${completion}%`, ""],
+      [avg === null ? "—" : `${avg}%`, "o'rtacha ball", levelOf(avg)],
+      [onTime === null ? "—" : `${onTime}%`, "o'z vaqtida", onTime === null ? "" : onTime >= 80 ? "is-good" : onTime >= 50 ? "is-mid" : "is-low"],
+      [String(missed), "qarz (muddati o'tgan)", missed ? "is-low" : "is-good"],
+    ];
+
+    // Turlar bo'yicha
+    const kinds = ASSIGNMENT_KINDS.map((kind) => {
+      const items = tasks.filter((item) => item.kind === kind.id);
+      const kindDone = items.filter((item) => item.done);
+      return { kind, total: items.length, done: kindDone.length, avg: avgOf(kindDone.filter((item) => pct(item) !== null)) };
+    }).filter((row) => row.total);
+    const kindsHtml = kinds.length > 1 || (kinds.length === 1 && kinds[0].avg !== null)
+      ? `<p class="section-label" style="margin:18px 2px 8px">TURLAR BO'YICHA</p>
+         <div class="subj-results">
+           ${kinds
+             .map(
+               (row) => `
+                 <div class="subj-result">
+                   <span class="subj-task-icon kind-${row.kind.id}">${row.kind.icon}</span>
+                   <span class="subj-task-text">
+                     <b>${escapeHtml(row.kind.label)}</b>
+                     <small>${row.done}/${row.total} bajarildi</small>
+                   </span>
+                   ${row.avg !== null ? `<span class="subj-result-bar ${levelOf(row.avg)}"><i style="width:${row.avg}%"></i></span><b class="subj-result-pct ${levelOf(row.avg)}">${row.avg}%</b>` : `<small class="subj-stat-na">ball yo'q</small>`}
+                 </div>`
+             )
+             .join("")}
+         </div>`
+      : "";
+
+    // Dinamika: oxirgi 10 ta baholangan topshiriq (topshirilgan vaqti bo'yicha)
+    const timeline = [...graded].sort((a, b) => String(a.submitted_at || "").localeCompare(String(b.submitted_at || ""))).slice(-10);
+    let trendNote = "";
+    if (timeline.length >= 4) {
+      const half = Math.floor(timeline.length / 2);
+      const diff = avgOf(timeline.slice(-half)) - avgOf(timeline.slice(0, timeline.length - half));
+      trendNote =
+        diff >= 5 ? `<span class="subj-trend is-up">▲ ${diff}% o'syapti</span>` : diff <= -5 ? `<span class="subj-trend is-down">▼ ${-diff}% pasaymoqda</span>` : `<span class="subj-trend">≈ barqaror</span>`;
+    }
+    const trendHtml = timeline.length >= 2
+      ? `<div class="row-between" style="margin:18px 2px 8px">
+           <p class="section-label" style="margin:0">DINAMIKA (OXIRGI ${timeline.length} TA)</p>
+           ${trendNote}
+         </div>
+         <div class="subj-spark" role="img" aria-label="Oxirgi topshiriqlar ballari">
+           ${timeline
+             .map((item) => {
+               const value = Math.round(pct(item));
+               return `<span class="subj-spark-col" title="${escapeHtml(item.title)} — ${value}%"><span class="subj-spark-bar"><i class="${levelOf(value)}" style="height:${Math.max(4, value)}%"></i></span><small>${value}</small></span>`;
+             })
+             .join("")}
+         </div>`
+      : "";
+
+    return `
+      <div class="subj-stats">
+        ${
+          mastery !== null
+            ? `<div class="subj-mastery">
+                 ${ringHtml(mastery, 72)}
+                 <div class="subj-focus-text">
+                   <small>O'zlashtirish</small>
+                   <b class="${mastery >= 71 ? "is-good" : mastery >= 56 ? "is-mid" : "is-low"}">${masteryLabel}</b>
+                   <small>${graded.length} ta baholangan${missed ? `, ${missed} ta qarz 0 deb olingan` : ""}${late ? ` · ${late} tasi kechikib topshirilgan` : ""}</small>
+                 </div>
+               </div>`
+            : ""
+        }
+        <div class="subj-stat-grid">
+          ${tiles.map(([value, label, level]) => `<div class="${level}"><b>${value}</b><small>${label}</small></div>`).join("")}
+        </div>
+      </div>
+      ${kindsHtml}
+      ${trendHtml}`;
+  };
+
   const subjectDetailHtml = (subject) => {
     if (!subject) return "";
     const info = subject.info;
@@ -10613,7 +10712,7 @@ async function renderPupilHome() {
     const pending = subject.tasks.filter((item) => !item.done);
     const done = subject.tasks.filter((item) => item.done);
     // Filtr: tanlangani bo'sh bo'lsa ham saqlanadi (bo'sh holat xabari chiqadi)
-    const filter = ["todo", "done", "all"].includes(pupilSubjectFilter) ? pupilSubjectFilter : "todo";
+    const filter = ["todo", "done", "stats"].includes(pupilSubjectFilter) ? pupilSubjectFilter : "todo";
     const byDue = (test) => pending.filter((item) => test(item.due_on ? daysUntil(item.due_on) : null));
     const pendingGroups = [
       taskGroupHtml("MUDDATI O'TGAN", byDue((days) => days !== null && days < 0)),
@@ -10625,14 +10724,15 @@ async function renderPupilHome() {
     const emptyText = {
       todo: done.length ? "Barcha topshiriqlar bajarilgan — barakalla! 🎉" : "Bu fandan hozircha topshiriq yo'q.",
       done: "Hali bajarilgan topshiriq yo'q.",
-      all: "Bu fandan hozircha topshiriq yo'q.",
+      stats: "",
     }[filter];
     // «Bajarish kerak» bo'sh, lekin bajarilgani bor — tabrik va pastda bajarilganlar (ballarini ko'rsin)
     const tasksHtml =
       filter === "todo" && !pending.length && done.length
         ? `<p class="subj-none">${emptyText}</p>${doneGroup}`
-        : (filter === "todo" ? pendingGroups : filter === "done" ? doneGroup : pendingGroups + doneGroup) ||
-          `<p class="subj-none">${emptyText}</p>`;
+        : filter === "stats"
+          ? subjectStatsHtml(subject)
+          : (filter === "todo" ? pendingGroups : doneGroup) || `<p class="subj-none">${emptyText}</p>`;
 
     const recent = subject.results.slice(0, 5);
     const resultsHtml = recent.length
@@ -10674,9 +10774,9 @@ async function renderPupilHome() {
                ${[
                  ["todo", "Bajarish kerak", pending.length],
                  ["done", "Bajarilgan", done.length],
-                 ["all", "Hammasi", subject.tasks.length],
+                 ["stats", "Natijalar", ""],
                ]
-                 .map(([id, label, count]) => `<button type="button" class="${id === filter ? "active" : ""}" data-subj-filter="${id}">${label} <i>${count}</i></button>`)
+                 .map(([id, label, count]) => `<button type="button" class="${id === filter ? "active" : ""}" data-subj-filter="${id}">${label}${count === "" ? "" : ` <i>${count}</i>`}</button>`)
                  .join("")}
              </div>
              ${tasksHtml}`

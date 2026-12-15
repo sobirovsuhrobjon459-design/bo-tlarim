@@ -23240,6 +23240,9 @@ def _pupil_assignment_list(db: Session, pupil) -> list[dict]:
             "subject": item.subject, "title": item.title, "due_on": item.due_on, "created_at": item.created_at,
             "points": _assignment_points(item), "done": submission is not None,
             "score": submission.score if submission else None,
+            # «Natijalar» tabi uchun: qachon topshirgani va kechikkanmi
+            "submitted_at": submission.submitted_at if submission else None,
+            "late": _is_late(item, submission.submitted_at) if submission else False,
         })
     view.sort(key=lambda item: (item["done"], not item["done"] and item["due_on"] is None, str(item["due_on"] or "")))
     return view
