@@ -20987,7 +20987,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     cancelled: "❌ Rad etildi",
     failed: "⚠️ Chek yetib bormadi",
   };
-  const methodIcons = { card: "💳", payme: "🅿️", click: "🔵" };
+  const methodIcons = { card: "💳", payme: "🅿️", click: "🔵", balance: "💰" };
 
   const historyRows =
     history
@@ -21033,32 +21033,19 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
       </div>`
     : "";
 
-  // Avtomatik to'lov: karta ma'lumoti faqat to'lov tizimi sahifasida kiritiladi,
-  // to'lov o'tishi bilan xarid o'zi kuchga kiradi
-  const paymeSection = [
-    balanceInfo.payme_enabled
-      ? `<button class="btn ${balanceInfo.card_enabled ? "btn-ghost" : ""}" data-pay-provider="payme">🅿️ Payme orqali to'lash</button>`
-      : "",
-    balanceInfo.click_enabled
-      ? `<button class="btn ${balanceInfo.card_enabled || balanceInfo.payme_enabled ? "btn-ghost" : ""}" data-pay-provider="click">🔵 Click orqali to'lash</button>`
-      : "",
-  ].join("");
-
-  const noMethods =
-    !balanceInfo.card_enabled && !balanceInfo.payme_enabled && !balanceInfo.click_enabled
-      ? `<div class="card" style="cursor:default"><div class="card-body">
-           <p>To'lov usullari hali sozlanmagan. Chittak Pro yoki token olish uchun admin bilan bog'laning.</p>
-         </div></div>`
-      : "";
+  // Bitta «To'lash» tugmasi: bosilganda usul tanlanadi — umumiy hisobdagi puldan yoki Payme/Click orqali
+  // (Payme/Click'da karta ma'lumoti faqat to'lov tizimi sahifasida kiritiladi, xarid o'zi kuchga kiradi)
+  const paymeSection = `<button class="btn ${balanceInfo.card_enabled ? "btn-ghost" : ""}" id="purchase-pay-button">💳 To'lash</button>`;
 
   const status = balanceInfo.subscription_active
     ? `⭐ Chittak Pro faol: <b>${subscriptionUntilText(balanceInfo.subscription_until)} gacha</b> · Token: <b>${formatNumber(balanceInfo.credits)} ta</b>`
     : `Token: <b>${formatNumber(balanceInfo.credits)} ta</b> · Chittak Pro yo'q`;
+  const statusLine = `${status} · Hisobda: <b>${formatNumber(balanceInfo.balance)} so'm</b>`;
 
   showPage(`
     <button class="back-button" data-action="dashboard">←</button>
     <h2>Chittak Pro yoki token</h2>
-    <p class="subtitle">${status}</p>
+    <p class="subtitle">${statusLine}</p>
 
     <div class="purchase-tabs" role="tablist">
       <button type="button" role="tab" class="purchase-tab${tab === "tokens" ? " active" : ""}" data-purchase-tab="tokens">🎫 Token</button>
@@ -21096,7 +21083,6 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
       <p class="section-label" style="margin-top:18px">TO'LOV — <span id="purchase-summary">—</span></p>
       ${cardSection}
       ${paymeSection}
-      ${noMethods}
     </div>
 
     <h3>Buyurtmalar tarixi</h3>
@@ -21257,21 +21243,64 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     })
   );
 
-  // --- Payme / Click orqali ---
-  document.querySelectorAll("[data-pay-provider]").forEach((button) => {
-    button.addEventListener(
-      "click",
-      guarded(async () => {
-        const order = currentOrder();
-        const purchase = await api("/api/teacher/credit-purchases", {
-          method: "POST",
-          body: { ...order.body, provider: button.dataset.payProvider },
-        });
-        openExternalLink(purchase.checkout_url);
-        showToast("💳 To'lov sahifasi ochildi — to'lov o'tishi bilan xaridingiz o'zi kuchga kiradi");
-      })
-    );
-  });
+  // --- «To'lash»: hisobdagi puldan yoki Payme / Click orqali ---
+  document.getElementById("purchase-pay-button")?.addEventListener(
+    "click",
+    guarded(async () => {
+      const order = currentOrder();
+      const enough = balanceInfo.balance >= order.amount;
+      const missing = order.amount - balanceInfo.balance;
+      const providers = [balanceInfo.payme_enabled && "payme", balanceInfo.click_enabled && "click"].filter(Boolean);
+      const { sheet, close } = openSheet(`
+        <div class="broadcast-sheet">
+          <h3>To'lov usuli</h3>
+          <p class="subtitle">${escapeHtml(order.label)} — <b>${formatNumber(order.amount)} so'm</b></p>
+          <button class="btn ${enough ? "" : "btn-ghost"}" data-pay-method="balance" style="margin-top:10px">
+            💰 Hisobimdagi puldan to'lash<br><small>Hisobingizda: ${formatNumber(balanceInfo.balance)} so'm</small>
+          </button>
+          ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(missing)} so'm</b> kerak.</p>`}
+          ${providers
+            .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-pay-method="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+            .join("")}
+          <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+        </div>`);
+      sheet.querySelectorAll("[data-pay-method]").forEach((button) =>
+        button.addEventListener(
+          "click",
+          guarded(async () => {
+            const method = button.dataset.payMethod;
+            if (method === "balance") {
+              if (!enough) {
+                throw new Error(
+                  `Hisobingizda pul yetarli emas: kerak ${formatNumber(order.amount)} so'm, bor ${formatNumber(balanceInfo.balance)} so'm. Payme orqali to'lang yoki hisobni to'ldiring`
+                );
+              }
+              if (!(await askConfirm(`${order.label} uchun hisobingizdan ${formatNumber(order.amount)} so'm yechilsinmi?`))) return;
+              button.disabled = true;
+              try {
+                await api("/api/teacher/credit-purchases/from-balance", { method: "POST", body: order.body });
+              } catch (error) {
+                button.disabled = false;
+                throw error;
+              }
+              close();
+              telegram?.HapticFeedback?.notificationOccurred?.("success");
+              showToast(`✅ ${order.label} — hisobingizdan to'landi`);
+              await renderCreditPurchaseForm();
+              return;
+            }
+            const purchase = await api("/api/teacher/credit-purchases", {
+              method: "POST",
+              body: { ...order.body, provider: method },
+            });
+            close();
+            openExternalLink(purchase.checkout_url);
+            showToast("💳 To'lov sahifasi ochildi — to'lov o'tishi bilan xaridingiz o'zi kuchga kiradi");
+          })
+        )
+      );
+    })
+  );
 }
 
 /*

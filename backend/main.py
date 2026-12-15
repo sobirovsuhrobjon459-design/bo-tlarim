@@ -6826,6 +6826,11 @@ def _charges_tokens(test: Test, teacher: Teacher) -> bool:
     return test.price == 0 and not _subscription_active(teacher)
 
 
+# Hisobdagi puldan (method="balance") qilingan xarid platformaga yangi pul olib kelmaydi — u pul
+# to'ldirilganda allaqachon hisoblangan. Daromad yig'indilarida ikki marta sanalmasligi uchun.
+_NEW_MONEY = CreditPurchase.method != "balance"
+
+
 def _purchase_label(purchase: CreditPurchase) -> str:
     """Xarid nomi: "50 ta token", "3 oylik obuna" yoki "«AB12» testi e'loni"."""
     if purchase.kind == "broadcast":
@@ -10016,6 +10021,42 @@ def create_credit_purchase(
         "credits": purchase.credits,
         "amount": purchase.amount,
         "checkout_url": _checkout_url(body.provider, purchase, purchase.amount),
+    }
+
+
+@app.post("/api/teacher/credit-purchases/from-balance")
+def buy_from_balance(
+    body: CreditPurchaseIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)
+):
+    """
+    Token yoki Chittak Pro'ni o'qituvchining umumiy pul hisobidan (Teacher.balance) to'lash.
+
+    Balans — bitta umumiy hisob: Payme/Click bilan to'ldirish, pullik test va do'kon tushumlari shunga
+    qo'shiladi; AI ustoz, Pro, token kabi xarajatlar shundan yechiladi. Pul yetmasa — 402 va aniq xabar.
+    Xarid method="balance" bilan yoziladi: bu pul platformaga ikkinchi marta tushmaydi, shuning uchun
+    admin daromad hisobiga qo'shilmaydi (qarang: _NEW_MONEY).
+    """
+
+    purchase = _new_purchase(db, teacher, body, method="balance")
+    if not withdraw_balance(teacher, purchase.amount):
+        missing = purchase.amount - teacher.balance
+        raise HTTPException(status_code=402, detail=(
+            f"Hisobingizda pul yetarli emas: kerak {_format_sum(purchase.amount)} so'm, "
+            f"hisobingizda {_format_sum(teacher.balance)} so'm. Yana {_format_sum(missing)} so'm yetishmayapti — "
+            "hisobni to'ldiring yoki Payme orqali to'lang"))
+    purchase.status = "paid"
+    purchase.performed_at = utcnow()
+    db.add(purchase)
+    db.flush()
+    _grant_purchase(purchase)
+    db.commit()
+    return {
+        "ok": True,
+        "label": _purchase_label(purchase),
+        "amount": purchase.amount,
+        "balance": teacher.balance,
+        "credits": teacher.credits,
+        "subscription_until": teacher.subscription_until,
     }
 
 
@@ -25827,7 +25868,7 @@ def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depen
     """
 
     credits_revenue = (
-        db.scalar(select(func.sum(CreditPurchase.amount)).where(CreditPurchase.status == "paid")) or 0
+        db.scalar(select(func.sum(CreditPurchase.amount)).where(CreditPurchase.status == "paid", _NEW_MONEY)) or 0
     )
     # Kartaga to'g'ridan-to'g'ri to'lovlar (provider="card") platforma orqali o'tmaydi — hisobga kirmaydi
     tests_turnover = db.scalar(
@@ -25857,7 +25898,7 @@ def admin_overview(admin: User = Depends(get_current_admin), db: Session = Depen
         return {
             key: db.scalar(
                 select(func.sum(CreditPurchase.amount)).where(
-                    CreditPurchase.status == "paid",
+                    CreditPurchase.status == "paid", _NEW_MONEY,
                     func.coalesce(CreditPurchase.performed_at, CreditPurchase.created_at) >= moment,
                 )
             ) or 0
