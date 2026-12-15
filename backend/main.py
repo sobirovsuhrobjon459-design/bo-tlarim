@@ -218,6 +218,8 @@ from .database import (
     ClassSubjectsIn,
     Assignment,
     AssignmentSubmission,
+    AssignmentWatch,
+    AssignmentWatchIn,
     TestBundle,
     TestBundleIn,
     TestBundleItem,
@@ -23147,6 +23149,10 @@ def assignment_detail(assignment_id: int, user: User = Depends(get_current_user)
         for item in db.scalars(select(AssignmentSubmission).where(AssignmentSubmission.assignment_id == assignment.id)).all()
     }
     content = _assignment_content(assignment)
+    watches = {
+        item.student_id: item
+        for item in db.scalars(select(AssignmentWatch).where(AssignmentWatch.assignment_id == assignment.id)).all()
+    } if assignment.kind in ("video", "listening") else {}
     students = []
     for student in _active_students(school_class):
         item = submissions.get(student.id)
@@ -23163,6 +23169,7 @@ def assignment_detail(assignment_id: int, user: User = Depends(get_current_user)
             "answer_text": item.answer_text if item else "",
             "comment": item.teacher_comment if item else "",
             "marks": _grade_assignment(assignment, content, answers)[1] if item and assignment.kind != "task" else [],
+            "watch": _watch_view(watches.get(student.id)),
         })
     return {
         **_assignment_view(db, assignment, for_teacher=True),
@@ -23246,6 +23253,17 @@ def _pupil_assignment(db: Session, pupil, assignment_id: int) -> tuple[Assignmen
     return assignment, records[assignment.class_id]
 
 
+WATCH_REQUIRED_PERCENT = 80  # savolsiz video/audio: «Ko'rdim» uchun kamida shuncha foizi ko'rilgan bo'lishi kerak
+WATCH_MAX_SECONDS = 24 * 3600
+
+
+def _watch_view(watch: AssignmentWatch | None) -> dict | None:
+    if watch is None:
+        return None
+    percent = min(100, round(watch.seconds * 100 / watch.duration)) if watch.duration else None
+    return {"seconds": watch.seconds, "duration": watch.duration, "percent": percent, "updated_at": watch.updated_at}
+
+
 def _pupil_assignment_view(db: Session, assignment: Assignment, record: ClassStudent) -> dict:
     submission = db.scalar(select(AssignmentSubmission).where(
         AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == record.id))
@@ -23258,7 +23276,10 @@ def _pupil_assignment_view(db: Session, assignment: Assignment, record: ClassStu
             "late": _is_late(assignment, submission.submitted_at),
             "marks": _grade_assignment(assignment, _assignment_content(assignment), answers)[1] if assignment.kind != "task" else [],
         }
-    view = {**_assignment_view(db, assignment), "mine": mine}
+    watch = db.scalar(select(AssignmentWatch).where(
+        AssignmentWatch.assignment_id == assignment.id, AssignmentWatch.student_id == record.id))
+    view = {**_assignment_view(db, assignment), "mine": mine, "watch": _watch_view(watch),
+            "watch_required": WATCH_REQUIRED_PERCENT}
     if assignment.kind == "reading":
         view["glossary"] = _reading_glossary(db, assignment.body or "")
     return view
@@ -23283,7 +23304,16 @@ def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=
         if not text:
             raise HTTPException(status_code=422, detail="Javobni yozing")
     else:
-        score = float(_grade_assignment(assignment, _assignment_content(assignment), answers)[0])
+        content = _assignment_content(assignment)
+        if not content.get("questions") and assignment.kind in ("video", "listening"):
+            # Savolsiz video/audio: «Ko'rdim» faqat ko'rilgandan keyin (uzunligi bilinmasa — tekshirib bo'lmaydi)
+            watch = db.scalar(select(AssignmentWatch).where(
+                AssignmentWatch.assignment_id == assignment.id, AssignmentWatch.student_id == record.id))
+            percent = (_watch_view(watch) or {}).get("percent")
+            if percent is not None and percent < WATCH_REQUIRED_PERCENT:
+                raise HTTPException(status_code=422, detail=(
+                    f"Hozircha {percent}% ko'rildi. Avval kamida {WATCH_REQUIRED_PERCENT}% ini ko'ring"))
+        score = float(_grade_assignment(assignment, content, answers)[0])
     submission = db.scalar(select(AssignmentSubmission).where(
         AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == record.id))
     if submission is None:
@@ -23302,6 +23332,31 @@ def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=
         submission.score = max(score, submission.score or 0)
     db.commit()
     return _pupil_assignment_view(db, assignment, record)
+
+
+@app.post("/api/pupil/assignments/{assignment_id}/watch")
+def pupil_watch_assignment(assignment_id: int, body: AssignmentWatchIn, pupil=Depends(get_current_pupil),
+                           db: Session = Depends(get_db)):
+    """Video/audio ko'rish vaqti: ilova o'ynatilgan soniyalarni bo'laklab yuboradi, server qo'shib boradi."""
+
+    assignment, record = _pupil_assignment(db, pupil, assignment_id)
+    if assignment.kind not in ("video", "listening"):
+        raise HTTPException(status_code=422, detail="Bu topshiriqda video yoki audio yo'q")
+    watch = db.scalar(select(AssignmentWatch).where(
+        AssignmentWatch.assignment_id == assignment.id, AssignmentWatch.student_id == record.id))
+    if watch is None:
+        watch = AssignmentWatch(assignment_id=assignment.id, student_id=record.id, seconds=0)
+        db.add(watch)
+    watch.seconds = min(WATCH_MAX_SECONDS, (watch.seconds or 0) + body.seconds)
+    if body.duration:
+        watch.duration = body.duration
+    watch.updated_at = utcnow()
+    try:
+        db.commit()
+    except IntegrityError:  # birinchi yozuvni parallel so'rov yaratdi — keyingi yuborishda qo'shiladi
+        db.rollback()
+        return {"watch": None}
+    return {"watch": _watch_view(watch)}
 
 
 # ---------- So'z banki: Reading matnidagi so'z tarjimasi, o'quvchining so'zlari va mashq ----------

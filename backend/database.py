@@ -1721,6 +1721,24 @@ class AssignmentSubmission(Base):
     ai_paid: Mapped[bool] = mapped_column(default=False)
 
 
+class AssignmentWatch(Base):
+    """
+    O'quvchi video/audio topshiriqni qancha ko'rgan (tinglagan): seconds — haqiqatda o'ynatilgan vaqt
+    (oldinga sakrash hisoblanmaydi, qayta ko'rish qo'shiladi), duration — media uzunligi (bilinsa).
+    Topshirmasdan ham yoziladi: o'qituvchi chala ko'rganlarni ham ko'radi.
+    """
+
+    __tablename__ = "assignment_watches"
+    __table_args__ = (UniqueConstraint("assignment_id", "student_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("assignments.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    seconds: Mapped[int] = mapped_column(default=0)
+    duration: Mapped[int | None] = mapped_column(default=None)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class DormBuilding(Base):
     """Yotoqxona binosi (A bino, B bino, "Qizlar binosi" ...) — nomini rahbariyat xohlagancha qo'yadi."""
 
@@ -2681,6 +2699,13 @@ class AssignmentAnswerIn(BaseModel):
 
     text: str = Field(default="", max_length=5000)
     answers: list[int | str | None] = Field(default_factory=list, max_length=300)
+
+
+class AssignmentWatchIn(BaseModel):
+    """Video/audio ko'rish: oxirgi yuborishdan beri o'ynatilgan soniyalar va media uzunligi."""
+
+    seconds: int = Field(default=0, ge=0, le=600)
+    duration: int | None = Field(default=None, ge=0, le=86400)
 
 
 class PupilNotifyPrefsIn(BaseModel):

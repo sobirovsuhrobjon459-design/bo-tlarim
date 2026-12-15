@@ -6486,13 +6486,20 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
       if (!item.submitted) state = `<span class="subtitle" style="margin:0">—</span>`;
       else if (item.score === null) state = `<span class="result-score"><b>⏳</b><small>baholang</small></span>`;
       else state = `<span class="result-score"><b>${formatNumber(item.score)}/${data.points}</b>${item.late ? "<small>kechikkan</small>" : ""}</span>`;
+      // ⏱ Video/audio: qancha ko'rgani (topshirmagan bo'lsa ham)
+      const watched = item.watch
+        ? !item.watch.seconds
+          ? "⏱ ochdi, ko'rmadi"
+          : `⏱ ${Math.round(item.watch.seconds / 60) || "<1"} daq ko'rdi${item.watch.percent !== null ? ` (${item.watch.percent}%)` : ""}`
+        : ["video", "listening"].includes(data.kind) ? "ochmagan" : "";
       return `
         <button type="button" class="att-row" data-submission="${item.student_id}" ${item.submitted ? "" : "disabled"}
                 style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
           <span class="att-name">${escapeHtml(item.name)}
-            <small class="subtitle" style="display:block;margin:0">${
-              item.submitted ? `${dayLabel(item.submitted_at)} · ${timeLabel(item.submitted_at)}${item.tries > 1 ? ` · ${item.tries} marta` : ""}` : "topshirmagan"
-            }</small>
+            <small class="subtitle" style="display:block;margin:0">${[
+              item.submitted ? `${dayLabel(item.submitted_at)} · ${timeLabel(item.submitted_at)}${item.tries > 1 ? ` · ${item.tries} marta` : ""}` : "topshirmagan",
+              watched,
+            ].filter(Boolean).join(" · ")}</small>
           </span>
           ${state}
         </button>`;
@@ -10497,16 +10504,26 @@ async function renderPupilHome() {
        </div>`
     : "";
 
-  // 2) Darslar lentasi — bugun dars qolgan bo'lsa bugungi, aks holda eng yaqin darsli kun
-  let lessonOffset = -1;
-  for (let offset = 0; offset < 7 && lessonOffset < 0; offset += 1) {
-    const day = (todayIndex + offset) % 7;
-    if (me.schedule.some((slot) => slot.weekday === day && (offset > 0 || String(slot.end_time) > nowTime))) lessonOffset = offset;
+  // 2) Darslar lentasi — bugun dars qolgan bo'lsa bugungi va keyingi darsli kun (ertangi vazifa uchun),
+  //    aks holda faqat eng yaqin darsli kun
+  const nextLessonOffset = (from) => {
+    for (let offset = from; offset < 7; offset += 1) {
+      const day = (todayIndex + offset) % 7;
+      if (me.schedule.some((slot) => slot.weekday === day && (offset > 0 || String(slot.end_time) > nowTime))) return offset;
+    }
+    return -1;
+  };
+  const firstLessonOffset = nextLessonOffset(0);
+  const lessonOffsets = firstLessonOffset < 0 ? [] : [firstLessonOffset];
+  if (firstLessonOffset === 0) {
+    const following = nextLessonOffset(1);
+    if (following > 0) lessonOffsets.push(following);
   }
-  const lessonDay = lessonOffset < 0 ? -1 : (todayIndex + lessonOffset) % 7;
-  const lessonSlots = me.schedule.filter((slot) => slot.weekday === lessonDay);
-  const lessonsHtml = lessonSlots.length
-    ? `<p class="section-label" style="margin:16px 2px 8px">${
+  const lessonDayHtml = (lessonOffset) => {
+    const lessonDay = (todayIndex + lessonOffset) % 7;
+    const lessonSlots = me.schedule.filter((slot) => slot.weekday === lessonDay);
+    if (!lessonSlots.length) return "";
+    return `<p class="section-label" style="margin:16px 2px 8px">${
          lessonOffset === 0 ? "BUGUNGI DARSLAR" : lessonOffset === 1 ? "ERTANGI DARSLAR" : `${escapeHtml(String(lessonSlots[0].weekday_label || WEEKDAY_NAMES[lessonDay]).toUpperCase())} DARSLARI`
        }</p>
        <div class="subj-lessons">
@@ -10523,8 +10540,9 @@ async function renderPupilHome() {
                </button>`;
            })
            .join("")}
-       </div>`
-    : "";
+       </div>`;
+  };
+  const lessonsHtml = lessonOffsets.map(lessonDayHtml).join("");
 
   // 3) Fan plitkasi
   const subjectTileHtml = (subject) => {
@@ -11655,13 +11673,13 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       : data.kind === "video"
         ? videoId
           ? `<div class="asg-video">
-               <iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="${escapeHtml(data.title)}" allowfullscreen
+               <iframe id="asg-yt" src="https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="${escapeHtml(data.title)}" allowfullscreen
                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
              </div>`
           : `<button class="btn btn-ghost" id="assignment-video-open" style="margin:0">🎬 Videoni ochish</button>`
         : "";
     mainHtml = `
-      ${media ? `<div style="margin-top:16px">${media}</div>` : ""}
+      ${media ? `<div style="margin-top:16px">${media}</div><p class="asg-note" id="asg-watch-note" hidden></p>` : ""}
       ${
         data.body
           ? data.kind === "reading"
@@ -11704,6 +11722,99 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   }
   document.getElementById("assignment-video-open")?.addEventListener("click", () => openExternalLink(data.video_url));
 
+  // ⏱ Video/audio: qancha ko'rilgani — haqiqatda o'ynatilgan vaqt (oldinga sakrash hisoblanmaydi, qayta ko'rish
+  // qo'shiladi). Serverga bo'laklab yuboriladi; savolsiz bo'lsa «Ko'rdim» kamida watch_required% ko'rilgach.
+  const mediaEl =
+    document.getElementById("asg-yt") || document.getElementById("asg-watch-note")?.previousElementSibling?.querySelector("audio, video") || null;
+  const watch = {
+    on: Boolean(mediaEl) && ["video", "listening"].includes(data.kind),
+    seconds: data.watch?.seconds || 0,
+    duration: data.watch?.duration || 0,
+    sentDuration: data.watch?.duration || 0,
+    pending: 0,
+    last: null,
+    playing: false,
+    required: data.watch_required || 80,
+  };
+  const watchPercent = () => (watch.duration ? Math.min(100, Math.round((watch.seconds * 100) / watch.duration)) : null);
+  const clockLabel = (total) => {
+    const value = Math.max(0, Math.round(total));
+    const hours = Math.floor(value / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    const seconds = String(value % 60).padStart(2, "0");
+    return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
+  };
+  const flushWatch = async () => {
+    if (!watch.on) return;
+    const whole = Math.floor(watch.pending);
+    const duration = Math.round(watch.duration) || null;
+    if (whole <= 0 && (!duration || duration === watch.sentDuration)) return;
+    watch.pending -= whole;
+    watch.sentDuration = duration || watch.sentDuration;
+    try {
+      await pupilApi(`/api/pupil/assignments/${data.id}/watch`, { method: "POST", body: { seconds: Math.min(whole, 600), duration } });
+    } catch {
+      watch.pending += whole; // tarmoq yo'q — keyingi safar yuboriladi
+    }
+  };
+  const onMediaTime = (current, duration, playing) => {
+    if (duration > 0) watch.duration = duration;
+    if (playing && watch.playing && watch.last !== null) {
+      const delta = current - watch.last;
+      if (delta > 0 && delta <= 3) {
+        watch.pending += delta;
+        watch.seconds += delta;
+      }
+    }
+    watch.last = current;
+    if (watch.playing && !playing) flushWatch();
+    watch.playing = playing;
+    updateProgress();
+  };
+  if (watch.on) {
+    if (mediaEl.tagName === "IFRAME") {
+      // YouTube iframe API'ning postMessage protokoli: «listening» dan keyin pleyer vaqt va holatni yuborib turadi
+      let ytState = -1;
+      const subscribe = () => mediaEl.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "asg-yt", channel: "widget" }), "*");
+      mediaEl.addEventListener("load", subscribe);
+      let tries = 0;
+      const subscribeTimer = setInterval(() => (watch.duration || ++tries > 10 ? clearInterval(subscribeTimer) : subscribe()), 1000);
+      const onMessage = (event) => {
+        if (!document.body.contains(mediaEl)) return window.removeEventListener("message", onMessage);
+        if (event.source !== mediaEl.contentWindow || typeof event.data !== "string") return;
+        let message;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        const info = message?.info;
+        if (!info || !["infoDelivery", "initialDelivery"].includes(message.event)) return;
+        if (typeof info.playerState === "number") ytState = info.playerState;
+        const duration = Number(info.duration) || watch.duration;
+        if (typeof info.currentTime === "number") onMediaTime(info.currentTime, duration, ytState === 1);
+        else if (duration !== watch.duration) onMediaTime(watch.last ?? 0, duration, ytState === 1);
+      };
+      window.addEventListener("message", onMessage);
+    } else {
+      const fromElement = () => onMediaTime(mediaEl.currentTime, Number.isFinite(mediaEl.duration) ? mediaEl.duration : 0, !mediaEl.paused && !mediaEl.ended);
+      ["timeupdate", "loadedmetadata", "play", "pause", "ended"].forEach((name) => mediaEl.addEventListener(name, fromElement));
+      mediaEl.addEventListener("seeking", () => {
+        watch.last = null;
+      });
+    }
+    // Har 15 soniyada va sahifadan chiqilganda yuboriladi
+    const flushTimer = setInterval(() => {
+      if (!document.body.contains(mediaEl)) clearInterval(flushTimer);
+      flushWatch();
+    }, 15000);
+    const onHide = () => {
+      if (!document.body.contains(mediaEl)) return document.removeEventListener("visibilitychange", onHide);
+      if (document.visibilityState === "hidden") flushWatch();
+    };
+    document.addEventListener("visibilitychange", onHide);
+  }
+
   // Progress: nechta savolga javob berildi (yoki yozilgan belgi soni)
   const progressText = document.getElementById("asg-progress-text");
   const progressFill = document.getElementById("asg-progress-fill");
@@ -11713,8 +11824,21 @@ async function renderPupilAssignment(assignmentId, mode = "") {
         ? document.querySelector(`input[name="answer-${index}"]:checked`)
         : document.querySelector(`[data-short-answer="${index}"]`)?.value.trim()
     ).length;
+  const watchNote = document.getElementById("asg-watch-note");
   const updateProgress = () => {
+    if (watch.on && watchNote) {
+      const percent = watchPercent();
+      watchNote.hidden = !(watch.seconds >= 1 || watch.duration);
+      watchNote.textContent = `⏱ Ko'rildi: ${clockLabel(watch.seconds)}${watch.duration ? ` / ${clockLabel(watch.duration)} (${percent}%)` : ""}`;
+    }
     if (!progressText) return;
+    if (watch.on && !data.questions.length && watch.duration) {
+      const percent = watchPercent();
+      progressText.textContent =
+        percent >= watch.required ? `✓ ${percent}% ko'rildi — belgilashingiz mumkin` : `${percent}% ko'rildi · kamida ${watch.required}% ini ko'ring`;
+      progressFill.style.width = `${percent}%`;
+      return;
+    }
     if (data.kind === "task") {
       const length = document.getElementById("task-answer").value.trim().length;
       document.getElementById("task-count").textContent = `${length}/5000`;
@@ -11756,6 +11880,13 @@ async function renderPupilAssignment(assignmentId, mode = "") {
         const text = document.getElementById("task-answer").value.trim();
         if (!text) throw new Error("Javobni yozing");
         return submit({ text, answers: [] });
+      }
+      if (watch.on) {
+        await flushWatch();
+        const percent = watchPercent();
+        if (!data.questions.length && percent !== null && percent < watch.required) {
+          throw new Error(`Hozircha ${percent}% ko'rildi. Avval kamida ${watch.required}% ini ko'ring`);
+        }
       }
       const answers = data.questions.map((question, index) =>
         question.options.length
