@@ -27666,6 +27666,42 @@ def teacher_finance(teacher: Teacher = Depends(get_current_teacher), db: Session
                CreditPurchase.status == "paid")
     ).one()
 
+    # Har bir pullik test bo'yicha tushum: nechta sotuv, jami summa — eng ko'p tushumdan boshlab
+    by_test = [
+        {"test_id": test_id, "title": title, "count": count, "sum": int(total), "last_at": last_at}
+        for test_id, title, count, total, last_at in db.execute(
+            select(Test.id, Test.title, func.count(Payment.id), func.coalesce(func.sum(test_share), 0), func.max(paid_at))
+            .join(Test, Test.id == Payment.test_id)
+            .where(*test_paid)
+            .group_by(Test.id, Test.title)
+        ).all()
+    ]
+    by_test.sort(key=lambda item: (-item["sum"], -item["count"]))
+    # Do'kon: har bir to'plam bo'yicha tushum
+    by_bundle = [
+        {"bundle_id": bundle_id, "title": title, "count": count, "sum": int(total), "last_at": last_at}
+        for bundle_id, title, count, total, last_at in db.execute(
+            select(TestBundle.id, TestBundle.title, func.count(CreditPurchase.id),
+                   func.coalesce(func.sum(CreditPurchase.seller_share), 0), func.max(CreditPurchase.performed_at))
+            .join(TestBundle, TestBundle.id == CreditPurchase.bundle_id)
+            .where(*bundle_paid)
+            .group_by(TestBundle.id, TestBundle.title)
+        ).all()
+    ]
+    by_bundle.sort(key=lambda item: (-item["sum"], -item["count"]))
+    # O'z pul hisobim: karta / Payme / Click orqali balansni to'ldirishlar
+    topup_rows = db.scalars(
+        select(CreditPurchase).where(CreditPurchase.teacher_id == teacher.id, CreditPurchase.kind == "balance",
+                                     CreditPurchase.status == "paid")
+        .order_by(func.coalesce(CreditPurchase.performed_at, CreditPurchase.created_at).desc())
+    ).all()
+    topups = {
+        "count": len(topup_rows),
+        "sum": sum(int(row.amount or 0) for row in topup_rows),
+        "items": [{"amount": int(row.amount or 0), "method": row.method or "",
+                   "at": row.performed_at or row.created_at} for row in topup_rows[:100]],
+    }
+
     history = []
     for payment, title in db.execute(
         select(Payment, Test.title).join(Test, Test.id == Payment.test_id)
@@ -27694,10 +27730,48 @@ def teacher_finance(teacher: Teacher = Depends(get_current_teacher), db: Session
         "month_label": MONTH_NAMES[local.month - 1],
         "subscription": {"active": _subscription_active(teacher), "until": teacher.subscription_until,
                          "purchases": subscription[0], "spent": int(subscription[1])},
-        "tests": {"month": test_totals(paid_at >= month_start), "total": test_totals()},
-        "bundles": {"month": bundle_totals(CreditPurchase.performed_at >= month_start), "total": bundle_totals()},
+        "tests": {"month": test_totals(paid_at >= month_start), "total": test_totals(), "by_test": by_test},
+        "bundles": {"month": bundle_totals(CreditPurchase.performed_at >= month_start), "total": bundle_totals(),
+                    "by_bundle": by_bundle},
+        "topups": topups,
         "history": history[:20],
     }
+
+
+@app.get("/api/teacher/finance/buyers")
+def teacher_finance_buyers(test_id: int | None = None, bundle_id: int | None = None,
+                           teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
+    """«Moliya»: bitta pullik test yoki do'kon to'plamini kim sotib olgan va o'qituvchiga qancha tushgan."""
+
+    if test_id:
+        test = db.get(Test, test_id)
+        if not test or test.teacher_id != teacher.id:
+            raise HTTPException(status_code=404, detail="Test topilmadi")
+        paid_at = func.coalesce(Payment.performed_at, Payment.created_at)
+        rows = db.execute(
+            select(User.full_name, func.coalesce(Payment.teacher_share, Payment.amount), paid_at)
+            .join(User, User.id == Payment.user_id)
+            .where(Payment.test_id == test.id, Payment.status == "paid")
+            .order_by(paid_at.desc())
+        ).all()
+        title = test.title
+    elif bundle_id:
+        bundle = db.get(TestBundle, bundle_id)
+        if not bundle or bundle.teacher_id != teacher.id:
+            raise HTTPException(status_code=404, detail="To'plam topilmadi")
+        paid_at = func.coalesce(CreditPurchase.performed_at, CreditPurchase.created_at)
+        rows = db.execute(
+            select(User.full_name, func.coalesce(CreditPurchase.seller_share, 0), paid_at)
+            .join(User, User.id == CreditPurchase.user_id)
+            .where(CreditPurchase.kind == "bundle", CreditPurchase.bundle_id == bundle.id,
+                   CreditPurchase.status == "paid")
+            .order_by(paid_at.desc())
+        ).all()
+        title = bundle.title
+    else:
+        raise HTTPException(status_code=422, detail="test_id yoki bundle_id kerak")
+    buyers = [{"name": name or "Nomsiz", "amount": int(amount or 0), "at": at} for name, amount, at in rows]
+    return {"title": title, "count": len(buyers), "sum": sum(item["amount"] for item in buyers), "buyers": buyers}
 
 def _save_bundle(db: Session, teacher: Teacher, bundle: TestBundle, body: TestBundleIn) -> None:
     ids = list(dict.fromkeys(body.test_ids))

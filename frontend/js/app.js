@@ -20348,13 +20348,14 @@ async function renderTeacherFinance() {
   testForClass = null;
   const [stats, money] = await Promise.all([api("/api/teacher/stats"), api("/api/teacher/finance")]);
   const sub = money.subscription;
-  const incomeCard = (icon, title, data) => `
-    <div class="t-row">
+  const incomeCard = (icon, title, data, id = "") => `
+    <div class="t-row"${id ? ` id="${id}" role="button" style="cursor:pointer"` : ""}>
       <span class="t-row-icon">${icon}</span>
       <div class="t-row-body">
         <b>${title} · ${formatNumber(data.total.sum)} so'm</b>
         <small>${escapeHtml(money.month_label)}: ${formatNumber(data.month.sum)} so'm (${data.month.count} ta) · jami ${data.total.count} ta sotuv</small>
       </div>
+      ${id ? `<span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>` : ""}
     </div>`;
   const historyLabel = { test: "Pullik test", bundle: "Do'kon", subscription: "Obuna" };
   showPage(`
@@ -20368,10 +20369,19 @@ async function renderTeacherFinance() {
         <div class="is-dark"><b>${sub.active ? "Faol" : "Yo'q"}</b><small>obuna (Pro)</small></div>
       </div>
     </section>
-    <p class="section-label" style="margin:16px 0 8px">TUSHUMLAR</p>
+    <p class="section-label" style="margin:16px 0 4px">TUSHUMLAR</p>
+    <p class="subtitle" style="margin:0 0 8px">Hammasi bitta balansga tushadi. Xarajatlar (AI esse va h.k.) ham shu balansdan yechiladi.</p>
     <div class="t-list">
-      ${incomeCard("📝", "Pullik testlar", money.tests)}
-      ${incomeCard("🏷", "Do'kon (to'plamlar)", money.bundles)}
+      ${incomeCard("📝", "Pullik testlar", money.tests, "finance-tests-row")}
+      ${incomeCard("🏷", "Do'kondan kelgan pullar", money.bundles, "finance-bundles-row")}
+      <div class="t-row" id="finance-topups-row" role="button" style="cursor:pointer">
+        <span class="t-row-icon">💳</span>
+        <div class="t-row-body">
+          <b>O'z pul hisobim · ${formatNumber(money.topups?.sum || 0)} so'm</b>
+          <small>Karta orqali balansni to'ldirish · ${money.topups?.count || 0} marta</small>
+        </div>
+        <span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>
+      </div>
       <div class="t-row">
         <span class="t-row-icon is-sun">⭐</span>
         <div class="t-row-body">
@@ -20403,6 +20413,97 @@ async function renderTeacherFinance() {
   `);
   wireTeacherChrome("finance");
   wireAccountRows(stats, renderTeacherFinance);
+  document.getElementById("finance-tests-row")?.addEventListener("click", () =>
+    openIncomeSources({ icon: "📝", title: "Pullik testlar", data: money.tests, rows: money.tests.by_test || [], key: "test_id", empty: "Hali pullik test sotilmagan." })
+  );
+  document.getElementById("finance-bundles-row")?.addEventListener("click", () =>
+    openIncomeSources({ icon: "🏷", title: "Do'kondan kelgan pullar", data: money.bundles, rows: money.bundles.by_bundle || [], key: "bundle_id", empty: "Do'kondagi to'plamlar hali sotilmagan." })
+  );
+  document.getElementById("finance-topups-row")?.addEventListener("click", () => openBalanceTopups(money.topups || { count: 0, sum: 0, items: [] }));
+}
+
+// Tushum manbai (pullik testlar yoki do'kon): har bir test/to'plam va undan tushgan summa, eng ko'pidan boshlab.
+// Qatorga bosilsa — xaridorlar ro'yxati.
+function openIncomeSources({ icon, title, data, rows, key, empty }) {
+  const { sheet } = openSheet(`
+    <h3 style="margin:0 0 4px">${icon} ${title}</h3>
+    <p class="subtitle" style="margin:0 0 10px">Jami: ${formatNumber(data.total.sum)} so'm · ${data.total.count} ta sotuv</p>
+    <div class="t-list">
+      ${
+        rows.length
+          ? rows
+              .map(
+                (item) => `
+                  <div class="t-row" data-source-id="${Number(item[key])}" role="button" style="cursor:pointer">
+                    <div class="t-row-body">
+                      <b>${escapeHtml(item.title || "Nomsiz")} · +${formatNumber(item.sum)} so'm</b>
+                      <small>${item.count} ta sotuv${item.last_at ? ` · oxirgisi ${formatDateTime(item.last_at)}` : ""}</small>
+                    </div>
+                    <span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>
+                  </div>`
+              )
+              .join("")
+          : `<div class="t-row"><div class="t-row-body"><small>${empty}</small></div></div>`
+      }
+    </div>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:10px">Yopish</button>
+  `);
+  sheet.querySelectorAll("[data-source-id]").forEach((row) =>
+    row.addEventListener("click", () => openIncomeBuyers(key, row.dataset.sourceId))
+  );
+}
+
+async function openIncomeBuyers(key, id) {
+  const data = await api(`/api/teacher/finance/buyers?${key}=${encodeURIComponent(id)}`);
+  openSheet(`
+    <h3 style="margin:0 0 4px">${escapeHtml(data.title || "")}</h3>
+    <p class="subtitle" style="margin:0 0 10px">${data.count} ta xaridor · jami +${formatNumber(data.sum)} so'm</p>
+    <div class="t-list">
+      ${
+        data.buyers.length
+          ? data.buyers
+              .map(
+                (buyer, index) => `
+                  <div class="t-row">
+                    <div class="t-row-body">
+                      <b>${index + 1}. ${escapeHtml(buyer.name)} · +${formatNumber(buyer.amount)} so'm</b>
+                      <small>${formatDateTime(buyer.at)}</small>
+                    </div>
+                  </div>`
+              )
+              .join("")
+          : `<div class="t-row"><div class="t-row-body"><small>Hali xaridor yo'q.</small></div></div>`
+      }
+    </div>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:10px">Yopish</button>
+  `);
+}
+
+// «O'z pul hisobim»: o'qituvchi balansini o'zi to'ldirgan to'lovlar
+function openBalanceTopups(topups) {
+  const methodLabel = { card: "karta", payme: "Payme", click: "Click" };
+  openSheet(`
+    <h3 style="margin:0 0 4px">💳 O'z pul hisobim</h3>
+    <p class="subtitle" style="margin:0 0 10px">Balansni to'ldirish · jami +${formatNumber(topups.sum)} so'm (${topups.count} marta)</p>
+    <div class="t-list">
+      ${
+        topups.items.length
+          ? topups.items
+              .map(
+                (item) => `
+                  <div class="t-row">
+                    <div class="t-row-body">
+                      <b>+${formatNumber(item.amount)} so'm</b>
+                      <small>${formatDateTime(item.at)}${methodLabel[item.method] ? ` · ${methodLabel[item.method]}` : ""}</small>
+                    </div>
+                  </div>`
+              )
+              .join("")
+          : `<div class="t-row"><div class="t-row-body"><small>Hali balans to'ldirilmagan — «To'ldirish» tugmasi orqali qo'shing.</small></div></div>`
+      }
+    </div>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:10px">Yopish</button>
+  `);
 }
 
 // «Testlar» bo'limi (pastki menyu): jarayondagi va yopilgan testlar. Natijalar — test ichida.
