@@ -18650,7 +18650,67 @@ function fetchStudentHomeData() {
 }
 
 async function renderStudentHome() {
-  await renderWithCache("student-home", fetchStudentHomeData, (data) => drawStudentHome(...data), "#find-test-button");
+  await renderWithCache("student-home", fetchStudentHomeData, (data) => drawStudentHome(...data), "#student-results-chart");
+}
+
+/*
+  «Natijalarim» tepasidagi to'q yashil karta — faqat natijalar grafigi: oxirgi 10 ta yopilgan testdagi foiz
+  (eskidan yangiga). Natija faqat test yopilgach ochiladi (server percent=null beradi), shuning uchun
+  ochilmaganlari grafikka kirmaydi.
+*/
+function studentResultsChartHtml(completed) {
+  const known = (completed || []).filter((item) => item.percent !== null && item.percent !== undefined).slice(0, 10).reverse();
+  if (!known.length) {
+    return `
+      <section class="hero-card pupil-chart" id="student-results-chart">
+        <div class="pupil-chart-head"><div><small>NATIJALARIM</small><b>—</b></div></div>
+        <p class="pupil-chart-empty">Hali natija yo'q. Test yopilgach foizingiz shu grafikda chiqadi.</p>
+      </section>`;
+  }
+  const average = Math.round(known.reduce((sum, item) => sum + item.percent, 0) / known.length);
+  const last = known[known.length - 1];
+  const previous = known[known.length - 2];
+  const trend = previous ? last.percent - previous.percent : null;
+  const trendHtml =
+    trend === null
+      ? ""
+      : `<span class="pupil-chart-trend ${trend >= 0 ? "is-up" : "is-down"}">${trend >= 0 ? "▲" : "▼"} ${Math.abs(trend)}%</span>`;
+  // Chiziqli grafik (SVG): 0–100% balandlik, nuqtalar teng oraliqda; bitta natija bo'lsa — o'rtada nuqta
+  const width = 300;
+  const height = 120;
+  const top = 16;
+  const bottom = 8;
+  const side = 12;
+  const step = known.length > 1 ? (width - side * 2) / (known.length - 1) : 0;
+  const points = known.map((item, index) => ({
+    x: known.length > 1 ? side + index * step : width / 2,
+    y: top + (1 - item.percent / 100) * (height - top - bottom),
+    item,
+  }));
+  const line = points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  const area = points.length > 1
+    ? `<polygon class="pupil-chart-area" points="${points[0].x.toFixed(1)},${height - bottom} ${line} ${points[points.length - 1].x.toFixed(1)},${height - bottom}" />`
+    : "";
+  const dots = points
+    .map(
+      (point) => `
+        <circle class="pupil-chart-dot${point.item === last ? " is-last" : ""}" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="${point.item === last ? 5 : 3.5}"><title>${escapeHtml(point.item.title)}: ${point.item.percent}%</title></circle>
+        <text class="pupil-chart-value" x="${point.x.toFixed(1)}" y="${(point.y - 9).toFixed(1)}" text-anchor="middle">${point.item.percent}</text>`
+    )
+    .join("");
+  return `
+    <section class="hero-card pupil-chart" id="student-results-chart">
+      <div class="pupil-chart-head">
+        <div><small>O'RTACHA NATIJA · ${known.length} TA TEST</small><b>${average}%</b></div>
+        ${trendHtml}
+      </div>
+      <svg class="pupil-chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Natijalar grafigi">
+        <line class="pupil-chart-grid" x1="0" x2="${width}" y1="${top + (height - top - bottom) / 2}" y2="${top + (height - top - bottom) / 2}" />
+        ${area}
+        ${points.length > 1 ? `<polyline class="pupil-chart-line" points="${line}" />` : ""}
+        ${dots}
+      </svg>
+    </section>`;
 }
 
 // O'quvchi bosh sahifasi: "Jarayondagi" va "Yakunlangan" testlar — alohida tablarda
@@ -18690,21 +18750,7 @@ function drawStudentHome(me, attempts) {
 
   showPage(`
     ${pageHeader("Testlar")}
-    <section class="hero-card">
-      <div class="hero-brand"><img src="/img/chittak-icon.png" alt="">Chittak</div>
-      <div class="hero-top">
-        ${heroAvatarHtml(me)}
-        <div class="hero-who">
-          <div class="hero-hello">Salom, ${escapeHtml((me.full_name || "").split(" ")[0] || "do'stim")}!</div>
-          <div class="hero-chips">
-            <span class="hero-chip is-sun">O'quvchi</span>
-            <span class="hero-chip">ID ${me.tg_id}</span>
-          </div>
-        </div>
-        <button class="hero-edit" id="edit-name-button" type="button" aria-label="Ismni o'zgartirish">✏️</button>
-      </div>
-      <button class="btn btn-sun" id="find-test-button" type="button">🔍 Yangi test qidirish</button>
-    </section>
+    ${studentResultsChartHtml(attempts.completed)}
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${tab === "progress" ? "active" : ""}" data-home-tab="progress">⏳ Jarayondagi (${attempts.in_progress.length})</button>
       <button class="tab ${tab === "done" ? "active" : ""}" data-home-tab="done">✅ Yakunlangan (${attempts.completed.length})</button>
@@ -18722,11 +18768,6 @@ function drawStudentHome(me, attempts) {
     })
   );
   document.querySelector('[data-action="back"]')?.addEventListener("click", () => loadHome());
-  document.getElementById("find-test-button").addEventListener("click", renderTestCodeSearch);
-  document.getElementById("edit-name-button").addEventListener(
-    "click",
-    guarded(() => renderEditName(me, renderStudentHome))
-  );
   document.querySelectorAll("[data-resume-code]").forEach((card) => {
     card.addEventListener("click", guarded(() => startTest(card.dataset.resumeCode)));
   });
@@ -28105,7 +28146,7 @@ const GUIDES = {
     { el: "#class-settings-button", title: "Sozlamalar", text: "Sinf nomi, kurator va boshqa sozlamalar." },
   ],
   "student-home": [
-    { el: "#find-test-button", title: "Test qidirish", text: "O'qituvchi bergan kodni kiriting va testni boshlang." },
+    { el: "#student-results-chart", title: "Natijalar grafigi", text: "Oxirgi testlaringizdagi foizlar. Natija test yopilgach qo'shiladi." },
     { el: ".student-tabs", title: "Testlaringiz", text: "Jarayondagi va yakunlangan testlar — natijalari bilan." },
   ],
   "pupil-home": [
@@ -28939,19 +28980,24 @@ async function renderAccount() {
            <b>${formatNumber(account.balance || 0)} so'm</b>
            <span class="account-money-go">Moliya ›</span>
          </button>
-         <div class="account-stat">
+         ${pupilMode ? "" : `<div class="account-stat">
            <small>Tokenlar</small>
            <b>${formatNumber(account.credits)} ta</b>
          </div>
          <div class="account-stat${account.subscription_active ? " is-active" : ""}">
            <small>Oylik obuna</small>
            <b>${account.subscription_active ? `${subscriptionUntilText(account.subscription_until)} gacha` : "Yo'q"}</b>
-         </div>
+         </div>`}
        </div>
-       <div class="account-buy">
-         <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
-         <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
-       </div>`
+       ${
+         // O'quvchi rejimida token va obuna kerak emas — faqat «Hisobdagi pul» qoladi
+         pupilMode
+           ? ""
+           : `<div class="account-buy">
+                <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
+                <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
+              </div>`
+       }`
     : `<p class="section-label" style="margin-top:20px">BALANS</p>
        <div class="panel">
          <p class="subtitle" style="margin:0">Token va oylik obuna — o'qituvchilar uchun (test yaratish va tekshirish).</p>
