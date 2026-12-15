@@ -4672,6 +4672,22 @@ html:root .btn svg {
   color: var(--b-ink);
 }
 
+/* Xavfli amal (hisobni o'chirish va h.k.) — yashil emas, qizil */
+html:root .btn.btn-danger {
+  background: #e5484d;
+  border-color: #e5484d;
+  color: #ffffff;
+}
+
+html:root .btn.btn-danger:hover {
+  background: #d93636;
+}
+
+html:root .btn.btn-danger .ph,
+html:root .btn.btn-danger svg {
+  color: #ffffff;
+}
+
 html:root .btn-ghost {
   border-color: var(--b-line);
   background: #ffffff;
