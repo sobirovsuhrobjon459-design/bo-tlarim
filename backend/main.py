@@ -44,7 +44,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.middleware.gzip import GZipMiddleware
@@ -116,6 +116,7 @@ from .database import (
     AccountDeleteIn,
     AppSession,
     AppSetting,
+    HomeBanner,
     Referral,
     Attempt,
     Attendance,
@@ -27289,6 +27290,189 @@ def _asset_version() -> str:
         if path.exists():
             latest = max(latest, path.stat().st_mtime)
     return format(int(latest), "x")
+
+
+# ---------- Bosh sahifa bannerlari (reklama, yangilik, e'lon) ----------
+# Admin «E'lon» bo'limida qo'shadi; o'quvchi va o'qituvchi bosh sahifasi tepasida aylanib turadi.
+# Rasm alohida manzildan beriladi (?v= bilan keshlanadi) — bosh sahifa javobi og'irlashmasin.
+
+BANNER_ACTIONS = ("none", "test", "pro", "market", "advisor", "link")
+BANNER_AUDIENCES = ("all", "pupil", "teacher")
+BANNER_COLORS = ("green", "orange", "purple", "blue", "dark")
+BANNER_IMAGE_LIMIT = 1_500_000  # data URL uzunligi; frontend 1200 pikselgacha siqib yuboradi
+
+
+class HomeBannerIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    text: str = Field(default="", max_length=200)
+    tag: str = Field(default="", max_length=30)
+    button: str = Field(default="", max_length=30)
+    image: str | None = None  # yangi rasm (data URL); "" — rasmni olib tashlash; None — o'zgarmaydi
+    color: str = "green"
+    action: str = "none"
+    action_value: str = Field(default="", max_length=300)
+    audience: str = "all"
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    enabled: bool = True
+
+
+class HomeBannerOrderIn(BaseModel):
+    ids: list[int] = Field(max_length=200)
+
+
+def _banner_image_url(banner: HomeBanner) -> str | None:
+    if not banner.image:
+        return None
+    return f"/api/banners/{banner.id}/image?v={int(banner.updated_at.timestamp())}"
+
+
+def _banner_view(banner: HomeBanner, admin: bool = False) -> dict:
+    view = {
+        "id": banner.id, "title": banner.title, "text": banner.text, "tag": banner.tag,
+        "button": banner.button, "color": banner.color, "action": banner.action,
+        "action_value": banner.action_value, "image_url": _banner_image_url(banner),
+    }
+    if admin:
+        view.update({
+            "audience": banner.audience, "starts_at": banner.starts_at, "ends_at": banner.ends_at,
+            "enabled": banner.enabled, "sort_order": banner.sort_order,
+        })
+    return view
+
+
+def _banner_apply(banner: HomeBanner, body: HomeBannerIn) -> None:
+    if body.action not in BANNER_ACTIONS:
+        raise HTTPException(status_code=422, detail="Banner bosilganda nima ochilishini tanlang")
+    if body.audience not in BANNER_AUDIENCES:
+        raise HTTPException(status_code=422, detail="Banner kimga ko'rinishini tanlang")
+    value = body.action_value.strip()
+    if body.action == "test":
+        value = value.upper()
+        if not value:
+            raise HTTPException(status_code=422, detail="Test kodini kiriting")
+    elif body.action == "link":
+        if not re.match(r"^https://\S+$", value):
+            raise HTTPException(status_code=422, detail="Havola https:// bilan boshlansin")
+    else:
+        value = ""
+    starts_at, ends_at = _as_utc_naive(body.starts_at), _as_utc_naive(body.ends_at)
+    if starts_at and ends_at and ends_at <= starts_at:
+        raise HTTPException(status_code=422, detail="Tugash sanasi boshlanishdan keyin bo'lsin")
+    if body.image is not None:
+        if body.image == "":
+            banner.image = None
+        elif not re.match(r"^data:image/(jpeg|png|webp);base64,", body.image) or len(body.image) > BANNER_IMAGE_LIMIT:
+            raise HTTPException(status_code=422, detail="Rasm formati noto'g'ri yoki juda katta (JPEG yoki PNG yuklang)")
+        else:
+            banner.image = body.image
+    banner.title = body.title.strip()
+    banner.text = body.text.strip()
+    banner.tag = body.tag.strip()
+    banner.button = body.button.strip()
+    banner.color = body.color if body.color in BANNER_COLORS else "green"
+    banner.action, banner.action_value = body.action, value
+    banner.audience = body.audience
+    banner.starts_at, banner.ends_at = starts_at, ends_at
+    banner.enabled = body.enabled
+    banner.updated_at = utcnow()
+
+
+@app.get("/api/banners")
+def home_banners(mode: str = "pupil", user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bosh sahifadagi bannerlar: yoqilgan, muddati ichida va shu rejimga mo'ljallanganlari."""
+
+    now = utcnow()
+    audience = "teacher" if mode == "teacher" else "pupil"
+    banners = db.scalars(
+        select(HomeBanner)
+        .where(
+            HomeBanner.enabled.is_(True),
+            HomeBanner.audience.in_(("all", audience)),
+            or_(HomeBanner.starts_at.is_(None), HomeBanner.starts_at <= now),
+            or_(HomeBanner.ends_at.is_(None), HomeBanner.ends_at > now),
+        )
+        .order_by(HomeBanner.sort_order, HomeBanner.id)
+    ).all()
+    views = [_banner_view(banner) for banner in banners]
+    # Jonli test banneri: boshlanishigacha sanoq ko'rsatiladi
+    codes = {view["action_value"] for view in views if view["action"] == "test"}
+    if codes:
+        tests = {
+            test.code: test
+            for test in db.scalars(select(Test).where(Test.code.in_(codes), Test.deleted_at.is_(None), Test.live.is_(True)))
+        }
+        for view in views:
+            test = tests.get(view["action_value"]) if view["action"] == "test" else None
+            if test and test.start_time and test.end_time:
+                view["live"] = {
+                    "start_time": test.start_time, "entry_until": _live_entry_until(test), "end_time": test.end_time,
+                }
+    return {"banners": views}
+
+
+@app.get("/api/banners/{banner_id}/image")
+def home_banner_image(banner_id: int, db: Session = Depends(get_db)):
+    """Banner rasmi — ochiq (reklama), uzoq keshlanadi: manzildagi ?v= rasm o'zgarganda yangilanadi."""
+
+    banner = db.get(HomeBanner, banner_id)
+    match = re.match(r"^data:(image/[a-z]+);base64,(.*)$", banner.image or "", re.S) if banner else None
+    if not match:
+        raise HTTPException(status_code=404, detail="Rasm topilmadi")
+    return Response(
+        content=base64.b64decode(match.group(2)),
+        media_type=match.group(1),
+        headers={"Cache-Control": "public, max-age=2592000, immutable"},
+    )
+
+
+@app.get("/api/admin/banners")
+def admin_banners(admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    banners = db.scalars(select(HomeBanner).order_by(HomeBanner.sort_order, HomeBanner.id)).all()
+    return {"banners": [_banner_view(banner, admin=True) for banner in banners]}
+
+
+@app.post("/api/admin/banners")
+def admin_banner_create(body: HomeBannerIn, admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    banner = HomeBanner(sort_order=(db.scalar(select(func.max(HomeBanner.sort_order))) or 0) + 1)
+    _banner_apply(banner, body)
+    db.add(banner)
+    db.commit()
+    return _banner_view(banner, admin=True)
+
+
+@app.put("/api/admin/banners/{banner_id}")
+def admin_banner_update(
+    banner_id: int, body: HomeBannerIn, admin: User = Depends(get_current_admin), db: Session = Depends(get_db)
+):
+    banner = db.get(HomeBanner, banner_id)
+    if not banner:
+        raise HTTPException(status_code=404, detail="Banner topilmadi")
+    _banner_apply(banner, body)
+    db.commit()
+    return _banner_view(banner, admin=True)
+
+
+@app.delete("/api/admin/banners/{banner_id}")
+def admin_banner_delete(banner_id: int, admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    banner = db.get(HomeBanner, banner_id)
+    if not banner:
+        raise HTTPException(status_code=404, detail="Banner topilmadi")
+    db.delete(banner)
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/admin/banners/order")
+def admin_banner_order(body: HomeBannerOrderIn, admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    """Tartib: ids ro'yxatidagi ketma-ketlik — bosh sahifada shu tartibda aylanadi."""
+
+    banners = {banner.id: banner for banner in db.scalars(select(HomeBanner)).all()}
+    for index, banner_id in enumerate(body.ids):
+        if banner_id in banners:
+            banners[banner_id].sort_order = index + 1
+    db.commit()
+    return {"ok": True}
 
 
 # ========== Ommaviy oferta (Payme/Click arizasi uchun ochiq sahifa) ==========

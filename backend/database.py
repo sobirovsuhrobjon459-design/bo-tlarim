@@ -1942,6 +1942,35 @@ class AppSetting(Base):
     updated_by: Mapped[int | None] = mapped_column(default=None)
 
 
+class HomeBanner(Base):
+    """
+    Bosh sahifa tepasidagi aylanuvchi banner (reklama, yangilik, e'lon) — admin paneldan qo'shiladi.
+
+    action: bosilganda nima ochiladi — "test" (action_value = test kodi, jonli test ham shu),
+    "pro", "market", "advisor", "link" (action_value = https havola) yoki "none".
+    audience: "all" | "pupil" | "teacher" — qaysi bosh sahifa rejimida chiqadi.
+    """
+
+    __tablename__ = "home_banners"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    text: Mapped[str] = mapped_column(String(200), default="")
+    tag: Mapped[str] = mapped_column(String(30), default="")  # chap tepadagi kichik belgi: «Yangilik», «Chittak Pro»
+    image: Mapped[str | None] = mapped_column(Text, default=None)  # data:image/jpeg;base64,… (bo'lmasa — rangli fon)
+    color: Mapped[str] = mapped_column(String(20), default="green")
+    action: Mapped[str] = mapped_column(String(20), default="none")
+    action_value: Mapped[str] = mapped_column(String(300), default="")
+    button: Mapped[str] = mapped_column(String(30), default="")
+    audience: Mapped[str] = mapped_column(String(10), default="all")
+    starts_at: Mapped[datetime | None] = mapped_column(default=None)
+    ends_at: Mapped[datetime | None] = mapped_column(default=None)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 # ========== 4) API so'rov sxemalari (Pydantic) ==========
 
 
