@@ -235,6 +235,11 @@ html.web-mode:not(.web-signed-in) body {
     border-left: 1px solid var(--color-border);
   }
 
+  /* Toq sondagi oxirgi karta (yoki yolg'iz karta) butun qatorni egallaydi — strelka o'ng chetda turadi */
+  html.web-signed-in .home-list .home-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
   /* Pastki menyu chap menyuga ko'chgan — sahifa tagida unga joy qoldirilmaydi */
   html.web-signed-in #app {
     padding-bottom: calc(48px + var(--keyboard-height, 0px));
