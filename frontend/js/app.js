@@ -270,6 +270,11 @@ const staleDataCache = new Map();
 // Sinf tafsilotlari (id → sinf) — qayta kirganda darhol ochish uchun
 const classDetailCache = new Map();
 
+function newRequestId() {
+  if (window.crypto?.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+
 async function api(path, { method = "GET", body, keepalive = false } = {}) {
   if (method !== "GET") {
     pageDataCache.forEach((value, key) => staleDataCache.set(key, value));
@@ -285,6 +290,9 @@ async function api(path, { method = "GET", body, keepalive = false } = {}) {
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
+  // O'zgartiruvchi so'rovning yagona id'si: tarmoq xatosida aynan shu id bilan qayta
+  // yuboriladi, server esa (IdempotentRetry) amalni ikkinchi marta bajarmaydi
+  if (method !== "GET") headers["X-Request-Id"] = newRequestId();
 
   const send = () =>
     fetch(path, {
@@ -300,12 +308,11 @@ async function api(path, { method = "GET", body, keepalive = false } = {}) {
   try {
     response = await send();
   } catch (error) {
-    // Tarmoq uzilishi (server qayta ishga tushayotgan, aloqa bir zum yo'qolgan): o'qish so'rovi
-    // bir marta qayta yuboriladi. O'zgartiruvchi so'rov qayta yuborilmaydi — ikki marta bajarilmasin
-    if (method === "GET") {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      response = await send().catch(() => null);
-    }
+    // Tarmoq uzilishi (iPhone bo'sh turgan eski ulanishni qayta ishlatgan, server qayta ishga
+    // tushayotgan, aloqa bir zum yo'qolgan): so'rov bir marta qayta yuboriladi. O'zgartiruvchi
+    // so'rov ham — o'sha X-Request-Id bilan, shuning uchun server uni ikki marta bajarmaydi
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    response = await send().catch(() => null);
     if (!response) {
       // "Failed to fetch" o'rniga tushunarli xabar (TypeError — isOfflineError uni taniydi)
       throw new TypeError("📶 Internet aloqasi uzildi — qayta urinib ko'ring");
@@ -790,6 +797,15 @@ function showToast(message) {
   const toast = document.createElement("div");
   toast.className = "toast";
   toast.textContent = message;
+  // Pastki menyu (va undan chiqib turgan «Yaratish» tugmasi) ko'rinib tursa —
+  // xabar uning ustida chiqadi, tugmani yopib qo'ymaydi
+  const nav = document.querySelector(".bottom-nav:not([hidden])");
+  const navRect = nav && getComputedStyle(nav).position === "fixed" && getComputedStyle(nav).visibility !== "hidden"
+    ? nav.getBoundingClientRect() : null;
+  if (navRect && navRect.height > 0 && navRect.bottom >= window.innerHeight - 40) {
+    const tops = [navRect.top, ...[...nav.querySelectorAll(".nav-icon")].map((el) => el.getBoundingClientRect().top)];
+    toast.style.bottom = `${Math.round(window.innerHeight - Math.min(...tops) + 12)}px`;
+  }
   document.body.appendChild(toast);
 
   // Avval asta so'nadi, keyin o'chiriladi — birdan yo'qolib qolmaydi
@@ -10241,11 +10257,16 @@ function openPupilPaySheet(pay) {
 async function pupilApi(path, { method = "GET", body } = {}) {
   const headers = { "X-Pupil-Session": pupilSession };
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET") headers["X-Request-Id"] = newRequestId();
+  const send = () => fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   let response;
   try {
-    response = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    response = await send();
   } catch (_) {
-    throw new TypeError("📶 Internet aloqasi uzildi — qayta urinib ko'ring");
+    // Bir marta qayta urinish (api() dagi kabi; o'zgartiruvchi so'rov o'sha id bilan)
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    response = await send().catch(() => null);
+    if (!response) throw new TypeError("📶 Internet aloqasi uzildi — qayta urinib ko'ring");
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
