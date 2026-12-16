@@ -10490,8 +10490,6 @@ let pupilSubjectFilter = "todo"; // tanlangan fan topshiriqlari filtri: todo / d
 let pupilResultsSubject = ""; // «Natijalar» tabida tanlangan fan filtri ("" — hammasi)
 let pupilAttMonth = ""; // «Davomat» taqvimida ko'rilayotgan oy ("YYYY-MM")
 let pupilAttDay = ""; // taqvimda tanlangan kun ("YYYY-MM-DD")
-let pupilAttFilter = ""; // darslar tarixi filtri: "" / absent / late / excused
-let pupilAttLimit = 40; // darslar tarixida ko'rsatiladigan darslar soni («Yana ko'rsatish» oshiradi)
 let pupilInfoDay = -1; // «Ma'lumotlar» tabidagi dars jadvalida tanlangan kun (0 — dushanba)
 let pupilSubjectColors = new Map(); // fan kaliti → rang raqami (Fanlarim plitkalaridagidek)
 
@@ -11464,7 +11462,6 @@ async function renderPupilHome() {
   //   1) Umumiy karta — foiz halqasi, baho so'zi, ketma-ket qatnashish, holatlar chizig'i va soni.
   //   2) Oylik taqvim — kun rangi o'sha kungi eng og'ir holat; kun bosilsa, pastda o'sha kun darslari.
   //   3) Fanlar bo'yicha davomat — eng pastidan (e'tibor kerak fan yuqorida).
-  //   4) Darslar tarixi — holat filtri, kunlar bo'yicha guruhlar, «Yana ko'rsatish».
   const attHistory = me.attendance.history.map((item) => {
     const date = parseUtc(item.taken_at);
     return { ...item, date, day: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` };
@@ -11614,54 +11611,10 @@ async function renderPupilHome() {
          </div>`
       : "";
 
-  // 4) Darslar tarixi
-  if (!["", ...ATT_WORST].includes(pupilAttFilter)) pupilAttFilter = "";
-  const attHistoryHtml = () => {
-    const items = attHistory.filter((item) => !pupilAttFilter || item.status === pupilAttFilter);
-    if (!items.length) return `<p class="subj-none">${attHistory.length ? "Bunday dars yo'q — barakalla! 🎉" : "Hali davomat olinmagan."}</p>`;
-    const shown = items.slice(0, pupilAttLimit);
-    const days = [];
-    shown.forEach((item) => {
-      if (!days.length || days[days.length - 1].key !== item.day) days.push({ key: item.day, items: [] });
-      days[days.length - 1].items.push(item);
-    });
-    const dayTitle = (key) => (key === todayKey ? "BUGUN" : dayLabel(attByDay.get(key)[0].taken_at) === "Kecha" ? "KECHA" : longDay(key).toUpperCase());
-    return `${days
-      .map(
-        ({ key, items: dayItems }) => `
-          <p class="section-label" style="margin:12px 2px 6px">${escapeHtml(dayTitle(key))}</p>
-          <div class="res-list">
-            ${dayItems
-              .map(
-                (item) => `
-                  <div class="res-row">
-                    <span class="att-time">${timeLabel(item.taken_at)}</span>
-                    <span class="subj-task-text"><b>${escapeHtml(item.subject || "Dars")}</b></span>
-                    ${attPill(item.status)}
-                  </div>`
-              )
-              .join("")}
-          </div>`
-      )
-      .join("")}
-      ${items.length > shown.length ? `<button type="button" class="btn btn-ghost att-more" data-att-more>Yana ko'rsatish (${items.length - shown.length})</button>` : ""}`;
-  };
-  const attFilterCounts = Object.fromEntries(ATT_WORST.map((status) => [status, attHistory.filter((item) => item.status === status).length]));
-  const attFiltersHtml = attHistory.length
-    ? `<div class="res-filter">
-         ${[["", "Hammasi", attHistory.length], ...["absent", "late", "excused"].filter((id) => attFilterCounts[id]).map((id) => [id, ATTENDANCE_STATE_BY_ID[id].label, attFilterCounts[id]])]
-           .map(([id, label, total]) => `<button type="button" class="${id === pupilAttFilter ? "active" : ""}" data-att-filter="${id}">${label} ${total}</button>`)
-           .join("")}
-       </div>`
-    : "";
-
   const attendancePanelHtml = `
     ${attSummaryHtml}
     ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">OYLIK TAQVIM</p><div id="att-calendar">${calendarHtml()}</div>` : ""}
-    ${attSubjectsHtml}
-    <p class="section-label" style="margin:18px 2px 8px">DARSLAR TARIXI${attHistory.length < stats.total ? ` · OXIRGI ${attHistory.length} TA` : ` (${stats.total})`}</p>
-    ${attFiltersHtml}
-    <div id="att-history">${attHistoryHtml()}</div>`;
+    ${attSubjectsHtml}`;
 
   // 🪪 Bosh karta: salomlashuv, sinf / ID / holat, bugungi dars va 4 ta bosiladigan ko'rsatkich (bosilsa — o'sha tab).
   // G'oyalar: Duolingo / Khan Academy bosh ekrani (salom + bugungi holat), maktab ilovalari (hozirgi dars).
@@ -11838,23 +11791,6 @@ async function renderPupilHome() {
     );
   };
   if (attCalendar) drawAttCalendar();
-  const attHistoryBox = document.getElementById("att-history");
-  const drawAttHistory = () => {
-    attHistoryBox.innerHTML = attHistoryHtml();
-    attHistoryBox.querySelector("[data-att-more]")?.addEventListener("click", () => {
-      pupilAttLimit += 40;
-      drawAttHistory();
-    });
-  };
-  drawAttHistory();
-  document.querySelectorAll("[data-att-filter]").forEach((button) =>
-    button.addEventListener("click", () => {
-      pupilAttFilter = button.dataset.attFilter;
-      pupilAttLimit = 40;
-      document.querySelectorAll("[data-att-filter]").forEach((item) => item.classList.toggle("active", item === button));
-      drawAttHistory();
-    })
-  );
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
   document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login, me.name));

@@ -5114,7 +5114,6 @@ html.guide-open body {
 [data-theme="dark"] .att-pill.is-late { color: #9cc3fa; }
 [data-theme="dark"] .att-pill.is-excused { color: #f5d46b; }
 [data-theme="dark"] .att-pill.is-absent { color: #f5a3a3; }
-.att-more { width: 100%; margin-top: 10px; }
 
 /* ========== O'quvchi kabineti: «Ma'lumotlar» — jadval, maktabim, shaxsiy ma'lumotlar ========== */
 .info-banner {
