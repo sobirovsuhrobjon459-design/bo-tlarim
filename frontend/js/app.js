@@ -11031,8 +11031,7 @@ async function renderPupilHome() {
             </div>`
         )
         .join("")}
-    </div>
-    <p class="subtitle" style="margin:8px 2px 0;font-size:13px">ℹ️ Ma'lumot xato yoki to'liq bo'lmasa — sinf kuratoriga ayting${me.curator ? ` (${escapeHtml(me.curator)})` : ""}.</p>`;
+    </div>`;
 
   const infoHtml = `
     ${birthdayHtml}
@@ -11495,9 +11494,9 @@ async function renderPupilHome() {
 
     <div class="tabs student-tabs pupil-tabs" style="margin-top:14px">
       <button class="tab ${tab === "info" ? "active" : ""}" data-pupil-tab="info">Ma'lumotlar</button>
-      <button class="tab ${tab === "schedule" ? "active" : ""}" data-pupil-tab="schedule">Jadval</button>
       <button class="tab ${tab === "subjects" ? "active" : ""}" data-pupil-tab="subjects">Fanlarim</button>
       <button class="tab ${tab === "results" ? "active" : ""}" data-pupil-tab="results">Natijalar</button>
+      <button class="tab ${tab === "schedule" ? "active" : ""}" data-pupil-tab="schedule">Jadval</button>
       <button class="tab ${tab === "attendance" ? "active" : ""}" data-pupil-tab="attendance">Davomat</button>
     </div>
     <div data-pupil-panel="info" ${tab === "info" ? "" : "hidden"}>${infoHtml}</div>
