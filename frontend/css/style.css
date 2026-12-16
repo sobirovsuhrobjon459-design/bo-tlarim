@@ -6286,6 +6286,7 @@ b.qg-cell.g2 { background: #dc2626; }
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
+  margin-bottom: 12px; /* nom va fan/savol belgilari orasida oraliq */
 }
 
 .test-found-head .hero-hello {
