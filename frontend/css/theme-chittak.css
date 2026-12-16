@@ -10612,6 +10612,15 @@ button.branch-card {
   background: #a8f063;
 }
 
+.market-live-icon {
+  background: #ffe4e1;
+}
+
+.market-live-icon .live-dot {
+  width: 12px;
+  height: 12px;
+}
+
 .market-price.is-owned {
   color: #0a7d3a;
   background: #d4f3de;
