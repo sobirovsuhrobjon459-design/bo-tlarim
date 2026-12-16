@@ -27782,9 +27782,37 @@ def _bundle_card(db: Session, bundle: TestBundle, sales: dict, owned: set[int]) 
     }
 
 
+MARKET_LIVE_LIMIT = 30
+
+
+def _market_live_tests(db: Session, user: User, subject: str = "") -> list[dict]:
+    """Bozordagi «Jonli testlar»: barcha o'qituvchilarning hali tugamagan jonli online testlari, eng yaqini oldinda.
+    Offline (yopiq) testlar chiqmaydi — ularga o'quvchi o'zi kira olmaydi. Pullik/to'plamdagi test ham chiqadi:
+    narxi kartada ko'rinadi, to'lov test sahifasida (oddiy kod bilan kirgandagidek)."""
+    now = utcnow()
+    query = select(Test).where(
+        Test.live.is_(True), Test.deleted_at.is_(None), Test.status == "active",
+        Test.enrollment_type != "closed", Test.end_time > now)
+    if subject:
+        query = query.where(Test.subject == subject)
+    tests = db.scalars(query.order_by(Test.start_time, Test.id).limit(MARKET_LIVE_LIMIT)).all()
+    ids = [test.id for test in tests] or [-1]
+    counts = dict(db.execute(
+        select(LiveRegistration.test_id, func.count(LiveRegistration.id))
+        .where(LiveRegistration.test_id.in_(ids)).group_by(LiveRegistration.test_id)).all())
+    mine = set(db.scalars(select(LiveRegistration.test_id).where(
+        LiveRegistration.test_id.in_(ids), LiveRegistration.user_id == user.id)).all())
+    return [{
+        "code": test.code, "title": test.title, "subject": test.subject, "duration": test.duration,
+        "start_time": test.start_time, "entry_until": _live_entry_until(test), "end_time": test.end_time,
+        "registered_count": counts.get(test.id, 0), "registered": test.id in mine,
+        "author": _author_name(test.teacher), "price": _student_price(test),
+    } for test in tests]
+
+
 @app.get("/api/market")
 def market_catalog(subject: str = "", user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Bozor katalogi: sotuvdagi to'plamlar, ko'p sotilgani oldinda."""
+    """Bozor katalogi: barcha ustozlarning jonli testlari (yaqini oldinda) va sotuvdagi to'plamlar (ko'p sotilgani oldinda)."""
 
     query = select(TestBundle).where(TestBundle.published.is_(True), TestBundle.deleted_at.is_(None))
     if subject:
@@ -27795,10 +27823,16 @@ def market_catalog(subject: str = "", user: User = Depends(get_current_user), db
     cards = [_bundle_card(db, item, sales, owned) for item in bundles]
     cards = [card for card in cards if card["tests"]]
     cards.sort(key=lambda card: -card["sales"])
-    subjects = sorted({subject for (subject,) in db.execute(
+    subjects = {subject for (subject,) in db.execute(
         select(TestBundle.subject).where(TestBundle.published.is_(True), TestBundle.deleted_at.is_(None),
-                                         TestBundle.subject != "")).all()})
-    return {"bundles": cards, "subjects": subjects}
+                                         TestBundle.subject != "")).all()}
+    live_tests = _market_live_tests(db, user, subject)
+    # Fan tugmalari jonli testlar fanlarini ham o'z ichiga oladi (filtrsiz ro'yxatdan)
+    subjects |= {subject for (subject,) in db.execute(
+        select(Test.subject).where(Test.live.is_(True), Test.deleted_at.is_(None), Test.status == "active",
+                                   Test.enrollment_type != "closed", Test.end_time > utcnow(), Test.subject != "")
+        .distinct()).all()}
+    return {"bundles": cards, "subjects": sorted(subjects), "live_tests": live_tests}
 
 
 @app.get("/api/market/{bundle_id}")

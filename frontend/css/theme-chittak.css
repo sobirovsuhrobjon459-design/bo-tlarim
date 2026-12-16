@@ -10612,6 +10612,47 @@ button.branch-card {
   background: #a8f063;
 }
 
+.market-live-icon {
+  background: #ffe4e1;
+}
+
+.market-live-icon {
+  position: relative;
+}
+
+.market-live-icon .live-dot {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  animation: live-pulse 1.6s ease-out infinite, live-beat 1.6s ease-in-out infinite;
+}
+
+/* Bozordagi jonli nuqta: atrofida tarqaladigan to'lqin + yurak urishidek kattalashish */
+.market-live-icon .live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid #ff4b3e;
+  animation: live-ripple 1.6s ease-out infinite;
+}
+
+@keyframes live-beat {
+  0%, 100% { transform: scale(1); }
+  20% { transform: scale(1.25); }
+  40% { transform: scale(0.95); }
+}
+
+@keyframes live-ripple {
+  0% { transform: scale(1); opacity: 0.8; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-live-icon .live-dot,
+  .market-live-icon .live-dot::after { animation: none; }
+}
+
 .market-price.is-owned {
   color: #0a7d3a;
   background: #d4f3de;

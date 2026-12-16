@@ -152,3 +152,28 @@ def test_har_tongi_missiya(monkeypatch):
     day_after = today + timedelta(days=2)
     later = {chat for chat, *_ in main._daily_missions_once(_morning(day_after))}
     assert 901 not in later
+
+
+def test_jonli_testlar_bozorda_hammaga_chiqadi():
+    reset_database()
+    register_teacher()
+    register_teacher(556, "Vali", "Karimov")
+    later = _live_test(start_in=timedelta(hours=5), title="Kechki jonli")
+    sooner = create_test(556, title="Ertangi jonli", subject="Fizika", live=True,
+                         start_time=_iso(utcnow() + timedelta(hours=1)), end_time=_iso(utcnow() + timedelta(hours=2)))
+    create_test(title="Oddiy test")  # jonli emas — bozorda chiqmaydi
+    finished = _live_test(title="Tugagan jonli")
+    _shift(finished["id"], utcnow() - timedelta(hours=3), utcnow() - timedelta(hours=1))
+    client.post(f"/api/tests/{later['code']}/live", headers=as_user(901))
+
+    # Begona foydalanuvchi ham barcha ustozlarning jonli testlarini ko'radi: yaqini oldinda, tugagani yo'q
+    catalog = client.get("/api/market", headers=as_user(901)).json()
+    assert [(item["title"], item["author"]) for item in catalog["live_tests"]] == [
+        ("Ertangi jonli", "Vali Karimov"), ("Kechki jonli", "Ali Valiyev")]
+    assert [item["registered"] for item in catalog["live_tests"]] == [False, True]
+    assert catalog["live_tests"][1]["registered_count"] == 1 and catalog["live_tests"][0]["price"] == 0
+    assert catalog["subjects"] == ["Fizika", "Matematika"]
+
+    # Fan bo'yicha filtr
+    physics = client.get("/api/market?subject=Fizika", headers=as_user(902)).json()
+    assert [item["code"] for item in physics["live_tests"]] == [sooner["code"]]

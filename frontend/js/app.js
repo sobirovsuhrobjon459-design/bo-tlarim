@@ -2623,11 +2623,33 @@ function bundleCardHtml(item) {
     </button>`;
 }
 
+// Bozordagi jonli test kartasi: barcha ustozlarniki, sanoq bilan; bosilsa test sahifasi («Qatnashaman») ochiladi
+function marketLiveCardHtml(live) {
+  const stage = liveStage(live);
+  const when = stage
+    ? `${stage.label}: <b data-countdown="${escapeHtml(stage.target)}">${countdownText(parseUtc(stage.target) - new Date())}</b>`
+    : "Tugadi";
+  const meta = [live.author, live.subject].filter(Boolean).map(escapeHtml).join(" · ");
+  const people = live.registered_count ? ` · ${live.registered_count} kishi yozilgan` : "";
+  return `
+    <button type="button" class="market-card" data-market-live="${escapeHtml(live.code)}">
+      <span class="market-card-icon market-live-icon"><span class="live-dot" aria-hidden="true"></span></span>
+      <span class="market-card-body">
+        <b>${escapeHtml(live.title)}</b>
+        ${meta ? `<small>${meta}</small>` : ""}
+        <small>${when}${people}</small>
+      </span>
+      <span class="market-price${live.registered ? " is-owned" : ""}">${
+        live.registered ? "Yozilgansiz" : live.price ? `${formatNumber(live.price)} so'm` : "Bepul"
+      }</span>
+    </button>`;
+}
+
 async function renderMarket(subject = "") {
   const data = await api(`/api/market${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`);
   showPage(`
     ${pageHeader("Test bozori")}
-    <p class="subtitle" style="margin:-6px 0 12px">Ustozlar tuzgan test to'plamlari — bir marta to'lab, hammasini ishlaysiz.</p>
+    <p class="subtitle" style="margin:-6px 0 12px">Barcha ustozlarning jonli testlari va test to'plamlari</p>
     ${
       data.subjects.length > 1
         ? `<div class="wizard-pills" style="margin:0 0 12px">
@@ -2638,12 +2660,29 @@ async function renderMarket(subject = "") {
            </div>`
         : ""
     }
+    ${
+      data.live_tests?.length
+        ? `<p class="section-label">JONLI TESTLAR</p>
+           <div class="market-list" style="margin-bottom:16px">${data.live_tests.map(marketLiveCardHtml).join("")}</div>
+           <p class="section-label">TEST TO'PLAMLARI</p>`
+        : ""
+    }
     <div class="market-list">
       ${data.bundles.length ? data.bundles.map(bundleCardHtml).join("") : `<div class="panel" style="text-align:center">Hozircha to'plam yo'q</div>`}
     </div>
   `);
+  if (data.live_tests?.length) startCountdowns();
   document.querySelectorAll("[data-market-subject]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderMarket(button.dataset.marketSubject)))
+  );
+  document.querySelectorAll("[data-market-live]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(() => {
+        const code = button.dataset.marketLive;
+        return withChannelGate(async () => renderTestFound(await api(`/api/tests/${encodeURIComponent(code)}`)));
+      })
+    )
   );
   document.querySelectorAll("[data-bundle]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderBundle(Number(button.dataset.bundle))))
