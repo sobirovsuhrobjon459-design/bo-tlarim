@@ -6280,12 +6280,12 @@ b.qg-cell.g2 { background: #dc2626; }
 .subj-spark-col i.is-low { background: #e5484d; }
 .subj-spark-col small { font-size: 10px; color: var(--color-text-muted); }
 
-/* Test sahifasi: nomi chapda, kodi o'ngda (bir bosishda nusxalanadi) */
+/* Test sahifasi: kodi nomining yonida (bir bosishda nusxalanadi) */
 .test-found-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px 12px;
 }
 
 .test-found-head .hero-hello {

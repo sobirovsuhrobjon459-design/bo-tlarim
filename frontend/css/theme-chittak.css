@@ -4663,8 +4663,12 @@ html:root .btn {
   color: var(--b-ink);
 }
 
-html:root .btn:hover {
-  background: var(--b-green-hover);
+/* Faqat sichqonchada: telefonda bosilgan tugma :hover holatida qotib qolardi
+   (oq «To'lovni tekshirish» qayta chizilgach yashil bo'lib qolardi) */
+@media (hover: hover) and (pointer: fine) {
+  html:root .btn:not(.btn-ghost):hover {
+    background: var(--b-green-hover);
+  }
 }
 
 html:root .btn .ph,
