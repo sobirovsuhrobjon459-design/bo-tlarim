@@ -17027,8 +17027,34 @@ function adminSignupFunnel(funnel) {
         ${row("O'qituvchi bo'ldi", funnel.new_teachers)}
         ${row("Shulardan test yaratdi", funnel.teachers_with_test, funnel.new_teachers)}
         ${row("Yangi foydalanuvchidan test ishladi", funnel.users_with_attempt, funnel.new_users)}
+        ${adminTeacherSurveyHtml(funnel.survey, funnel.new_teachers)}
       </div>
     </div>`;
+}
+
+// Yangi o'qituvchilar so'rovnomasi: ish joyi, maqsad, manba, fanlar (har biri — necha kishi tanlagan)
+function adminTeacherSurveyHtml(survey, total) {
+  if (!survey || !survey.answered) return "";
+  const labels = (key) => Object.fromEntries(TEACHER_SURVEY[key].map((item) => [item[0], item[key === "heard_from" ? 1 : 2]]));
+  const group = (title, counts, names = {}) => {
+    const items = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+    if (!items.length) return "";
+    return `
+      <p class="admin-subhead">${title}</p>
+      ${items
+        .map(([key, count]) => `
+          <div class="admin-step">
+            <div class="admin-fact"><span>${escapeHtml(names[key] || key)}</span><b>${formatNumber(count)}</b></div>
+            <i class="admin-step-bar" style="--pct:${Math.min(100, Math.round((count / (total || count)) * 100))}%"></i>
+          </div>`)
+        .join("")}`;
+  };
+  return `
+    <p class="admin-subhead">So'rovnomaga javob bergan o'qituvchi: ${formatNumber(survey.answered)}</p>
+    ${group("Qayerda dars beradi", survey.workplace, labels("workplace"))}
+    ${group("Nima qilmoqchi", survey.goals, labels("goals"))}
+    ${group("Qayerdan bildi", survey.heard_from, labels("heard_from"))}
+    ${group("Fanlar", survey.subjects)}`;
 }
 
 // 🤖 AI holati: esseni Claude tekshiradi, titul yozma javoblarini Gemini o'qiydi; xato bormi
@@ -20736,29 +20762,236 @@ async function enterTeacherArea() {
   }
 }
 
+/*
+  O'qituvchi sifatida ro'yxatdan o'tish — so'rovnoma: har ekranda bitta savol.
+  Hamma savolga javob majburiy (o'tkazib yuborish yo'q).
+  Oxirida sovg'a token va javoblarga mos birinchi qadamlar chiqadi.
+  Tanlov kalitlari backend/database.py dagi TEACHER_WORKPLACES / GOALS / SOURCES bilan bir xil.
+*/
+const TEACHER_SURVEY = {
+  workplace: [
+    ["state", "🏫", "Davlat maktabi", "sinf, davomat, baholar"],
+    ["private", "🏢", "Xususiy maktab", "o'quvchilar, to'lovlar, jadval"],
+    ["center", "📚", "O'quv markaz", "guruhlar, to'lovlar"],
+    ["tutor", "👤", "Individual (repetitor)", "o'z o'quvchilarim"],
+  ],
+  goals: [
+    ["tests", "📝", "Test yaratish va tarqatish", "kod yoki havola orqali"],
+    ["scan", "📷", "Titulni telefonda tekshirish", "qog'oz testlar skaneri"],
+    ["ai", "✨", "Esse va yozma ishni AI bilan", "Ona tili, ingliz tili"],
+    ["sell", "💰", "Pullik test sotish", "Test bozori, do'kon"],
+    ["school", "🏫", "Maktab yoki markazni boshqarish", "davomat, to'lov, jadval"],
+  ],
+  heard_from: [
+    ["telegram", "Telegram kanal"],
+    ["colleague", "Hamkasbim aytdi"],
+    ["instagram", "Instagram"],
+    ["youtube", "YouTube"],
+    ["school", "Maktab / markaz"],
+    ["other", "Boshqa"],
+  ],
+};
+const TEACHER_SURVEY_STEPS = 5;
+let teacherSurvey = null;
+
+// Ro'yxatdan o'tishda tanlangan fanlar — test yaratishda birinchi taklif qilinadi
+function myTeacherSubjects() {
+  try {
+    return JSON.parse(localStorage.getItem("teacher-subjects") || "[]");
+  } catch (_) {
+    return [];
+  }
+}
+
+function rememberTeacherSubjects(subjects) {
+  if (!Array.isArray(subjects)) return;
+  try {
+    localStorage.setItem("teacher-subjects", JSON.stringify(subjects));
+  } catch (_) {
+    /* xotira yopiq */
+  }
+}
+
 function renderTeacherRegister() {
+  // Telegram ismidan oldindan to'ldiramiz — odam faqat tekshiradi
+  const tgUser = telegram?.initDataUnsafe?.user || {};
+  const [first = "", ...rest] = String(homeSnapshot?.full_name || "").trim().split(/\s+/);
+  teacherSurvey = {
+    step: 1,
+    firstName: tgUser.first_name || first,
+    lastName: tgUser.last_name || rest.join(" "),
+    subjects: [],
+    otherSubject: "",
+    workplace: null,
+    goals: [],
+    heardFrom: null,
+  };
+  drawTeacherSurvey();
+}
+
+function surveyOptionHtml([key, icon, title, hint], selected) {
+  return `
+    <button type="button" class="ts-option${selected ? " is-on" : ""}" data-pick="${key}">
+      <span class="ts-option-icon">${icon}</span>
+      <span class="ts-option-text"><b>${title}</b><small>${hint}</small></span>
+      <span class="ts-check">${selected ? "✓" : ""}</span>
+    </button>`;
+}
+
+function surveyChipHtml(key, label, selected) {
+  return `<button type="button" class="ts-chip${selected ? " is-on" : ""}" data-pick="${escapeHtml(key)}">${escapeHtml(label)}</button>`;
+}
+
+function drawTeacherSurvey() {
+  const state = teacherSurvey;
+  const step = state.step;
+  const next = (label = "Davom etish") => `<button type="button" class="btn ts-next" id="ts-next">${label}</button>`;
+  let body = "";
+
+  if (step === 1) {
+    body = `
+      <h2 class="ts-title">Sizni qanday tanishtiramiz?</h2>
+      <p class="subtitle">Natijalar, sertifikat va hisobotlarda shu ism chiqadi.</p>
+      ${state.firstName ? `<div class="ts-note">✈️ Telegram'dagi ismingizdan to'ldirdik, tekshirib ko'ring</div>` : ""}
+      <label class="field-label" for="first-name-input">Ism</label>
+      <input class="input" id="first-name-input" placeholder="Ism" autocomplete="given-name" value="${escapeHtml(state.firstName)}" />
+      <label class="field-label" for="last-name-input">Familiya</label>
+      <input class="input" id="last-name-input" placeholder="Familiya" autocomplete="family-name" value="${escapeHtml(state.lastName)}" />
+      <div class="ts-actions">${next()}</div>`;
+  } else if (step === 2) {
+    const other = state.subjects.includes(OTHER_SUBJECT);
+    body = `
+      <h2 class="ts-title">Qaysi fanlardan dars berasiz?</h2>
+      <p class="subtitle">Bir nechtasini tanlash mumkin. Test yaratishda shular birinchi chiqadi.</p>
+      <div class="ts-chips">
+        ${schoolSubjectOptions().map((name) => surveyChipHtml(name, name, state.subjects.includes(name))).join("")}
+        ${surveyChipHtml(OTHER_SUBJECT, "Boshqa fan", other)}
+      </div>
+      <input class="input" id="ts-other-subject" placeholder="Fan nomini yozing" maxlength="40"
+             value="${escapeHtml(state.otherSubject)}" ${other ? "" : "hidden"} style="margin-top:12px" />
+      <div class="ts-actions">${next()}</div>`;
+  } else if (step === 3) {
+    body = `
+      <h2 class="ts-title">Qayerda dars berasiz?</h2>
+      <p class="subtitle">Shunga qarab kerakli bo'limlarni ko'rsatamiz.</p>
+      ${TEACHER_SURVEY.workplace.map((item) => surveyOptionHtml(item, state.workplace === item[0])).join("")}`;
+  } else if (step === 4) {
+    body = `
+      <h2 class="ts-title">Chittak'da nimani qilmoqchisiz?</h2>
+      <p class="subtitle">Bir nechtasini tanlang, birinchi qadamlarni shunga moslaymiz.</p>
+      ${TEACHER_SURVEY.goals.map((item) => surveyOptionHtml(item, state.goals.includes(item[0]))).join("")}
+      <div class="ts-actions">${next()}</div>`;
+  } else {
+    body = `
+      <h2 class="ts-title">Bizni qayerdan bildingiz?</h2>
+      <p class="subtitle">Bu bizga Chittak haqida ko'proq ustozlarga yetkazishga yordam beradi.</p>
+      <div class="ts-chips">
+        ${TEACHER_SURVEY.heard_from.map(([key, label]) => surveyChipHtml(key, label, state.heardFrom === key)).join("")}
+      </div>
+      <div class="ts-actions">
+        <button type="button" class="btn ts-next" id="ts-next">✅ Ro'yxatdan o'tish</button>
+      </div>`;
+  }
+
   showPage(`
-    <button class="back-button" data-action="home">←</button>
-    <h2>O'qituvchi sifatida ro'yxatdan o'tish</h2>
-    <p class="subtitle">
-      Alohida login/parol kerak emas — Telegram orqali kim ekaningiz allaqachon aniq.
-      Faqat ism-familiyangizni kiriting (natijalar va hisobotlarda shu ko'rinadi).
-    </p>
-    <input class="input" id="first-name-input" placeholder="Ism" />
-    <input class="input" id="last-name-input" placeholder="Familiya" />
-    <button class="btn" id="submit-register-button">✅ Ro'yxatdan o'tish</button>
+    <div class="ts-top">
+      <button class="back-button" type="button" id="ts-back" style="margin:0">←</button>
+      <div class="ts-progress"><i style="width:${Math.round((step / TEACHER_SURVEY_STEPS) * 100)}%"></i></div>
+      <span class="ts-step">${step}/${TEACHER_SURVEY_STEPS}</span>
+    </div>
+    <div class="ts-body">${body}</div>
   `);
 
-  document.querySelector('[data-action="home"]').addEventListener("click", () => loadHome());
-  document.getElementById("submit-register-button").addEventListener("click", guarded(submitTeacherRegister));
+  // Ism-familiya va «Boshqa fan» yozilganini qadam almashganda yo'qotmaymiz
+  const keepInputs = () => {
+    if (step === 1) {
+      state.firstName = document.getElementById("first-name-input").value.trim();
+      state.lastName = document.getElementById("last-name-input").value.trim();
+    }
+    if (step === 2) state.otherSubject = document.getElementById("ts-other-subject").value.trim();
+  };
+  const go = (target) => {
+    keepInputs();
+    state.step = target;
+    drawTeacherSurvey();
+  };
+
+  document.getElementById("ts-back").addEventListener("click", () => {
+    if (step === 1) loadHome();
+    else go(step - 1);
+  });
+  document.querySelectorAll("[data-pick]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const key = button.dataset.pick;
+      keepInputs();
+      if (step === 2) {
+        state.subjects = state.subjects.includes(key) ? state.subjects.filter((item) => item !== key) : [...state.subjects, key];
+      } else if (step === 3) {
+        // Bitta tanlov — bosilishi bilan keyingi savolga o'tadi
+        state.workplace = key;
+        state.step = 4;
+      } else if (step === 4) {
+        state.goals = state.goals.includes(key) ? state.goals.filter((item) => item !== key) : [...state.goals, key];
+      } else if (step === 5) {
+        state.heardFrom = state.heardFrom === key ? null : key;
+      }
+      drawTeacherSurvey();
+      if (step === 2 && key === OTHER_SUBJECT) document.getElementById("ts-other-subject")?.focus();
+    })
+  );
+
+  document.getElementById("ts-next")?.addEventListener(
+    "click",
+    guarded(async () => {
+      keepInputs();
+      if (step === 1) {
+        if (state.firstName.length < 2 || state.lastName.length < 2) {
+          showToast("Ism va familiyani to'liq yozing");
+          return;
+        }
+        go(2);
+        return;
+      }
+      // Har bir savolga javob majburiy
+      const missing =
+        (step === 2 && !surveySubjects(state).length && "Kamida bitta fanni tanlang") ||
+        (step === 4 && !state.goals.length && "Kamida bittasini tanlang") ||
+        (step === 5 && !state.heardFrom && "Bittasini tanlang");
+      if (missing) {
+        showToast(missing);
+        return;
+      }
+      if (step === TEACHER_SURVEY_STEPS) {
+        await submitTeacherRegister();
+      } else {
+        go(step + 1);
+      }
+    })
+  );
+}
+
+function surveySubjects(state) {
+  const list = state.subjects.filter((item) => item !== OTHER_SUBJECT);
+  if (state.subjects.includes(OTHER_SUBJECT) && state.otherSubject) list.push(state.otherSubject);
+  return list;
 }
 
 async function submitTeacherRegister() {
-  const firstName = document.getElementById("first-name-input").value.trim();
-  const lastName = document.getElementById("last-name-input").value.trim();
-
-  await api("/api/teacher/register", { method: "POST", body: { first_name: firstName, last_name: lastName } });
+  const state = teacherSurvey;
+  const subjects = surveySubjects(state);
+  const result = await api("/api/teacher/register", {
+    method: "POST",
+    body: {
+      first_name: state.firstName,
+      last_name: state.lastName,
+      subjects,
+      workplace: state.workplace,
+      goals: state.goals,
+      heard_from: state.heardFrom,
+    },
+  });
   isTeacher = true;
+  rememberTeacherSubjects(subjects);
   // Ro'yxatdan o'tgach — o'qituvchi bosh sahifasi (o'quvchi rejimi bo'lsa o'chadi, ism serverdan yangidan olinadi)
   homeSnapshot = null;
   pageDataCache.clear();
@@ -20768,8 +21001,61 @@ async function submitTeacherRegister() {
   } catch (_) {
     /* xotira yopiq */
   }
-  showToast("✅ O'qituvchi sifatida ro'yxatdan o'tdingiz");
-  await loadHome();
+  renderTeacherWelcome(result, state, subjects);
+}
+
+// Javoblarga mos birinchi qadamlar (ko'pi bilan 3 ta)
+function teacherWelcomeSteps(state, subjects) {
+  const subject = subjects[0];
+  const steps = [];
+  const add = (icon, title, hint, run) => steps.push({ icon, title, hint, run });
+  const newTest = () => withChannelGate(async () => renderNewTestKindChoice());
+  const goals = state.goals.length ? state.goals : ["tests"];
+
+  if (goals.includes("tests"))
+    add("📝", subject ? `${subject}dan birinchi test` : "Birinchi testni yarating", "Milliy sertifikat shabloni tayyor", newTest);
+  if (goals.includes("scan"))
+    add("📷", "Qog'oz test va titul skaneri", "Offline test yarating, titulni chop eting va telefonda tekshiring", newTest);
+  if (goals.includes("ai")) add("✨", "AI ustozni sinab ko'ring", "Esse va yozma ishlarni tekshiradi", HOME_ACTIONS["ai-advisor"]);
+  if (goals.includes("sell")) add("💰", "Do'koningizni oching", "Pullik testlar Test bozorida sotiladi", HOME_ACTIONS["my-shop"]);
+  if (goals.includes("school") || ["private", "center"].includes(state.workplace)) {
+    const kind = state.workplace === "center" ? "course" : "school";
+    add("🏫", kind === "course" ? "O'quv markazingizni qo'shing" : "Maktabingizni qo'shing", "Guruhlar, davomat va to'lovlar", () =>
+      withChannelGate(() => enterInstitution(kind))
+    );
+  }
+  return steps.slice(0, 3);
+}
+
+function renderTeacherWelcome(result, state, subjects) {
+  const steps = teacherWelcomeSteps(state, subjects);
+  const credits = Number(result?.credits) || 0;
+  showPage(`
+    <div class="ts-hero">
+      <span>Xush kelibsiz, ${escapeHtml(state.firstName)}!</span>
+      ${
+        credits
+          ? `<p>Sovg'a: <b>+${formatNumber(credits)}</b> token</p><small>Test yarating va hoziroq tekshirishni boshlang</small>`
+          : `<p>Siz endi <b>o'qituvchisiz</b></p>`
+      }
+    </div>
+    <p class="section-label">SIZ UCHUN BIRINCHI QADAMLAR</p>
+    ${steps
+      .map(
+        (item, index) => `
+          <button type="button" class="ts-option" data-welcome-step="${index}">
+            <span class="ts-option-icon">${item.icon}</span>
+            <span class="ts-option-text"><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.hint)}</small></span>
+            <span class="ts-arrow">›</span>
+          </button>`
+      )
+      .join("")}
+    <button type="button" class="btn" id="ts-start" style="margin-top:18px">Bosh sahifaga o'tish</button>
+  `);
+  document.querySelectorAll("[data-welcome-step]").forEach((button) =>
+    button.addEventListener("click", guarded(async () => steps[Number(button.dataset.welcomeStep)].run()))
+  );
+  document.getElementById("ts-start").addEventListener("click", guarded(loadHome));
 }
 
 /*
@@ -20801,7 +21087,10 @@ function shareReferral(referral) {
 }
 
 function fetchTeacherDashboardData() {
-  return Promise.all([api("/api/me"), api("/api/teacher/stats"), api("/api/teacher/tests")]);
+  return Promise.all([api("/api/me"), api("/api/teacher/stats"), api("/api/teacher/tests")]).then((data) => {
+    rememberTeacherSubjects(data[0].teacher_subjects);
+    return data;
+  });
 }
 
 async function renderTeacherDashboard() {
@@ -22429,7 +22718,10 @@ function renderNewTestForm(testType, draft = {}) {
     `<option value="${value}" ${selected === value ? "selected" : ""}>${label}</option>`;
 
   const typeSubjects = SUBJECTS_BY_TYPE[type] || SUBJECTS;
-  const subject = typeSubjects.includes(draft.subject) ? draft.subject : typeSubjects[0];
+  // Draft fani bo'lmasa — o'qituvchi ro'yxatdan o'tishda tanlagan fanlardan birinchisi
+  const subject = typeSubjects.includes(draft.subject)
+    ? draft.subject
+    : myTeacherSubjects().find((item) => typeSubjects.includes(item)) || typeSubjects[0];
   const isDtm = type === "dtm";
   const subjectOptions = typeSubjects.map((item) => selectOption(item, item, subject)).join("");
 
