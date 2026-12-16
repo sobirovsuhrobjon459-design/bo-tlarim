@@ -19850,7 +19850,8 @@ function liveBoxHtml(test) {
           : ""
       }
       <p class="live-box-note">
-        Boshlanadi: ${formatDateTime(live.start_time)} · Tugaydi: ${formatDateTime(live.end_time)}.
+        Boshlanadi: ${formatDateTime(live.start_time)}<br />
+        Tugaydi: ${formatDateTime(live.end_time)}<br />
         Natija hammaga test tugagach birdan chiqadi.
       </p>
       ${joinButton}
