@@ -290,6 +290,7 @@ from .database import (
     add_balance,
     add_credits,
     add_user_balance,
+    merge_user_balance,
     engine,
     utcnow,
     withdraw_balance,
@@ -721,6 +722,20 @@ def _remove_demo_schools() -> None:
             logging.getLogger("backend").info("Namunaviy maktablar o'chirildi: %s ta", len(schools))
 
 
+def _merge_teacher_user_balances() -> None:
+    """
+    Avval o'quvchi bo'lib pul to'ldirgan, keyin o'qituvchi bo'lganlarning puli User.balance da qolib ketgan edi
+    (Akkauntda 0 so'm ko'rinardi). Bir martalik: Teacher.balance ga ko'chiriladi, keyin topadigan narsa qolmaydi.
+    """
+
+    with SessionLocal() as db:
+        rows = db.execute(select(User, Teacher).join(Teacher, Teacher.user_id == User.id).where(User.balance > 0)).all()
+        moved = sum(merge_user_balance(user, teacher) for user, teacher in rows)
+        if rows:
+            db.commit()
+            logging.getLogger("backend").info("O'quvchi balansi o'qituvchi hisobiga ko'chirildi: %s ta, %s so'm", len(rows), moved)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Server ishga tushganda botni va kunlik zaxira nusxa vazifasini ishga tushiradi."""
@@ -729,6 +744,10 @@ async def lifespan(app: FastAPI):
         _remove_demo_schools()
     except Exception:
         logging.getLogger("backend").warning("Namunaviy maktablarni tozalab bo'lmadi", exc_info=True)
+    try:
+        _merge_teacher_user_balances()
+    except Exception:
+        logging.getLogger("backend").warning("O'quvchi balanslarini ko'chirib bo'lmadi", exc_info=True)
     try:
         logging.getLogger("backend").info("Server: %s", storage_report(_temp_dir()))
     except Exception:
@@ -6902,7 +6921,12 @@ def _grant_purchase(purchase: CreditPurchase) -> None:
         add_balance(teacher, purchase.amount)  # pul balansi (AI esse tekshiruvi va h.k. shundan to'lanadi)
         return
     if purchase.kind == "user_balance":
-        add_user_balance(purchase.user, purchase.amount)  # o'quvchi va boshqalar balansi (AI ustoz)
+        # O'quvchi balansi (AI ustoz, pullik test). To'lov tushguncha o'qituvchi bo'lib ulgurgan bo'lsa — o'qituvchi hisobiga
+        owner = object_session(purchase).scalar(select(Teacher).where(Teacher.user_id == purchase.user_id))
+        if owner:
+            add_balance(owner, purchase.amount)
+        else:
+            add_user_balance(purchase.user, purchase.amount)
         return
     if purchase.kind == "advisor_pack":
         add_ai_checks(purchase.user, purchase.credits)  # AI ustoz tekshiruv paketi (Payme/Click orqali)
@@ -6938,7 +6962,11 @@ def _revoke_purchase(purchase: CreditPurchase) -> None:
         add_balance(teacher, -purchase.amount)
         return
     if purchase.kind == "user_balance":
-        add_user_balance(purchase.user, -purchase.amount)
+        owner = object_session(purchase).scalar(select(Teacher).where(Teacher.user_id == purchase.user_id))
+        if owner:
+            add_balance(owner, -purchase.amount)
+        else:
+            add_user_balance(purchase.user, -purchase.amount)
         return
     if purchase.kind == "advisor_pack":
         add_ai_checks(purchase.user, -purchase.credits)
@@ -8154,6 +8182,17 @@ def my_attempts(user: User = Depends(get_current_user), db: Session = Depends(ge
             if test.status == "closed":
                 item["percent"] = round(attempt.percent or 0)
             completed.append(item)
+
+    # To'langan, lekin hali boshlanmagan testlar ham «Jarayondagi» da turadi — pul to'lagan test yo'qolib qolmasin
+    started = {attempt.test_id for attempt in attempts}
+    paid_tests = db.scalars(
+        select(Test).join(Payment, Payment.test_id == Test.id).where(
+            Payment.user_id == user.id, Payment.status == "paid", Test.deleted_at.is_(None), Test.status != "closed"
+        ).order_by(Payment.id.desc())
+    ).all()
+    for test in dict.fromkeys(paid_tests):
+        if test.id not in started:
+            in_progress.append({"code": test.code, "title": test.title, "subject": test.subject, "not_started": True})
     return {"in_progress": in_progress, "completed": completed}
 
 
@@ -9432,7 +9471,11 @@ def register_teacher(
     # Yangi o'qituvchi darhol ishlay boshlashi uchun sovg'a tokenlar beriladi
     # (hisobini o'chirib, qayta ochgan odamga — yo'q)
     credits = welcome_credits_for(db, user.tg_id)
-    db.add(Teacher(user_id=user.id, credits=credits))
+    teacher = Teacher(user_id=user.id, credits=credits)
+    db.add(teacher)
+    db.flush()
+    # O'quvchi sifatida to'ldirgan puli yo'qolmasin — bitta hisob (Teacher.balance) ga ko'chadi
+    merge_user_balance(user, teacher)
     db.commit()
     reward_referral(db, user)
 
@@ -9687,8 +9730,8 @@ def my_account(
         "photo_url": user.photo_url,
         "is_teacher": teacher is not None,
         "credits": teacher.credits if teacher else None,
-        # Moliyadagi bitta umumiy hisob (so'm)
-        "balance": teacher.balance if teacher else None,
+        # Bitta umumiy hisob (so'm): o'qituvchida — Teacher.balance, qolganlarda — User.balance
+        "balance": teacher.balance if teacher else user.balance,
         "subscription_until": teacher.subscription_until if teacher else None,
         "subscription_active": _subscription_active(teacher) if teacher else False,
         # Telegram ichida (Mini App) — seans yo'q, Telegram akkaunti bilan kirilgan
@@ -14324,6 +14367,8 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "required_channel": test.required_channel,
         "required_channels": _required_channels(test),
         "payment_providers": _enabled_providers(),
+        # Umumiy hisobdagi pul — «Hisobdan to'lash» tugmasi uchun (o'qituvchida o'quvchi rejimida ham shu hisob)
+        "wallet_balance": _advisor_balance(_advisor_wallet(db, user), user) if test.price > 0 or _student_pays_essay(test) else None,
         "start_time": test.start_time,
         "end_time": test.end_time,
         "live": _live_card(db, test, user) if test.live else None,
@@ -14349,6 +14394,9 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
         if _locking_bundle_ids(db, test):
             raise HTTPException(status_code=402, detail="Bu test to'plamda — to'plamni sotib oling")
         return {"paid": True}  # bepul test — to'lovning hojati yo'q
+
+    if provider == "balance":
+        return _pay_test_from_balance(db, user, test, price)
 
     _require_provider(provider)
 
@@ -14378,6 +14426,30 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
         "amount": payment.amount,
         "checkout_url": _checkout_url(provider, payment, payment.amount),
     }
+
+
+def _pay_test_from_balance(db: Session, user: User, test: Test, price: int) -> dict:
+    """
+    Pullik testni umumiy hisobdan to'lash. Hisob bitta: o'qituvchida — Teacher.balance (o'quvchi rejimida ham),
+    qolganlarda — User.balance (AI ustoz bilan bir xil hamyon, qarang: _advisor_wallet). Pul yechiladi,
+    to'lov darhol "paid" bo'ladi va muallifga ulushi Payme'dagidek yoziladi (_payme_apply_paid).
+    """
+
+    wallet = _advisor_wallet(db, user)
+    if test.teacher and wallet is not None and wallet.id == test.teacher_id:
+        raise HTTPException(status_code=400, detail="O'z testingizni sotib olish shart emas")
+    if not _advisor_pay(wallet, user, price):
+        have = _advisor_balance(wallet, user)
+        raise HTTPException(status_code=402, detail=(
+            f"Hisobingizda pul yetarli emas: kerak {_format_sum(price)} so'm, hisobingizda {_format_sum(have)} so'm. "
+            "Hisobni to'ldiring yoki Payme/Click orqali to'lang"))
+    payment = Payment(user_id=user.id, test_id=test.id, amount=price, status="paid", provider="balance",
+                      performed_at=utcnow())
+    db.add(payment)
+    db.flush()
+    _payme_apply_paid(payment)
+    db.commit()
+    return {"paid": True, "balance": _advisor_balance(wallet, user)}
 
 
 # ========== 6.1) Pullik test: o'quvchi o'qituvchining kartasiga to'laydi ==========

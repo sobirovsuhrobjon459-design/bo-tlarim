@@ -4797,6 +4797,17 @@ html:root .hero-card .test-blocked {
   color: rgba(255, 255, 255, 0.75);
 }
 
+/* Qora kartadagi oq fonli elementlar (kanal qatori, «Payme orqali to'lash», «To'lovni tekshirish»):
+   yuqoridagi «color: inherit» ularga ham oq rang berib, matn ko'rinmay qolardi */
+html:root .hero-card :is(.channel-rows, .btn-ghost, .share-pill),
+html:root .hero-card :is(.channel-rows, .btn-ghost, .share-pill) :where(*) {
+  color: var(--b-ink);
+}
+
+html:root .hero-card .channel-rows .channel-ok {
+  color: #16a34a;
+}
+
 html:root .payments-progress {
   background: rgba(255, 255, 255, 0.12);
 }
@@ -11150,4 +11161,44 @@ button.hero-chip.is-pro {
   margin: 0;
   font-size: 14px;
   opacity: 0.75;
+}
+
+/* Pul yetmaganda «Hisobimdagi puldan to'lash» — o'chiq ko'rinadi (bosib bo'lmaydi) */
+html:root .broadcast-sheet .btn[disabled],
+html:root .broadcast-sheet .btn[disabled]:hover {
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* O'quvchi rejimidagi o'qituvchi: bosh sahifa tepasida eslatma va bir bosishda qaytish */
+.pupil-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--b-ink, #0b1f2a);
+  text-align: left;
+  background: #fff4d6;
+  border: 1px solid #f3d58a;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.pupil-mode-bar em {
+  font-style: normal;
+  font-weight: 700;
+  color: #92400e;
+  white-space: nowrap;
+}
+
+.pupil-chart .pupil-chart-empty {
+  margin-top: 6px;
+  font-size: 12.5px;
 }
