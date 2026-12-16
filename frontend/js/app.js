@@ -20764,7 +20764,7 @@ async function enterTeacherArea() {
 
 /*
   O'qituvchi sifatida ro'yxatdan o'tish — so'rovnoma: har ekranda bitta savol.
-  Faqat ism-familiya majburiy; fanlar, ish joyi, maqsad, manba — o'tkazib yuborsa bo'ladi.
+  Hamma savolga javob majburiy (o'tkazib yuborish yo'q).
   Oxirida sovg'a token va javoblarga mos birinchi qadamlar chiqadi.
   Tanlov kalitlari backend/database.py dagi TEACHER_WORKPLACES / GOALS / SOURCES bilan bir xil.
 */
@@ -20845,7 +20845,6 @@ function surveyChipHtml(key, label, selected) {
 function drawTeacherSurvey() {
   const state = teacherSurvey;
   const step = state.step;
-  const skip = `<button type="button" class="ts-skip" id="ts-skip">O'tkazib yuborish</button>`;
   const next = (label = "Davom etish") => `<button type="button" class="btn ts-next" id="ts-next">${label}</button>`;
   let body = "";
 
@@ -20853,7 +20852,7 @@ function drawTeacherSurvey() {
     body = `
       <h2 class="ts-title">Sizni qanday tanishtiramiz?</h2>
       <p class="subtitle">Natijalar, sertifikat va hisobotlarda shu ism chiqadi. Login va parol kerak emas.</p>
-      ${state.firstName ? `<div class="ts-note">✈️ Telegram'dagi ismingizdan to'ldirdik, tekshirib qo'ying</div>` : ""}
+      ${state.firstName ? `<div class="ts-note">✈️ Telegram'dagi ismingizdan to'ldirdik, tekshirib ko'ring</div>` : ""}
       <label class="field-label" for="first-name-input">Ism</label>
       <input class="input" id="first-name-input" placeholder="Ism" autocomplete="given-name" value="${escapeHtml(state.firstName)}" />
       <label class="field-label" for="last-name-input">Familiya</label>
@@ -20870,29 +20869,27 @@ function drawTeacherSurvey() {
       </div>
       <input class="input" id="ts-other-subject" placeholder="Fan nomini yozing" maxlength="40"
              value="${escapeHtml(state.otherSubject)}" ${other ? "" : "hidden"} style="margin-top:12px" />
-      <div class="ts-actions">${next()}${skip}</div>`;
+      <div class="ts-actions">${next()}</div>`;
   } else if (step === 3) {
     body = `
       <h2 class="ts-title">Qayerda dars berasiz?</h2>
       <p class="subtitle">Shunga qarab kerakli bo'limlarni ko'rsatamiz.</p>
-      ${TEACHER_SURVEY.workplace.map((item) => surveyOptionHtml(item, state.workplace === item[0])).join("")}
-      <div class="ts-actions">${skip}</div>`;
+      ${TEACHER_SURVEY.workplace.map((item) => surveyOptionHtml(item, state.workplace === item[0])).join("")}`;
   } else if (step === 4) {
     body = `
       <h2 class="ts-title">Chittak'da nimani qilmoqchisiz?</h2>
       <p class="subtitle">Bir nechtasini tanlang, birinchi qadamlarni shunga moslaymiz.</p>
       ${TEACHER_SURVEY.goals.map((item) => surveyOptionHtml(item, state.goals.includes(item[0]))).join("")}
-      <div class="ts-actions">${next()}${skip}</div>`;
+      <div class="ts-actions">${next()}</div>`;
   } else {
     body = `
       <h2 class="ts-title">Bizni qayerdan bildingiz?</h2>
-      <p class="subtitle">Ixtiyoriy. Bu bizga Chittak haqida ko'proq ustozlarga yetkazishga yordam beradi.</p>
+      <p class="subtitle">Bu bizga Chittak haqida ko'proq ustozlarga yetkazishga yordam beradi.</p>
       <div class="ts-chips">
         ${TEACHER_SURVEY.heard_from.map(([key, label]) => surveyChipHtml(key, label, state.heardFrom === key)).join("")}
       </div>
       <div class="ts-actions">
         <button type="button" class="btn ts-next" id="ts-next">✅ Ro'yxatdan o'tish</button>
-        ${state.heardFrom ? "" : skip}
       </div>`;
   }
 
@@ -20923,16 +20920,6 @@ function drawTeacherSurvey() {
     if (step === 1) loadHome();
     else go(step - 1);
   });
-  document.getElementById("ts-skip")?.addEventListener("click", () => {
-    // O'tkazib yuborilgan savolning javobi tozalanadi
-    if (step === 2) state.subjects = [];
-    if (step === 3) state.workplace = null;
-    if (step === 4) state.goals = [];
-    if (step === 5) state.heardFrom = null;
-    if (step === TEACHER_SURVEY_STEPS) guarded(submitTeacherRegister)();
-    else go(step + 1);
-  });
-
   document.querySelectorAll("[data-pick]").forEach((button) =>
     button.addEventListener("click", () => {
       const key = button.dataset.pick;
@@ -20963,7 +20950,18 @@ function drawTeacherSurvey() {
           return;
         }
         go(2);
-      } else if (step === TEACHER_SURVEY_STEPS) {
+        return;
+      }
+      // Har bir savolga javob majburiy
+      const missing =
+        (step === 2 && !surveySubjects(state).length && "Kamida bitta fanni tanlang") ||
+        (step === 4 && !state.goals.length && "Kamida bittasini tanlang") ||
+        (step === 5 && !state.heardFrom && "Bittasini tanlang");
+      if (missing) {
+        showToast(missing);
+        return;
+      }
+      if (step === TEACHER_SURVEY_STEPS) {
         await submitTeacherRegister();
       } else {
         go(step + 1);
@@ -21037,7 +21035,7 @@ function renderTeacherWelcome(result, state, subjects) {
       <span>Xush kelibsiz, ${escapeHtml(state.firstName)}!</span>
       ${
         credits
-          ? `<p>Sovg'a: <b>+${formatNumber(credits)}</b> token</p><small>Birinchi testlaringiz uchun yetadi</small>`
+          ? `<p>Sovg'a: <b>+${formatNumber(credits)}</b> token</p><small>Test yarating, hoziroq tekshirishni boshlang</small>`
           : `<p>Siz endi <b>o'qituvchisiz</b></p>`
       }
     </div>
