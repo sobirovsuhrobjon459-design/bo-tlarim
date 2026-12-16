@@ -11031,8 +11031,7 @@ async function renderPupilHome() {
             </div>`
         )
         .join("")}
-    </div>
-    <p class="subtitle" style="margin:8px 2px 0;font-size:13px">ℹ️ Ma'lumot xato yoki to'liq bo'lmasa — sinf kuratoriga ayting${me.curator ? ` (${escapeHtml(me.curator)})` : ""}.</p>`;
+    </div>`;
 
   const infoHtml = `
     ${birthdayHtml}
