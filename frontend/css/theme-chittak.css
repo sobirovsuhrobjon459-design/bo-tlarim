@@ -11325,38 +11325,210 @@ html:root .broadcast-sheet .btn[disabled]:hover {
 }
 
 /* O'quvchi rejimidagi o'qituvchi: bosh sahifa tepasida eslatma va bir bosishda qaytish */
-.pupil-mode-bar {
+/* Rejim tugmasi (sarlavhada, sana yonida) va tanlash ro'yxati — Telegram akkaunt tanlashi kabi */
+.home-head-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  margin: 0 0 12px;
-  padding: 10px 14px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 4px;
+}
+
+.home-head-top small {
+  margin-bottom: 0;
+}
+
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 4px;
   font: inherit;
-  font-size: 13.5px;
-  color: var(--b-ink, #0b1f2a);
-  text-align: left;
-  background: #fff4d6;
-  border: 1px solid #f3d58a;
-  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #166534;
+  background: #e3f5ea;
+  border: 1px solid #a7dcbc;
+  border-radius: 999px;
+  box-shadow: none;
   cursor: pointer;
 }
 
-.pupil-mode-bar em {
+.mode-chip-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: #fff;
+  background: #22a05a;
+  border-radius: 50%;
+}
+
+.mode-chip-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mode-chip-caret svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0.75;
+  transform: rotate(90deg);
+}
+
+.mode-chip.is-pupil {
+  color: #92400e;
+  background: #fff4d6;
+  border-color: #f3d58a;
+}
+
+.mode-chip.is-pupil .mode-chip-icon {
+  background: #f59e0b;
+}
+
+.mode-sheet-title {
+  margin: 2px 0 4px;
+  font-size: 18px;
+}
+
+.mode-sheet-sub {
+  margin: 0 0 12px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.mode-list {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #e6ece8;
+  border-radius: 16px;
+}
+
+.mode-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.mode-item + .mode-item {
+  border-top: 1px solid #eef2ef;
+}
+
+.mode-item:hover {
+  background: #f6faf7;
+}
+
+.mode-item-avatar {
+  position: relative;
+  flex: none;
+}
+
+.mode-item-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: #fff;
+  background: #22a05a;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+
+.mode-item-badge.is-pupil {
+  background: #f59e0b;
+}
+
+.mode-item-badge svg {
+  width: 11px;
+  height: 11px;
+}
+
+.mode-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mode-item-text b {
+  display: block;
+  font-size: 15.5px;
+  color: var(--b-ink, #0b1f2a);
+}
+
+.mode-item-text span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.mode-item-text i {
   font-style: normal;
   font-weight: 700;
-  color: #92400e;
-  white-space: nowrap;
-}
-
-.pupil-mode-bar.is-teacher {
-  background: #e3f5ea;
-  border-color: #a7dcbc;
-}
-
-.pupil-mode-bar.is-teacher em {
   color: #166534;
+}
+
+.mode-item-text i.is-pupil {
+  color: #92400e;
+}
+
+.mode-item-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: #fff;
+  background: #22a05a;
+  border-radius: 50%;
+}
+
+.mode-item-check svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mode-item-empty {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #d5ddd8;
+  border-radius: 50%;
+}
+
+.mode-pop {
+  position: absolute;
+  z-index: 60;
+  width: 330px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #e3e9e5;
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(11, 31, 42, 0.18);
+}
+
+.mode-pop .mode-list {
+  border: 0;
+}
+
+.mode-pop-head {
+  padding: 8px 10px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
 }
 
 .pupil-chart .pupil-chart-empty {
