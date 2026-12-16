@@ -3727,7 +3727,7 @@ h1 {
   border-color: var(--b-green, var(--color-border));
 }
 
-/* Tezkor amallar soni roliga qarab 2–5 ta — qator doim to'la turadi */
+/* Tezkor amallar soni roliga qarab 2–4 ta — qator doim to'la turadi */
 .home-quick {
   grid-template-columns: repeat(var(--home-quick-cols, 4), minmax(0, 1fr));
 }

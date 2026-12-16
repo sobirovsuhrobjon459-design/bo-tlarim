@@ -3444,7 +3444,6 @@ function renderDuelResult(duel, fresh = false) {
 
 const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
-  "my-place": () => enterInstitution(homeData?.places?.[0]?.kind || "school"),
   teacher: () => withChannelGate(enterTeacherArea),
   student: () => withChannelGate(renderStudentHome),
   "enter-pupil-mode": () => switchHomeMode(true),
@@ -3474,8 +3473,6 @@ function homeQuickActions(hasPlaces, forPupil = false) {
       // Muassasadagi o'qituvchiga — «Ustoz kuni», qolganlarga — «Testlarim»
       hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("my-tests", svgIcon("exam"), "Testlarim"),
       action("market", phIcon("books"), "Test bozori"),
-      // Maktabga tezkor kirish: muassasasi bo'lsa — o'shanga, bo'lmasa — ochish/qo'shilish sahifasiga
-      action(hasPlaces ? "my-place" : "school-folder", svgIcon("cap"), hasPlaces ? homePlaceLabel() : "Maktab"),
       // Test kodi maydoni bosh sahifaning o'zida turadi — alohida tugma kerak emas
     ].filter(Boolean);
   }
@@ -3486,12 +3483,6 @@ function homeQuickActions(hasPlaces, forPupil = false) {
     action("market", phIcon("books"), "Test bozori"),
     action("pupil-cabinet", svgIcon("cap"), "Maktab kabineti"),
   ];
-}
-
-// Birinchi muassasa turi bo'yicha qisqa nom: «Maktabim», «Markazim», «To'garagim»
-function homePlaceLabel() {
-  const kind = homeData?.places?.[0]?.kind;
-  return { course: "Markazim", club: "To'garagim" }[kind] || "Maktabim";
 }
 
 function homeQuickHtml(quick) {
