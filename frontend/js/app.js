@@ -3446,8 +3446,6 @@ const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
   teacher: () => withChannelGate(enterTeacherArea),
   student: () => withChannelGate(renderStudentHome),
-  "enter-pupil-mode": () => switchHomeMode(true),
-  "exit-pupil-mode": () => switchHomeMode(false),
   "ai-advisor": () => withChannelGate(renderAiAdvisor),
   admin: () => renderAdminDashboard(),
   "new-test": () => withChannelGate(async () => renderNewTestKindChoice()),
@@ -3650,27 +3648,86 @@ async function switchHomeMode(toPupil) {
   await loadHome();
 }
 
-// O'qituvchi o'quvchi rejimida ekanini unutmasin: tepada belgi va bir bosishda qaytish
-function pupilModeBarHtml() {
+// Rejim tugmasi: bosh sahifa sarlavhasida, sana yonida kichik «O'qituvchi ⌄» / «O'quvchi ⌄»
+function homeModeChipHtml() {
+  if (!isTeacher) return "";
+  const label = pupilMode ? "O'quvchi" : "O'qituvchi";
   return `
-    <button type="button" class="pupil-mode-bar" data-action="exit-pupil-mode">
-      <span>🎒 <b>O'quvchi rejimi</b></span>
-      <em>O'qituvchiga qaytish ›</em>
+    <button type="button" class="mode-chip${pupilMode ? " is-pupil" : ""}" id="home-mode-chip" aria-haspopup="dialog" title="Rejimni almashtirish">
+      <span class="mode-chip-icon">${phIcon(pupilMode ? "student" : "chalkboard-teacher")}</span>${label}<span class="mode-chip-caret">${phIcon("caret-right")}</span>
     </button>`;
 }
 
-// O'qituvchi bosh sahifasida ham xuddi shunday belgi: bir bosishda o'quvchi rejimiga o'tish
-function teacherModeBarHtml() {
-  return `
-    <button type="button" class="pupil-mode-bar is-teacher" data-action="enter-pupil-mode">
-      <span>🧑‍🏫 <b>O'qituvchi rejimi</b></span>
-      <em>O'quvchiga o'tish ›</em>
-    </button>`;
+// Telegram'dagi akkaunt tanlash kabi: ism, avatar, rol belgisi, joriy rejimda ✓
+function modeSwitcherListHtml(name, photoUrl) {
+  const row = (pupil) => {
+    const current = pupil === pupilMode;
+    return `
+      <button type="button" class="mode-item" data-mode-pick="${pupil ? "pupil" : "teacher"}">
+        <span class="mode-item-avatar">
+          ${memberAvatarHtml({ name, photo_url: photoUrl }, 46)}
+          <span class="mode-item-badge${pupil ? " is-pupil" : ""}">${phIcon(pupil ? "student" : "chalkboard-teacher")}</span>
+        </span>
+        <span class="mode-item-text">
+          <b>${escapeHtml(name || "Akkaunt")}</b>
+          <span><i class="${pupil ? "is-pupil" : ""}">${pupil ? "O'quvchi" : "O'qituvchi"}</i> · ${
+            pupil ? "test ishlash, natijalarim" : "testlar, natijalar, do'kon"
+          }</span>
+        </span>
+        ${current ? `<span class="mode-item-check">${phIcon("check")}</span>` : `<span class="mode-item-empty"></span>`}
+      </button>`;
+  };
+  return `<div class="mode-list">${row(false)}${row(true)}</div>`;
+}
+
+function openModeSwitcher(chip, name, photoUrl) {
+  const pick = (root, close) =>
+    root.querySelectorAll("[data-mode-pick]").forEach((button) =>
+      button.addEventListener(
+        "click",
+        guarded(async () => {
+          const toPupil = button.dataset.modePick === "pupil";
+          close();
+          if (toPupil !== pupilMode) await switchHomeMode(toPupil);
+        })
+      )
+    );
+
+  // Keng ekranli saytda — tugma tagida kichik menyu, telefonda — pastdan oyna
+  if (ON_WEB && window.innerWidth >= 760) {
+    document.querySelector(".mode-pop")?.remove();
+    const rect = chip.getBoundingClientRect();
+    const pop = document.createElement("div");
+    pop.className = "mode-pop";
+    pop.setAttribute("role", "dialog");
+    pop.style.left = `${rect.left + window.scrollX}px`;
+    pop.style.top = `${rect.bottom + window.scrollY + 8}px`;
+    pop.innerHTML = `<div class="mode-pop-head">REJIMNI TANLANG</div>${modeSwitcherListHtml(name, photoUrl)}`;
+    document.body.appendChild(pop);
+    const close = () => {
+      pop.remove();
+      document.removeEventListener("click", outside, true);
+      document.removeEventListener("keydown", onKey);
+    };
+    const outside = (event) => {
+      if (!pop.contains(event.target) && !chip.contains(event.target)) close();
+    };
+    const onKey = (event) => event.key === "Escape" && close();
+    setTimeout(() => document.addEventListener("click", outside, true));
+    document.addEventListener("keydown", onKey);
+    pick(pop, close);
+    return;
+  }
+  const { sheet, close } = openSheet(`
+    <h3 class="mode-sheet-title">Kim sifatida kirasiz?</h3>
+    <p class="mode-sheet-sub">Bitta akkaunt, ikki ko'rinish. Istalgan payt almashtirasiz.</p>
+    ${modeSwitcherListHtml(name, photoUrl)}`);
+  pick(sheet, close);
 }
 
 function homeBodyHtml() {
   if (!isTeacher) return solverBodyHtml();
-  if (pupilMode) return pupilModeBarHtml() + solverBodyHtml();
+  if (pupilMode) return solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
   const sections = [
@@ -3684,7 +3741,6 @@ function homeBodyHtml() {
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
   ];
   return `
-    ${teacherModeBarHtml()}
     ${teacherCreateHtml()}
     ${homeQuickHtml(quick)}
     ${homeTodayBlockHtml(homeData)}
@@ -3771,7 +3827,10 @@ function renderHome(userName, backendOk) {
   showPage(`
     <div class="home-head fade-up">
       <div class="home-head-text">
-        <small id="home-date">${homeDateText(homeData) || "Chittak"}</small>
+        <div class="home-head-top">
+          ${homeModeChipHtml()}
+          <small id="home-date">${homeDateText(homeData) || "Chittak"}</small>
+        </div>
         <h1>${greeting}</h1>
       </div>
       <button type="button" class="home-account" id="home-account-button" aria-label="Akkaunt" title="Akkaunt">
@@ -3786,6 +3845,10 @@ function renderHome(userName, backendOk) {
   `);
 
   document.getElementById("home-account-button").addEventListener("click", guarded(renderAccount));
+  const modeChip = document.getElementById("home-mode-chip");
+  modeChip?.addEventListener("click", () =>
+    openModeSwitcher(modeChip, userName, homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url)
+  );
   // O'qituvchi akkauntida bosh sahifa — joriy rejim: chap menyuda «O'qituvchi» yoki «O'quvchi» yonadi
   renderWebSidebar(isTeacher ? (pupilMode ? "student" : "teacher") : "home", userName);
 
