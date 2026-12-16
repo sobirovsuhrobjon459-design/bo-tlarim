@@ -29625,10 +29625,11 @@ async function renderAccount() {
        }`;
 
   // Profilni almashtirish (o'quvchi ↔ o'qituvchi) — profil kartasining darhol ostida
-  const switchButton = (id, label) =>
-    `<button class="btn btn-ghost" type="button" id="${id}" style="margin:10px 0 0">🔄 ${label}</button>`;
+  const switchButton = (id, label, icon = "🔄") =>
+    `<button class="btn btn-ghost" type="button" id="${id}" style="margin:10px 0 0">${icon} ${label}</button>`;
+  // Hali o'qituvchi bo'lmagan: ro'yxatdan o'tish oqimi ochiladi (enterTeacherArea)
   const switchHtml = !account.is_teacher
-    ? switchButton("account-become-teacher", "O'qituvchi bo'limiga o'tish")
+    ? switchButton("account-become-teacher", "O'qituvchi sifatida ro'yxatdan o'tish", "🧑‍🏫")
     : pupilMode
       ? switchButton("account-mode-teacher", "O'qituvchi bo'limiga o'tish")
       : switchButton("account-become-student", "O'quvchi bo'limiga o'tish");
