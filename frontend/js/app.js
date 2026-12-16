@@ -3864,6 +3864,128 @@ async function refreshHomePlaces() {
   }
 }
 
+/* ---------- Bosh sahifa bannerlari ----------
+  Tepada aylanuvchi reklama/yangilik kartalari (admin «E'lon» bo'limida qo'shadi). Har 5 soniyada
+  o'zi keyingisiga o'tadi, barmoq bilan surilsa to'xtab turadi. Eslangan ro'yxat darhol chiziladi,
+  yangisi fonda olinadi. Bannerlar bo'lmasa joy umuman egallanmaydi.
+*/
+const homeBannersCache = {};
+let homeBannerTimer = null;
+
+const BANNER_ACTIONS = {
+  test: (banner) =>
+    withChannelGate(async () => renderTestFound(await api(`/api/tests/${encodeURIComponent(banner.action_value)}`))),
+  pro: async () => {
+    if (!isTeacher) return showToast("Chittak Pro — o'qituvchilar uchun");
+    return renderCreditPurchaseForm("subscription");
+  },
+  market: () => renderMarket(),
+  advisor: () => withChannelGate(renderAiAdvisor),
+  link: (banner) => openExternalLink(banner.action_value),
+};
+
+function homeBannerMode() {
+  return isTeacher && !pupilMode ? "teacher" : "pupil";
+}
+
+function homeBannerSlideHtml(banner) {
+  const stage = banner.live ? liveStage(banner.live) : null;
+  const clickable = banner.action !== "none";
+  const button = banner.button || (clickable ? "Batafsil" : "");
+  return `
+    <${clickable ? "button type=\"button\"" : "div"} class="promo-slide promo-${escapeHtml(banner.color)}${
+      banner.image_url ? " has-image" : ""
+    }" data-banner="${banner.id}">
+      ${banner.image_url ? `<img class="promo-img" src="${escapeHtml(banner.image_url)}" alt="" loading="lazy" />` : ""}
+      ${
+        banner.tag || stage
+          ? `<span class="promo-tag">${stage ? `<span class="promo-live" aria-hidden="true"></span>` : ""}${escapeHtml(
+              banner.tag || "Jonli test"
+            )}</span>`
+          : ""
+      }
+      ${stage ? `<span class="promo-count" data-countdown="${escapeHtml(stage.target)}">${countdownText(parseUtc(stage.target) - new Date())}</span>` : ""}
+      <span class="promo-body">
+        <b class="promo-title">${escapeHtml(banner.title)}</b>
+        ${banner.text ? `<span class="promo-text">${escapeHtml(banner.text)}</span>` : ""}
+        ${button ? `<span class="promo-cta">${escapeHtml(button)}</span>` : ""}
+      </span>
+    </${clickable ? "button" : "div"}>`;
+}
+
+function drawHomeBanners(box, banners) {
+  clearInterval(homeBannerTimer);
+  if (!banners?.length) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="promo-track">${banners.map(homeBannerSlideHtml).join("")}</div>
+    ${banners.length > 1 ? `<div class="promo-dots" aria-hidden="true">${banners.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}`;
+  if (banners.some((banner) => banner.live)) startCountdowns();
+
+  const track = box.querySelector(".promo-track");
+  const slides = [...track.children];
+  const dots = [...box.querySelectorAll(".promo-dots i")];
+  // Har slayd boshining aylantirish o'rni (birinchisi — 0)
+  const slideLeft = (i) => slides[i].offsetLeft - slides[0].offsetLeft;
+  const current = () => {
+    const left = track.scrollLeft;
+    let best = 0;
+    slides.forEach((_, i) => {
+      if (Math.abs(slideLeft(i) - left) < Math.abs(slideLeft(best) - left)) best = i;
+    });
+    return best;
+  };
+  track.addEventListener("scroll", () => {
+    const index = current();
+    dots.forEach((dot, i) => dot.classList.toggle("on", i === index));
+  }, { passive: true });
+
+  slides.forEach((slide, i) =>
+    slide.addEventListener(
+      "click",
+      guarded(async () => {
+        const banner = banners[i];
+        const open = BANNER_ACTIONS[banner.action];
+        if (open) await open(banner);
+      })
+    )
+  );
+
+  // O'zi aylanadi; barmoq tegsa — 10 soniya dam oladi. Sahifadan chiqilganda taymer to'xtaydi.
+  if (banners.length < 2 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  let restUntil = 0;
+  const rest = () => (restUntil = Date.now() + 10000);
+  track.addEventListener("pointerdown", rest, { passive: true });
+  track.addEventListener("wheel", rest, { passive: true });
+  homeBannerTimer = setInterval(() => {
+    if (!box.isConnected) return clearInterval(homeBannerTimer);
+    if (Date.now() < restUntil || document.hidden) return;
+    // Saytda ikkitasi yonma-yon ko'rinadi — oxiriga yetsa boshiga qaytadi
+    const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+    const next = atEnd ? 0 : current() + 1;
+    track.scrollTo({ left: slideLeft(next), behavior: "smooth" });
+  }, 5000);
+}
+
+async function loadHomeBanners() {
+  const box = document.getElementById("home-banners");
+  if (!box) return;
+  const mode = homeBannerMode();
+  if (homeBannersCache[mode]) drawHomeBanners(box, homeBannersCache[mode]);
+  try {
+    const { banners } = await api(`/api/banners?mode=${mode}`);
+    const changed = JSON.stringify(banners) !== JSON.stringify(homeBannersCache[mode]);
+    homeBannersCache[mode] = banners;
+    if (changed && box.isConnected) drawHomeBanners(box, banners);
+  } catch (_) {
+    /* banner — ikkinchi darajali: xatoda shunchaki chiqmaydi */
+  }
+}
+
 function renderHome(userName, backendOk) {
   const firstName = String(userName || "").trim().split(/\s+/)[0];
   const greeting = firstName ? `Salom, ${escapeHtml(firstName)}` : "Chittakka xush kelibsiz";
@@ -3885,6 +4007,8 @@ function renderHome(userName, backendOk) {
       </button>
     </div>
 
+    <section id="home-banners" class="promo" aria-label="Yangiliklar va e'lonlar" hidden></section>
+
     <section id="home-body" class="home-body"></section>
 
     ${statusHtml}
@@ -3904,6 +4028,7 @@ function renderHome(userName, backendOk) {
   drawHomeBody(body);
   wireHomeBody(body);
   refreshHomePlaces();
+  loadHomeBanners();
   maybeGuide("home");
 }
 
@@ -17833,18 +17958,269 @@ async function adminSystemView() {
   };
 }
 
+/* ---------- 🖼 Bosh sahifa bannerlari (E'lon bo'limida) ---------- */
+
+const BANNER_COLOR_LIST = ["green", "orange", "purple", "blue", "dark"];
+const BANNER_ACTION_LABELS = {
+  none: "Hech narsa",
+  test: "Test kodi",
+  pro: "Chittak Pro",
+  market: "Test bozori",
+  advisor: "AI ustoz",
+  link: "Havola",
+};
+const BANNER_AUDIENCE_LABELS = { all: "Hammaga", pupil: "O'quvchilarga", teacher: "O'qituvchilarga" };
+
+// Bazadagi UTC vaqt → sana maydoni uchun mahalliy «YYYY-MM-DD»
+function bannerDateValue(iso) {
+  const date = parseUtc(iso);
+  if (!date) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function bannerBody(banner, changes = {}) {
+  return {
+    title: banner.title,
+    text: banner.text || "",
+    tag: banner.tag || "",
+    button: banner.button || "",
+    color: banner.color,
+    action: banner.action,
+    action_value: banner.action_value || "",
+    audience: banner.audience,
+    starts_at: banner.starts_at ? parseUtc(banner.starts_at).toISOString() : null,
+    ends_at: banner.ends_at ? parseUtc(banner.ends_at).toISOString() : null,
+    enabled: banner.enabled,
+    image: null,
+    ...changes,
+  };
+}
+
+function adminBannerRowsHtml(banners) {
+  if (!banners.length) return `<p class="subtitle" style="margin:0">Hali banner yo'q.</p>`;
+  const now = new Date();
+  return banners
+    .map((banner, index) => {
+      const ended = banner.ends_at && parseUtc(banner.ends_at) <= now;
+      const waiting = banner.starts_at && parseUtc(banner.starts_at) > now;
+      const status = !banner.enabled
+        ? "O'chirilgan"
+        : ended
+          ? "Muddati tugagan"
+          : waiting
+            ? `${formatDate(bannerDateValue(banner.starts_at))} dan chiqadi`
+            : banner.ends_at
+              ? `${formatDate(bannerDateValue(banner.ends_at))} gacha`
+              : "";
+      const target = banner.action === "none" ? "" : `→ ${BANNER_ACTION_LABELS[banner.action]}${banner.action === "test" ? ` ${banner.action_value}` : ""}`;
+      const thumb = banner.image_url
+        ? `style="background-image:url('${escapeHtml(banner.image_url)}')"`
+        : "";
+      return `
+        <div class="banner-row">
+          <div class="banner-move">
+            <button type="button" data-banner-up="${index}" aria-label="Yuqoriga" ${index ? "" : "disabled"}>▲</button>
+            <button type="button" data-banner-down="${index}" aria-label="Pastga" ${index < banners.length - 1 ? "" : "disabled"}>▼</button>
+          </div>
+          <div class="banner-thumb promo-${escapeHtml(banner.color)}" ${thumb}></div>
+          <div class="banner-meta">
+            <b>${escapeHtml(banner.title)}</b>
+            <small>${escapeHtml([BANNER_AUDIENCE_LABELS[banner.audience], target].filter(Boolean).join(" · "))}</small>
+            ${status ? `<small class="${!banner.enabled || ended ? "is-off" : ""}">${escapeHtml(status)}</small>` : ""}
+          </div>
+          <button type="button" class="btn btn-ghost banner-edit" data-banner-edit="${index}" aria-label="Tahrirlash" title="Tahrirlash">${phIcon("pencil-simple")}</button>
+        </div>`;
+    })
+    .join("");
+}
+
+function adminBannersHtml(banners) {
+  return `
+    <h3>🖼 Bosh sahifa bannerlari</h3>
+    ${adminHint("O'quvchi va o'qituvchi bosh sahifasining tepasida aylanib turadi: yangilik, jonli test, Pro reklamasi.")}
+    <div class="card" style="cursor:default;display:block">${adminBannerRowsHtml(banners)}</div>
+    <button class="btn" type="button" id="admin-banner-add" style="margin:8px 0 22px">＋ Banner qo'shish</button>`;
+}
+
+function wireAdminBanners(banners) {
+  const reload = () => renderAdminDashboard("broadcast");
+  document.getElementById("admin-banner-add")?.addEventListener("click", () => openBannerSheet(null, reload));
+  document.querySelectorAll("[data-banner-edit]").forEach((button) =>
+    button.addEventListener("click", () => openBannerSheet(banners[Number(button.dataset.bannerEdit)], reload))
+  );
+  const move = async (index, step) => {
+    const ids = banners.map((banner) => banner.id);
+    const [moved] = ids.splice(index, 1);
+    ids.splice(index + step, 0, moved);
+    await api("/api/admin/banners/order", { method: "POST", body: { ids } });
+    await reload();
+  };
+  document.querySelectorAll("[data-banner-up]").forEach((button) =>
+    button.addEventListener("click", guarded(() => move(Number(button.dataset.bannerUp), -1)))
+  );
+  document.querySelectorAll("[data-banner-down]").forEach((button) =>
+    button.addEventListener("click", guarded(() => move(Number(button.dataset.bannerDown), 1)))
+  );
+}
+
+function openBannerSheet(banner, onSaved) {
+  const state = {
+    color: banner?.color || "green",
+    action: banner?.action || "none",
+    audience: banner?.audience || "all",
+    image: null, // null — o'zgarmaydi, "" — olib tashlanadi, data URL — yangi rasm
+    preview: banner?.image_url || "",
+  };
+  const chips = (labels, active, name) =>
+    `<div class="admin-seg banner-seg" role="group">${Object.entries(labels)
+      .map(([id, label]) => `<button type="button" class="admin-seg-btn${id === active ? " active" : ""}" data-${name}="${id}">${label}</button>`)
+      .join("")}</div>`;
+
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 12px">${banner ? "Bannerni tahrirlash" : "Yangi banner"}</h3>
+    <label class="banner-upload" id="banner-upload">
+      🖼 Rasm yuklash
+      <small>Eni 2 barobar uzun (masalan 1200×600). Rasmsiz — rangli fon</small>
+      <input type="file" id="banner-file" accept="image/*" hidden />
+    </label>
+    <button type="button" class="btn btn-ghost" id="banner-image-remove" style="margin:-4px 0 12px">Rasmni olib tashlash</button>
+    <div id="banner-color-box">
+      <label class="field-label">Fon rangi</label>
+      <div class="banner-colors">${BANNER_COLOR_LIST.map(
+        (color) => `<button type="button" class="promo-${color}${color === state.color ? " active" : ""}" data-banner-color="${color}" aria-label="${color}"></button>`
+      ).join("")}</div>
+    </div>
+    <label class="field-label" for="banner-title">Sarlavha</label>
+    <input class="input" id="banner-title" maxlength="120" placeholder="Masalan: DTM sinov testi bugun 20:00 da" value="${escapeHtml(banner?.title || "")}" />
+    <label class="field-label" for="banner-text">Qisqa matn (ixtiyoriy)</label>
+    <input class="input" id="banner-text" maxlength="200" placeholder="Masalan: Matematika, 30 savol, sovg'ali" value="${escapeHtml(banner?.text || "")}" />
+    <label class="field-label" for="banner-tag">Belgi (ixtiyoriy)</label>
+    <input class="input" id="banner-tag" maxlength="30" placeholder="Yangilik, Chittak Pro, E'lon" value="${escapeHtml(banner?.tag || "")}" />
+
+    <label class="field-label">Bosilganda ochiladi</label>
+    ${chips(BANNER_ACTION_LABELS, state.action, "banner-action")}
+    <input class="input" id="banner-value" maxlength="300" style="margin-top:8px" value="${escapeHtml(banner?.action_value || "")}" />
+    <label class="field-label" for="banner-button" data-banner-button-label>Tugma matni (ixtiyoriy)</label>
+    <input class="input" id="banner-button" maxlength="30" placeholder="Batafsil" value="${escapeHtml(banner?.button || "")}" />
+
+    <label class="field-label">Kimga ko'rinadi</label>
+    ${chips(BANNER_AUDIENCE_LABELS, state.audience, "banner-audience")}
+    <div style="display:flex;gap:10px;margin-top:10px">
+      <div style="flex:1"><label class="field-label" for="banner-start">Boshlanishi</label>
+        <input class="input" type="date" id="banner-start" value="${bannerDateValue(banner?.starts_at)}" /></div>
+      <div style="flex:1"><label class="field-label" for="banner-end">Tugashi</label>
+        <input class="input" type="date" id="banner-end" value="${bannerDateValue(banner?.ends_at)}" /></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;margin:4px 0 14px">
+      <input type="checkbox" id="banner-enabled" ${banner?.enabled === false ? "" : "checked"} /> Yoqilgan (bosh sahifada chiqadi)
+    </label>
+    <button class="btn" type="button" id="banner-save">Saqlash</button>
+    ${banner ? `<button class="btn btn-ghost" type="button" id="banner-delete" style="margin-top:8px">🗑 O'chirish</button>` : ""}
+    <button class="btn btn-ghost" type="button" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+  `);
+
+  const upload = sheet.querySelector("#banner-upload");
+  const valueInput = sheet.querySelector("#banner-value");
+  const refresh = () => {
+    upload.classList.toggle("has-image", Boolean(state.preview));
+    upload.style.backgroundImage = state.preview ? `url("${state.preview}")` : "";
+    sheet.querySelector("#banner-image-remove").hidden = !state.preview;
+    sheet.querySelector("#banner-color-box").hidden = Boolean(state.preview);
+    const needsValue = state.action === "test" || state.action === "link";
+    valueInput.hidden = !needsValue;
+    valueInput.placeholder = state.action === "link" ? "https://t.me/..." : "Test kodi (jonli test ham bo'ladi)";
+    sheet.querySelector("#banner-button").hidden = state.action === "none";
+    sheet.querySelector("[data-banner-button-label]").hidden = state.action === "none";
+  };
+  refresh();
+
+  sheet.querySelector("#banner-file").addEventListener(
+    "change",
+    guarded(async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      state.image = await compressImage(file, 1200, 0.82);
+      state.preview = state.image;
+      refresh();
+    })
+  );
+  sheet.querySelector("#banner-image-remove").addEventListener("click", () => {
+    state.image = "";
+    state.preview = "";
+    refresh();
+  });
+  const pick = (name, key) =>
+    sheet.querySelectorAll(`[data-${name}]`).forEach((button) =>
+      button.addEventListener("click", () => {
+        state[key] = button.getAttribute(`data-${name}`);
+        sheet.querySelectorAll(`[data-${name}]`).forEach((other) => other.classList.toggle("active", other === button));
+        refresh();
+      })
+    );
+  pick("banner-color", "color");
+  pick("banner-action", "action");
+  pick("banner-audience", "audience");
+
+  sheet.querySelector("#banner-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const title = sheet.querySelector("#banner-title").value.trim();
+      if (!title) throw new Error("Sarlavhani yozing");
+      const start = sheet.querySelector("#banner-start").value;
+      const end = sheet.querySelector("#banner-end").value;
+      const body = {
+        title,
+        text: sheet.querySelector("#banner-text").value.trim(),
+        tag: sheet.querySelector("#banner-tag").value.trim(),
+        button: state.action === "none" ? "" : sheet.querySelector("#banner-button").value.trim(),
+        color: state.color,
+        action: state.action,
+        action_value: valueInput.hidden ? "" : valueInput.value.trim(),
+        audience: state.audience,
+        // Sana — mahalliy kun: boshlanishi 00:00 dan, tugashi shu kun oxirigacha
+        starts_at: start ? new Date(`${start}T00:00:00`).toISOString() : null,
+        ends_at: end ? new Date(`${end}T23:59:59`).toISOString() : null,
+        enabled: sheet.querySelector("#banner-enabled").checked,
+        image: state.image,
+      };
+      await api(banner ? `/api/admin/banners/${banner.id}` : "/api/admin/banners", {
+        method: banner ? "PUT" : "POST",
+        body,
+      });
+      close();
+      Object.keys(homeBannersCache).forEach((key) => delete homeBannersCache[key]);
+      showToast("✅ Banner saqlandi");
+      await onSaved();
+    })
+  );
+  sheet.querySelector("#banner-delete")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!(await askConfirm("Banner o'chirilsinmi?"))) return;
+      await api(`/api/admin/banners/${banner.id}`, { method: "DELETE" });
+      close();
+      Object.keys(homeBannersCache).forEach((key) => delete homeBannersCache[key]);
+      showToast("Banner o'chirildi");
+      await onSaved();
+    })
+  );
+}
+
 /* ---------- 📢 E'lon ---------- */
 
 let adminBroadcastDraft = "";
 
 async function adminBroadcastView() {
-  const info = await api("/api/admin/broadcast");
+  const [info, { banners }] = await Promise.all([api("/api/admin/broadcast"), api("/api/admin/banners")]);
   const audiences = info.audiences;
   if (!audiences.some((item) => item.id === adminState.audience)) adminState.audience = "teachers";
   const selected = () => audiences.find((item) => item.id === adminState.audience);
 
   return {
     html: `
+      ${adminBannersHtml(banners)}
+      <h3>📢 Bot orqali xabar</h3>
       ${adminHint("Tanlangan guruhdagi hammaga bot nomidan xabar yuboriladi. Yuborilgan xabarni qaytarib bo'lmaydi — avval «O'zimga sinab ko'rish» bilan tekshiring.")}
       ${
         info.running
@@ -17869,6 +18245,7 @@ async function adminBroadcastView() {
       <button class="btn" id="admin-broadcast-send" style="margin-top:8px" ${info.running ? "disabled" : ""}></button>
     `,
     wire() {
+      wireAdminBanners(banners);
       const textarea = document.getElementById("admin-broadcast-text");
       const sendButton = document.getElementById("admin-broadcast-send");
       const notes = {
