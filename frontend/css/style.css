@@ -4159,13 +4159,13 @@ button {
   margin-top: 8px;
 }
 
-/* ---------- 🧑‍🏫 Yordamchi «doska» (GUIDES, app.js) ---------- */
+/* ---------- 🧑‍🏫 Tanishtiruv (GUIDES, app.js) ---------- */
 .guide-root {
   position: fixed;
   inset: 0;
   z-index: 10070;
-  font-family: "Shantell Sans", "Segoe Print", cursive;
-  animation: guide-in 0.35s ease-out;
+  font-family: var(--font-main);
+  animation: guide-in 0.3s ease-out;
 }
 
 .guide-root.is-leaving {
@@ -4182,202 +4182,211 @@ html.guide-open body {
   from { opacity: 0; }
 }
 
-/* Yashil sinf doskasi: ko'rsatilayotgan tugma atrofidan boshqa hammasi doska bilan qoplanadi */
+/* Ko'rsatilayotgan element atrofidan boshqa hammasi qorong'ilashadi */
+.guide-spot,
+.guide-ring {
+  position: fixed;
+  pointer-events: none;
+  transition: left 0.45s cubic-bezier(0.22, 0.9, 0.25, 1), top 0.45s cubic-bezier(0.22, 0.9, 0.25, 1),
+    width 0.45s cubic-bezier(0.22, 0.9, 0.25, 1), height 0.45s cubic-bezier(0.22, 0.9, 0.25, 1),
+    border-radius 0.45s, opacity 0.3s;
+}
+
 .guide-spot {
-  position: fixed;
-  border-radius: 24px;
-  pointer-events: none;
-  box-shadow: 0 0 0 200vmax rgba(24, 58, 40, 0.93);
-  transition: left 0.7s cubic-bezier(0.22, 0.9, 0.25, 1), top 0.7s cubic-bezier(0.22, 0.9, 0.25, 1),
-    width 0.7s cubic-bezier(0.22, 0.9, 0.25, 1), height 0.7s cubic-bezier(0.22, 0.9, 0.25, 1);
+  border-radius: 20px;
+  box-shadow: 0 0 0 200vmax rgba(8, 18, 14, 0.74);
 }
 
-.guide-svg {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: visible;
-}
-
-.guide-chalk {
-  fill: none;
-  stroke: #f4f7ef;
-  stroke-width: 3.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.93;
-  filter: url(#guide-chalk);
-  transition: opacity 0.45s;
-}
-
-.guide-chalk.is-lime {
-  stroke: #dcf7b0;
-}
-
-.guide-chalk.is-erased {
+/* Yashil nurli ramka — elementdan ozgina tashqarida, oradagi joy ham qorong'i */
+.guide-ring {
+  box-sizing: border-box;
+  border: 2.5px solid #a8f063;
+  box-shadow: 0 0 0 6px rgba(168, 240, 99, 0.18), 0 0 24px rgba(168, 240, 99, 0.45);
   opacity: 0;
 }
 
-.guide-dust {
-  position: fixed;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: #f4f7ef;
-  pointer-events: none;
-  animation: guide-dust 0.9s ease-in forwards;
-}
-
-@keyframes guide-dust {
-  to { transform: translate(var(--dx), var(--dy)); opacity: 0; }
-}
-
-/* Chittak qushi bo'r ushlab turadi; chizayotganda qo'li qimirlaydi */
-.guide-bird {
-  position: fixed;
-  width: 74px;
-  pointer-events: none;
-}
-
-.guide-bird.is-gliding {
-  transition: left 0.65s cubic-bezier(0.22, 0.9, 0.25, 1), top 0.65s cubic-bezier(0.22, 0.9, 0.25, 1);
-}
-
-.guide-bird-face {
-  transition: transform 0.2s;
-}
-
-.guide-bird img {
-  display: block;
-  width: 100%;
-  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
-}
-
-.guide-bird.is-writing img {
-  animation: guide-scribble 0.12s ease-in-out infinite alternate;
-}
-
-@keyframes guide-scribble {
-  to { transform: rotate(-6deg) translateY(2px); }
-}
-
-.guide-bird::after {
-  content: "";
-  position: absolute;
-  left: 30px;
-  bottom: -8px;
-  width: 6px;
-  height: 18px;
-  border-radius: 2px;
-  background: #fbfdf7;
-  transform: rotate(22deg);
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
-}
-
-/* Qo'lyozma matn */
-.guide-text {
-  position: fixed;
-  color: #f4f7ef;
-  opacity: 0;
-  transition: opacity 0.35s;
-}
-
-.guide-text.is-on {
+.guide-ring.is-on {
   opacity: 1;
+  animation: guide-glow 1.8s ease-in-out infinite;
 }
 
-.guide-text.is-center {
-  text-align: center;
+@keyframes guide-glow {
+  50% { box-shadow: 0 0 0 9px rgba(168, 240, 99, 0.1), 0 0 30px rgba(168, 240, 99, 0.55); }
 }
 
-.guide-title {
-  min-height: 1.1em;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: #dcf7b0;
-}
-
-.guide-body {
-  min-height: 2.6em;
-  margin-top: 6px;
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-
-.guide-text.is-wave .guide-body {
-  margin-top: 30px;
-}
-
-.guide-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  margin-top: 12px;
+/* Bulutcha */
+.guide-tip {
+  position: fixed;
+  box-sizing: border-box;
+  padding: 18px 18px 14px;
+  border-radius: 22px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
   opacity: 0;
-  transform: translateY(6px);
-  transition: opacity 0.3s, transform 0.3s;
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 0.25s, transform 0.3s cubic-bezier(0.22, 0.9, 0.25, 1);
 }
 
-.guide-text.is-center .guide-foot {
-  justify-content: center;
+.guide-tip.is-above {
+  transform: translateY(-8px) scale(0.98);
 }
 
-.guide-foot.is-on {
+.guide-tip.is-on {
   opacity: 1;
   transform: none;
 }
 
+/* Elementga qaragan uchburchak */
+.guide-tip.is-below::before,
+.guide-tip.is-above::before {
+  content: "";
+  position: absolute;
+  left: var(--arrow-x, 40px);
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--color-surface);
+  transform: rotate(45deg);
+}
+
+.guide-tip.is-below::before {
+  top: -8px;
+}
+
+.guide-tip.is-above::before {
+  bottom: -8px;
+}
+
+/* Chittak qushi bulutcha burchagida */
+.guide-avatar {
+  position: absolute;
+  left: 14px;
+  top: -22px;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  overflow: hidden;
+  border: 3px solid var(--color-surface);
+  border-radius: 50%;
+  background: #e9f9dc;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.15);
+}
+
+.guide-avatar img {
+  display: block;
+  width: 50px;
+  margin-top: 6px;
+}
+
+.guide-step {
+  margin-left: 62px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-primary);
+}
+
+.guide-title {
+  margin: 2px 0 0 62px;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.guide-body {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.42;
+  color: var(--color-text-muted);
+}
+
+/* Salom va yakun: ekran o'rtasida, qush tepada markazda */
+.guide-tip.is-center {
+  padding-top: 46px;
+  text-align: center;
+}
+
+.guide-tip.is-center .guide-avatar {
+  left: 50%;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+  margin-left: -36px;
+}
+
+.guide-tip.is-center .guide-avatar img {
+  width: 62px;
+  margin-top: 8px;
+}
+
+.guide-tip.is-center .guide-title {
+  margin-left: 0;
+  font-size: 21px;
+}
+
+.guide-foot {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.guide-tip.is-center .guide-foot {
+  justify-content: center;
+}
+
+/* 3 soniya o'tmaguncha tugmalar xira (bosilmaydi) */
+.guide-foot .guide-btn {
+  opacity: 0.45;
+  transition: opacity 0.3s, transform 0.15s;
+}
+
+.guide-foot.is-on .guide-btn {
+  opacity: 1;
+}
+
 .guide-btn {
   min-height: 44px;
-  padding: 2px 18px 4px;
-  border: 2.5px solid rgba(244, 247, 239, 0.85);
-  border-radius: 14px 18px 12px 20px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
   background: none;
-  color: #f4f7ef;
-  font: 700 18px "Shantell Sans", "Segoe Print", cursive;
+  font: 700 15px var(--font-main);
   cursor: pointer;
-  transition: transform 0.15s;
 }
 
 .guide-btn:active {
-  transform: scale(0.94);
+  transform: scale(0.95);
 }
 
 .guide-btn.is-main {
-  border-color: #dcf7b0;
-  color: #dcf7b0;
+  padding: 0 20px;
+  background: var(--color-primary);
+  color: #fff;
 }
 
 .guide-btn.is-plain {
-  border-color: transparent;
-  color: rgba(244, 247, 239, 0.72);
+  color: var(--color-text-muted);
 }
 
-.guide-dots {
+.guide-bars {
   display: flex;
   flex: 1;
-  gap: 7px;
+  gap: 5px;
 }
 
-.guide-text.is-center .guide-dots {
-  flex: none;
+.guide-bars i {
+  flex: 1;
+  max-width: 20px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--color-border);
 }
 
-.guide-dots i {
-  width: 9px;
-  height: 9px;
-  border: 2px solid rgba(244, 247, 239, 0.7);
-  border-radius: 50%;
-}
-
-.guide-dots i.is-on {
-  border-color: #dcf7b0;
-  background: #dcf7b0;
+.guide-bars i.is-on {
+  background: var(--color-primary);
 }
 
 .guide-confetti {
@@ -4397,10 +4406,9 @@ html.guide-open body {
 @media (prefers-reduced-motion: reduce) {
   .guide-root,
   .guide-spot,
-  .guide-bird,
-  .guide-bird img,
-  .guide-text,
-  .guide-foot {
+  .guide-ring,
+  .guide-tip,
+  .guide-foot .guide-btn {
     animation: none;
     transition: none;
   }
