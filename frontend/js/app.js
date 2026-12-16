@@ -1972,6 +1972,29 @@ function homePlacesHtml(data) {
   return `<p class="section-label">${label}</p><div class="home-list">${cards.join("")}</div>`;
 }
 
+// O'quvchi sifatida kirilgan maktablar (kabinet seanslari shu qurilmada eslangan) — faqat o'quvchi ko'rinishida.
+// Xodim sifatidagi muassasalar (homePlacesHtml) bu yerda chiqmaydi: ular o'qituvchi sahifasiga tegishli.
+function homePupilPlacesHtml() {
+  const seen = new Set();
+  const cards = pupilChildren()
+    .filter((child) => child.school_name)
+    .map((child) => {
+      const key = `${child.school_name}|${child.name || ""}`;
+      if (seen.has(key)) return "";
+      seen.add(key);
+      const note = [child.name, child.class_name ? `${child.class_name} sinf o'quvchisi` : "O'quvchi"].filter(Boolean).join(" · ");
+      return homeCard(
+        ROLE_ICONS.school,
+        escapeHtml(child.school_name),
+        escapeHtml(note),
+        `data-pupil-place="${escapeHtml(child.token)}"`
+      );
+    })
+    .filter(Boolean);
+  if (!cards.length) return "";
+  return `<p class="section-label">${cards.length > 1 ? "MENING MAKTABLARIM" : "MENING MAKTABIM"}</p><div class="home-list">${cards.join("")}</div>`;
+}
+
 // Bosh sahifa tugmalari: data-action → nima ochiladi (birinchi kirishda kanal obunasi so'raladi)
 /* ---------- Xatolar ustida mashq ----------
   Xato qilingan savollar zinapoya bo'yicha qaytadi: xato → ertaga, to'g'ri → 3 kun, yana → 7 kun,
@@ -3570,7 +3593,8 @@ function solverBodyHtml() {
     ${homeLiveHtml(homeData)}
     ${homeTodayBlockHtml(homeData)}
     ${solverRecentHtml(homeData)}
-    ${homePlacesHtml(homeData)}
+    ${isTeacher ? "" : homePlacesHtml(homeData)}
+    ${homePupilPlacesHtml()}
     ${adminHtml}`;
 }
 
@@ -3651,6 +3675,11 @@ function wireHomeBody(container) {
     guarded(async (event) => {
       const place = event.target.closest("[data-home-place]");
       if (place) return enterInstitution(place.dataset.homePlace);
+      const pupilPlace = event.target.closest("[data-pupil-place]");
+      if (pupilPlace) {
+        setPupilSession(pupilPlace.dataset.pupilPlace);
+        return withChannelGate(async () => renderPupilEntry());
+      }
       const recent = event.target.closest("[data-recent-id]");
       if (recent) {
         if (recent.dataset.canReview === "1") return renderMyAttemptReview(recent.dataset.recentId);
@@ -3718,7 +3747,8 @@ function renderHome(userName, backendOk) {
   `);
 
   document.getElementById("home-account-button").addEventListener("click", guarded(renderAccount));
-  renderWebSidebar("home", userName);
+  // O'qituvchi akkauntida bosh sahifa — joriy rejim: chap menyuda «O'qituvchi» yoki «O'quvchi» yonadi
+  renderWebSidebar(isTeacher ? (pupilMode ? "student" : "teacher") : "home", userName);
 
   // Eslangani darhol chiziladi, "Mening maktabim" yangisi fonda olinadi
   const body = document.getElementById("home-body");
@@ -29617,8 +29647,10 @@ function renderWebSidebar(active, userName) {
         else if (target === "account") await renderAccount();
         // Bosh sahifadagi tugmalar bilan bir xil: rol bo'limi (birinchi kirishda — kanal obunasi)
         else if (target === "school-folder") await withChannelGate(renderSchoolFolder);
-        else if (target === "teacher") await withChannelGate(enterTeacherArea);
-        else if (target === "student") await withChannelGate(renderStudentHome);
+        // O'qituvchi akkauntida «O'qituvchi»/«O'quvchi» — bosh sahifani shu rejimga o'tkazadi (akkaunt almashadi).
+        // O'qituvchi bo'lmaganga «O'qituvchi» — ro'yxatdan o'tish, «O'quvchi» — uning bosh sahifasi
+        else if (target === "teacher") await (isTeacher ? switchHomeMode(false) : withChannelGate(enterTeacherArea));
+        else if (target === "student") await (isTeacher ? switchHomeMode(true) : loadHome());
         else if (target === "admin") {
           setInstKind("school");
           await renderAdminDashboard();
@@ -29638,7 +29670,6 @@ function renderWebSidebar(active, userName) {
     <div class="web-brand"><span class="web-logo">${WEB_LOGO}</span><span>Chittak</span></div>
     <nav class="web-nav">
       ${item("home", WEB_NAV_ICONS.home, "Bosh sahifa")}
-      ${item("school-folder", ROLE_ICONS.school, "Ta'lim muassasalari")}
       ${item("teacher", ROLE_ICONS.teacher, "O'qituvchi")}
       ${item("student", ROLE_ICONS.student, "O'quvchi")}
       ${isAdmin ? item("admin", ROLE_ICONS.admin, "Admin") : ""}
