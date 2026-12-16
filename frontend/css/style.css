@@ -6501,3 +6501,32 @@ b.qg-cell.g2 { background: #dc2626; }
 .ts-hero small {
   opacity: 0.7;
 }
+.ts-hello {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  margin: 18px 0 18px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+  color: var(--color-primary-dark);
+  animation: ts-wave 1.2s ease 0.3s 2;
+  transform-origin: 70% 80%;
+}
+.ts-hello svg {
+  width: 36px;
+  height: 36px;
+}
+@keyframes ts-wave {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(14deg); }
+  75% { transform: rotate(-8deg); }
+}
+.ts-body > .section-label {
+  margin: 8px 0 10px;
+}
+.ts-option-icon svg {
+  width: 26px;
+  height: 26px;
+  color: var(--color-primary-dark);
+}

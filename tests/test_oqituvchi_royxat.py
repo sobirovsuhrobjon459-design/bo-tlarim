@@ -47,3 +47,31 @@ def test_oqituvchi_royxat_sorovnomasiz_ham_ishlaydi():
             assert teacher.subjects is None and teacher.workplace is None
             assert teacher.goals is None and teacher.heard_from is None
     assert client.get("/api/me", headers=as_user(3102)).json()["teacher_subjects"] == []
+
+
+def test_birinchi_kirish_sorovnomasi():
+    """Yangi foydalanuvchiga needs_survey; o'quvchi so'rovnomasi yoki o'qituvchi bo'lish uni yopadi."""
+    from backend.database import User
+
+    reset_database()
+    assert client.get("/api/me", headers=as_user(3201)).json()["needs_survey"] is True
+    saved = client.post("/api/me/survey", headers=as_user(3201), json={
+        "first_name": "Ali", "last_name": "Valiyev", "grade": "11", "goals": ["dtm", "x"],
+        "subjects": ["Matematika"], "heard_from": "instagram",
+    })
+    assert saved.status_code == 200, saved.text
+    me = client.get("/api/me", headers=as_user(3201)).json()
+    assert me["needs_survey"] is False and me["full_name"] == "Ali Valiyev"
+    with SessionLocal() as session:
+        user = session.query(User).filter_by(tg_id=3201).one()
+        assert (user.pupil_grade, user.pupil_goals, user.pupil_subjects, user.heard_from) == (
+            "11", "dtm", "Matematika", "instagram")
+
+    # O'qituvchi bo'lgan — so'rovnoma qaytib chiqmaydi
+    assert client.get("/api/me", headers=as_user(3202)).json()["needs_survey"] is True
+    client.post("/api/teacher/register", headers=as_user(3202), json={"first_name": "Vali", "last_name": "Aliyev"})
+    assert client.get("/api/me", headers=as_user(3202)).json()["needs_survey"] is False
+
+    stats = client.get("/api/admin/stats", headers=as_user(4242)).json()
+    pupil = next(iter(stats["signup_funnel"].values()))["pupil_survey"]
+    assert pupil["answered"] == 1 and pupil["grade"] == {"11": 1}
