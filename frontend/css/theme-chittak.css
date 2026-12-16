@@ -3727,7 +3727,7 @@ h1 {
   border-color: var(--b-green, var(--color-border));
 }
 
-/* Tezkor amallar soni roliga qarab 2–5 ta — qator doim to'la turadi */
+/* Tezkor amallar soni roliga qarab 2–4 ta — qator doim to'la turadi */
 .home-quick {
   grid-template-columns: repeat(var(--home-quick-cols, 4), minmax(0, 1fr));
 }
@@ -8464,6 +8464,158 @@ html:root .solver-code .btn {
 
 @media (prefers-reduced-motion: reduce) {
   .solver-code input {
+    transition: none;
+  }
+}
+
+/* ---------- O'qituvchi bosh sahifasi: «Yangi test yaratish» kartasi ----------
+   Test kodi kartasi o'rnida, o'sha siyoh fonda. Pastda test turlari — bir bosishda shu turdagi forma. */
+
+.teacher-create {
+  margin: 0 0 16px;
+  padding: 18px 16px 16px;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border-radius: 26px;
+}
+
+.teacher-create-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.teacher-create-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  color: var(--cm-ink);
+  background: var(--cm-student);
+  border-radius: 16px;
+}
+
+.teacher-create-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.teacher-create-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.teacher-create-text h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.teacher-create-text p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+html:root .teacher-create .teacher-create-btn {
+  flex: none;
+  width: auto;
+  height: 50px;
+  margin: 0;
+  padding: 0 20px;
+  font-weight: 800;
+  color: var(--cm-ink);
+  background: var(--cm-student);
+  border-radius: 16px;
+}
+
+.create-ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.create-way {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  font: inherit;
+  text-align: left;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.create-way:hover,
+.create-way:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(127, 209, 59, 0.45);
+}
+
+.create-way-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--cm-student);
+  background: rgba(127, 209, 59, 0.16);
+  border-radius: 11px;
+}
+
+.create-way-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.create-way-body {
+  min-width: 0;
+}
+
+.create-way-body b {
+  display: block;
+  font-size: 14px;
+}
+
+.create-way-body small {
+  display: block;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* Telefonda: tugma pastga, butun kenglikda; test turlari — faqat nomi */
+@media (max-width: 560px) {
+  .teacher-create-top {
+    flex-wrap: wrap;
+  }
+
+  html:root .teacher-create .teacher-create-btn {
+    width: 100%;
+  }
+
+  .create-way {
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 6px;
+    text-align: center;
+  }
+
+  .create-way-body small {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .create-way {
     transition: none;
   }
 }

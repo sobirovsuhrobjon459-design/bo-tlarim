@@ -3444,7 +3444,6 @@ function renderDuelResult(duel, fresh = false) {
 
 const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
-  "my-place": () => enterInstitution(homeData?.places?.[0]?.kind || "school"),
   teacher: () => withChannelGate(enterTeacherArea),
   student: () => withChannelGate(renderStudentHome),
   "enter-pupil-mode": () => switchHomeMode(true),
@@ -3468,15 +3467,12 @@ const HOME_ACTIONS = {
 function homeQuickActions(hasPlaces, forPupil = false) {
   const action = (target, icon, label) => ({ target, icon, label });
   if (isTeacher && !forPupil) {
+    // «Yangi test» — tepadagi katta kartada (teacherCreateHtml), bu yerda takrorlanmaydi
     return [
-      action("new-test", svgIcon("plus"), "Yangi test"),
       action("ai-advisor", phIcon("sparkle"), "AI ustoz"),
       // Muassasadagi o'qituvchiga — «Ustoz kuni», qolganlarga — «Testlarim»
       hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("my-tests", svgIcon("exam"), "Testlarim"),
       action("market", phIcon("books"), "Test bozori"),
-      // Maktabga tezkor kirish: muassasasi bo'lsa — o'shanga, bo'lmasa — ochish/qo'shilish sahifasiga
-      action(hasPlaces ? "my-place" : "school-folder", svgIcon("cap"), hasPlaces ? homePlaceLabel() : "Maktab"),
-      // Test kodi maydoni bosh sahifaning o'zida turadi — alohida tugma kerak emas
     ].filter(Boolean);
   }
   // O'quvchi (yoki o'quvchi rejimidagi o'qituvchi): test kodi maydoni tepada, bu yerda — qolgan asosiy bo'limlar
@@ -3486,12 +3482,6 @@ function homeQuickActions(hasPlaces, forPupil = false) {
     action("market", phIcon("books"), "Test bozori"),
     action("pupil-cabinet", svgIcon("cap"), "Maktab kabineti"),
   ];
-}
-
-// Birinchi muassasa turi bo'yicha qisqa nom: «Maktabim», «Markazim», «To'garagim»
-function homePlaceLabel() {
-  const kind = homeData?.places?.[0]?.kind;
-  return { course: "Markazim", club: "To'garagim" }[kind] || "Maktabim";
 }
 
 function homeQuickHtml(quick) {
@@ -3525,6 +3515,35 @@ function solverCodeHtml() {
       </div>
       <small>Kodni ustozingiz yoki kanal beradi</small>
     </form>`;
+}
+
+/*
+  O'qituvchi bosh sahifasining tepasi: test kodi o'rniga katta «Yangi test yaratish» kartasi.
+  O'qituvchi test kodini kam kiritadi (u o'quvchi rejimida qoladi), test esa eng ko'p qilinadigan ish.
+  Pastdagi uchta tugma — test turlari: to'g'ridan-to'g'ri shu tur bilan forma ochiladi.
+*/
+function teacherCreateHtml() {
+  const way = (type, icon, title, note) => `
+    <button type="button" class="create-way" data-new-test-type="${type}">
+      <span class="create-way-icon">${icon}</span>
+      <span class="create-way-body"><b>${title}</b><small>${note}</small></span>
+    </button>`;
+  return `
+    <section class="teacher-create" id="home-new-test">
+      <div class="teacher-create-top">
+        <span class="teacher-create-icon">${svgIcon("plus")}</span>
+        <span class="teacher-create-text">
+          <h3>Yangi test yaratish</h3>
+          <p>Kalit kiriting, titul chop eting, o'quvchilarga kod yuboring</p>
+        </span>
+        <button type="button" class="btn teacher-create-btn" data-action="new-test">Test yaratish</button>
+      </div>
+      <div class="create-ways">
+        ${way("rash", phIcon("list-checks"), "Rash test", "35 variantli + 10 yozma")}
+        ${way("boshlangich", phIcon("check-circle"), "Oddiy test", "Faqat variantli, foizda")}
+        ${way("dtm", phIcon("file-text"), "DTM test", "90 savol, DTM bali")}
+      </div>
+    </section>`;
 }
 
 function solverTodayHtml(data) {
@@ -3657,7 +3676,7 @@ function homeBodyHtml() {
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
   ];
   return `
-    ${solverCodeHtml()}
+    ${teacherCreateHtml()}
     ${homeQuickHtml(quick)}
     ${homeTodayBlockHtml(homeData)}
     ${homeLiveHtml(homeData)}
@@ -3689,6 +3708,8 @@ function wireHomeBody(container) {
         setPupilSession(pupilPlace.dataset.pupilPlace);
         return withChannelGate(async () => renderPupilEntry());
       }
+      const newTestType = event.target.closest("[data-new-test-type]");
+      if (newTestType) return withChannelGate(async () => renderNewTestKindChoice({}, newTestType.dataset.newTestType));
       const recent = event.target.closest("[data-recent-id]");
       if (recent) {
         if (recent.dataset.canReview === "1") return renderMyAttemptReview(recent.dataset.recentId);
@@ -28210,6 +28231,7 @@ const GUIDES = {
   home: [
     { hello: true, title: "Salom! Men Chittak", text: "Ilova bilan tanishtirib qo'yaman. Har bo'limga birinchi kirganingizda o'sha bo'limni ham ko'rsataman." },
     { el: "#home-code-form", title: "Test ishlash", text: "O'qituvchi bergan kodni shu yerga yozing — test darhol ochiladi." },
+    { el: "#home-new-test", title: "Yangi test", text: "Kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi. Pastdagi tugmalar test turini darhol tanlaydi." },
     { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
     { el: '.home-list [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
     { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
