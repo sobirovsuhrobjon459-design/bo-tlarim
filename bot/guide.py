@@ -42,7 +42,7 @@ Test yakunlangach: <b>O'quvchi</b> → <b>Yakunlangan testlar</b> → <b>📊 Na
 _TEST_CREATE = """🧑‍🏫 <b>TEST YARATISH</b>
 
 1️⃣ PLAY → <b>O'qituvchi</b> → ism-familiyangizni kiriting.
-   🎁 Birinchi kirishda hisobingizga <b>8000 token</b> sovg'a qilinadi.
+   🎁 Birinchi kirishda hisobingizga <b>1000 token</b> sovg'a qilinadi.
 2️⃣ <b>➕ Yangi test yaratish</b>:
    • test nomi, fan, davomiyligi;
    • boshlanish/tugash vaqti (ixtiyoriy);
