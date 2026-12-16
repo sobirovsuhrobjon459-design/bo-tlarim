@@ -6296,3 +6296,219 @@ b.qg-cell.g2 { background: #dc2626; }
 .test-found-head .copy-code {
   flex-shrink: 0;
 }
+
+/* ---------- O'qituvchi ro'yxatdan o'tish so'rovnomasi (ts-) ---------- */
+.ts-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.ts-progress {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.ts-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-accent));
+  transition: width 0.35s ease;
+}
+.ts-step {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ts-body {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 150px);
+  min-height: calc(100dvh - 150px);
+  animation: ts-in 0.25s ease;
+}
+@keyframes ts-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+.ts-title {
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+}
+.ts-body > .subtitle {
+  margin: 0 0 20px;
+  line-height: 1.45;
+}
+.ts-note {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  color: var(--color-primary-dark);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ts-body .field-label {
+  margin-top: 4px;
+}
+.ts-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ts-chip {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 11px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.ts-chip:active,
+.ts-option:active {
+  transform: scale(0.98);
+}
+.ts-chip.is-on {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+  color: var(--color-primary-dark);
+}
+.ts-chip.is-on::before {
+  content: "✓ ";
+}
+.ts-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--color-text);
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.ts-option.is-on {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
+}
+.ts-option-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  font-size: 22px;
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+}
+.ts-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ts-option-text b {
+  font-size: 16px;
+}
+.ts-option-text small {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.ts-check {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--color-border);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.ts-option.is-on .ts-check {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.ts-arrow {
+  flex: none;
+  font-size: 24px;
+  color: var(--color-text-muted);
+}
+.ts-actions {
+  margin-top: auto;
+  padding-top: 20px;
+  position: sticky;
+  bottom: 0;
+  padding-bottom: 8px;
+  background: linear-gradient(transparent, var(--color-bg) 30%);
+}
+.ts-actions .btn {
+  margin: 0;
+}
+.ts-skip {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.ts-hero {
+  position: relative;
+  overflow: hidden;
+  margin: 8px 0 22px;
+  padding: 24px 22px;
+  border-radius: var(--radius-lg);
+  background: #0b1f2a;
+  color: #fff;
+  animation: ts-in 0.3s ease;
+}
+.ts-hero::after {
+  content: "";
+  position: absolute;
+  right: -40px;
+  top: -40px;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(168, 240, 99, 0.35), transparent 70%);
+}
+.ts-hero > span {
+  font-size: 15px;
+  opacity: 0.85;
+}
+.ts-hero p {
+  margin: 12px 0 4px;
+  font-size: 17px;
+}
+.ts-hero p b {
+  font-size: 34px;
+  color: var(--color-accent);
+}
+.ts-hero small {
+  opacity: 0.7;
+}

@@ -215,6 +215,13 @@ class Teacher(Base):
     # Bo'sh — admin panelidagi umumiy foiz ishlatiladi.
     commission_percent: Mapped[int | None] = mapped_column(default=None)
 
+    # Ro'yxatdan o'tish so'rovnomasi javoblari (hammasi ixtiyoriy, vergul bilan):
+    # fanlar — test yaratishda birinchi chiqadi; ish joyi, maqsad, manba — admin statistikasi uchun
+    subjects: Mapped[str | None] = mapped_column(String(300), default=None)
+    workplace: Mapped[str | None] = mapped_column(String(20), default=None)
+    goals: Mapped[str | None] = mapped_column(String(100), default=None)
+    heard_from: Mapped[str | None] = mapped_column(String(20), default=None)
+
     user: Mapped["User"] = relationship()
     tests: Mapped[list["Test"]] = relationship(back_populates="teacher")
 
@@ -2203,11 +2210,37 @@ class AnnouncementIn(BaseModel):
         return self
 
 
+# Ro'yxatdan o'tish so'rovnomasidagi tanlovlar (frontend'dagi TEACHER_SURVEY bilan bir xil)
+TEACHER_WORKPLACES = ("state", "private", "center", "tutor")
+TEACHER_GOALS = ("tests", "scan", "ai", "sell", "school")
+TEACHER_SOURCES = ("telegram", "colleague", "instagram", "youtube", "school", "other")
+
+
 class TeacherRegisterIn(BaseModel):
-    """O'qituvchi sifatida ro'yxatdan o'tishda yuboriladi — parol kerak emas."""
+    """O'qituvchi sifatida ro'yxatdan o'tishda yuboriladi — parol kerak emas.
+    Ism-familiyadan boshqa so'rovnoma javoblari ixtiyoriy (o'tkazib yuborilsa — bo'sh)."""
 
     first_name: str = Field(min_length=2, max_length=100)
     last_name: str = Field(min_length=2, max_length=100)
+    subjects: list[str] = Field(default_factory=list, max_length=12)
+    workplace: str | None = None
+    goals: list[str] = Field(default_factory=list, max_length=len(TEACHER_GOALS))
+    heard_from: str | None = None
+
+    @model_validator(mode="after")
+    def clean_survey(self):
+        # Fan nomi vergul bilan saqlanadi — vergul olib tashlanadi, takror va bo'shlar tushadi
+        seen = []
+        for item in self.subjects:
+            name = " ".join(str(item).replace(",", " ").split())[:40]
+            if name and name not in seen:
+                seen.append(name)
+        self.subjects = seen
+        # Noma'lum tanlov xato emas — shunchaki saqlanmaydi (eski ilova yoki o'zgargan ro'yxat)
+        self.workplace = self.workplace if self.workplace in TEACHER_WORKPLACES else None
+        self.goals = [goal for goal in TEACHER_GOALS if goal in self.goals]
+        self.heard_from = self.heard_from if self.heard_from in TEACHER_SOURCES else None
+        return self
 
 
 class NameUpdateIn(BaseModel):

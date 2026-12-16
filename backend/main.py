@@ -375,7 +375,9 @@ def _add_missing_columns() -> None:
                   "league_tier": "INTEGER DEFAULT 0", "balance": "INTEGER DEFAULT 0",
                   "ai_checks": "INTEGER DEFAULT 0"},
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
-                     "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP"},
+                     "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP",
+                     "subjects": "VARCHAR(300)", "workplace": "VARCHAR(20)", "goals": "VARCHAR(100)",
+                     "heard_from": "VARCHAR(20)"},
         "school_classes": {
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
@@ -8155,6 +8157,7 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
 
     # Maktabga qo'shilgan o'qituvchi Test markazida ham o'qituvchi (yozuv avtomatik ochiladi)
     is_teacher = ensure_school_teacher(db, user) is not None
+    teacher = db.scalar(select(Teacher).where(Teacher.user_id == user.id)) if is_teacher else None
     if is_teacher:
         reward_referral(db, user)  # ro'yxatdan o'tganda obuna bo'lmagan bo'lsa — keyinroq beriladi
 
@@ -8171,8 +8174,9 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
         # Pullik test va onlayn to'lov uchun ulangan tizimlar (bo'sh — pullik test yaratib bo'lmaydi)
         "payment_providers": _enabled_providers(),
         # Pullik testda (Click/Payme orqali) har to'lovning necha foizi muallifga tushadi
-        "author_percent": 100 - _commission_percent(db, db.scalar(select(Teacher).where(Teacher.user_id == user.id)))
-        if is_teacher else None,
+        "author_percent": 100 - _commission_percent(db, teacher) if is_teacher else None,
+        # Ro'yxatdan o'tishda tanlangan fanlar — test yaratishda birinchi taklif qilinadi
+        "teacher_subjects": teacher_subjects(teacher),
     }
 
 
@@ -9487,6 +9491,22 @@ def redeem_promo(body: PromoRedeemIn, teacher: Teacher = Depends(get_current_tea
     return {"credits_added": promo.credits, "credits": teacher.credits, "used": used_by_me + 1, "limit": limit}
 
 
+def _join_survey(items: list[str], limit: int) -> str | None:
+    """So'rovnoma ro'yxatini ustunga sig'adigancha vergul bilan birlashtiradi (bo'sh — None)."""
+
+    joined = ""
+    for item in items:
+        candidate = f"{joined},{item}" if joined else item
+        if len(candidate) > limit:
+            break
+        joined = candidate
+    return joined or None
+
+
+def teacher_subjects(teacher: Teacher | None) -> list[str]:
+    return [item for item in (teacher.subjects or "").split(",") if item] if teacher else []
+
+
 @app.post("/api/teacher/register")
 def register_teacher(
     body: TeacherRegisterIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
@@ -9505,7 +9525,14 @@ def register_teacher(
     # Yangi o'qituvchi darhol ishlay boshlashi uchun sovg'a tokenlar beriladi
     # (hisobini o'chirib, qayta ochgan odamga — yo'q)
     credits = welcome_credits_for(db, user.tg_id)
-    teacher = Teacher(user_id=user.id, credits=credits)
+    teacher = Teacher(
+        user_id=user.id,
+        credits=credits,
+        subjects=_join_survey(body.subjects, 300),
+        workplace=body.workplace,
+        goals=_join_survey(body.goals, 100),
+        heard_from=body.heard_from,
+    )
     db.add(teacher)
     db.flush()
     # O'quvchi sifatida to'ldirgan puli yo'qolmasin — bitta hisob (Teacher.balance) ga ko'chadi
@@ -25985,7 +26012,34 @@ def _signup_funnel(db: Session, since: datetime) -> dict:
             Test.teacher_id.in_(new_teacher_ids))),
         "users_with_attempt": count(select(func.count(func.distinct(Attempt.user_id))).where(
             Attempt.user_id.in_(new_user_ids), Attempt.status == "done")),
+        "survey": _teacher_survey_stats(db, since),
     }
+
+
+def _teacher_survey_stats(db: Session, since: datetime) -> dict:
+    """Yangi o'qituvchilar so'rovnomasi: ish joyi, maqsad, manba va fanlar bo'yicha sonlar."""
+
+    rows = db.execute(
+        select(Teacher.subjects, Teacher.workplace, Teacher.goals, Teacher.heard_from).where(Teacher.created_at >= since)
+    ).all()
+    result = {"answered": 0, "workplace": {}, "goals": {}, "heard_from": {}, "subjects": {}}
+
+    def bump(key: str, value: str | None) -> None:
+        if value:
+            result[key][value] = result[key].get(value, 0) + 1
+
+    for subjects, workplace, goals, heard_from in rows:
+        if subjects or workplace or goals or heard_from:
+            result["answered"] += 1
+        bump("workplace", workplace)
+        bump("heard_from", heard_from)
+        for goal in (goals or "").split(","):
+            bump("goals", goal)
+        for subject in (subjects or "").split(","):
+            bump("subjects", subject)
+    # Fanlar ko'p bo'lishi mumkin — eng ko'p tanlangan 8 tasi
+    result["subjects"] = dict(sorted(result["subjects"].items(), key=lambda item: -item[1])[:8])
+    return result
 
 
 @app.get("/api/admin/stats")
