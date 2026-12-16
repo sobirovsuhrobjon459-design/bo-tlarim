@@ -32,6 +32,7 @@ from .database import (
     Teacher,
     User,
     utcnow,
+    merge_user_balance,
     welcome_credits_for,
 )
 
@@ -214,6 +215,10 @@ def ensure_school_teacher(db: Session, user: User) -> Teacher | None:
     except IntegrityError:
         db.rollback()  # shu payt boshqa so'rov ochib qo'ydi
         teacher = db.scalar(select(Teacher).where(Teacher.user_id == user.id))
+        return teacher
+    # O'quvchi sifatida to'plagan puli yangi o'qituvchi hisobiga o'tadi
+    if merge_user_balance(user, teacher):
+        db.commit()
     return teacher
 
 

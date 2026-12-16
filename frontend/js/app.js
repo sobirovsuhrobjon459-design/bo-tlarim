@@ -1345,10 +1345,10 @@ const ICON_NAMES = {
 };
 const svgIcon = (name) => phIcon(ICON_NAMES[name] || name);
 
-// O'qituvchi bo'limining pastki menyusi: Bosh sahifa | Testlar | Yaratish | Do'konim | Moliya.
+// O'qituvchi bo'limining pastki menyusi: Panel | Testlar | Yaratish | Do'konim | Moliya.
 // Natijalar alohida bo'lim emas — har bir testning ichida («📊 Natijalar»).
 const TEACHER_TABS = [
-  { id: "tests", label: "Bosh sahifa", icon: svgIcon("house") },
+  { id: "tests", label: "Panel", icon: svgIcon("house") },
   { id: "list", label: "Testlar", icon: svgIcon("exam") },
   { id: "create", label: "Yaratish", icon: svgIcon("plus") },
   { id: "shop", label: "Do'konim", icon: phIcon("tag") },
@@ -3423,6 +3423,8 @@ const HOME_ACTIONS = {
   "school-folder": () => withChannelGate(renderSchoolFolder),
   teacher: () => withChannelGate(enterTeacherArea),
   student: () => withChannelGate(renderStudentHome),
+  "enter-pupil-mode": () => switchHomeMode(true),
+  "exit-pupil-mode": () => switchHomeMode(false),
   "ai-advisor": () => withChannelGate(renderAiAdvisor),
   admin: () => renderAdminDashboard(),
   "new-test": () => withChannelGate(async () => renderNewTestKindChoice()),
@@ -3596,13 +3598,23 @@ async function switchHomeMode(toPupil) {
   await loadHome();
 }
 
+// O'qituvchi o'quvchi rejimida ekanini unutmasin: tepada belgi va bir bosishda qaytish
+function pupilModeBarHtml() {
+  return `
+    <button type="button" class="pupil-mode-bar" data-action="exit-pupil-mode">
+      <span>🎒 <b>O'quvchi rejimi</b></span>
+      <em>O'qituvchiga qaytish ›</em>
+    </button>`;
+}
+
 function homeBodyHtml() {
-  if (!isTeacher || pupilMode) return solverBodyHtml();
+  if (!isTeacher) return solverBodyHtml();
+  if (pupilMode) return pupilModeBarHtml() + solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
   const sections = [
     homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar, do'kon", 'data-action="teacher"'),
-    homeCard(ROLE_ICONS.student, "O'quvchi", "Kod bilan test ishlash, natijalarim", 'data-action="student"'),
+    homeCard(ROLE_ICONS.student, "O'quvchi rejimi", "Bosh sahifa o'quvchi ko'rinishida: test kodi, natijalarim, AI ustoz", 'data-action="enter-pupil-mode"'),
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
@@ -18192,6 +18204,9 @@ function drawAiAdvisor(data) {
   // Hamma uchun (o'quvchi ham), Pro shart emas: har tekshiruv balansdan to'lanadi.
   // Balans yetmasa — tekshirish/rasm bosilganda to'ldirish oynasi chiqadi
   const notice = data.enabled ? "" : "AI hali ulanmagan — administrator API kalitini sozlashi kerak.";
+  // O'quvchi (yoki o'quvchi rejimidagi o'qituvchi) o'z ishini tekshiradi — matnlar unga qarab yoziladi
+  const forPupil = !data.is_teacher || pupilMode;
+  const workOf = (teacherLabel, pupilLabel) => (forPupil ? pupilLabel : teacherLabel);
   const lock = !data.checks && data.balance < data.price;
   // Paketlar: eng arzon donali (odatda eng katta) paket «eng foydali» va oldindan tanlangan
   const packOf = (size) => data.packs.find((pack) => pack.size === size) || data.packs[0];
@@ -18260,7 +18275,7 @@ function drawAiAdvisor(data) {
   if (mode.id === "ona_tili_esse") {
     form = `
       ${taskField("Esse topshirig'i — vaziyat va ikki qarash", "Topshiriqdagi vaziyat matnini shu yerga yozing", 3)}
-      ${workField(2, "O'quvchining essesi", "Esse matnini shu yerga yozing yoki rasmidan o'qiting", "kamida 100 so'z", 100)}`;
+      ${workField(2, workOf("O'quvchining essesi", "Essengiz"), "Esse matnini shu yerga yozing yoki rasmidan o'qiting", "kamida 100 so'z", 100)}`;
   } else if (mode.id === "english_writing") {
     form = `
       ${taskField("Topshiriq — berilgan xat va Part 2 mavzusi", "Masalan: sayohat klubidan kelgan xat va blog post mavzusi", 4)}
@@ -18284,11 +18299,11 @@ function drawAiAdvisor(data) {
       </div>
       ${step(1, "Mavzu yoki topshiriq sharti", "adv-task")}
       <input class="input" id="adv-task" maxlength="3000" placeholder="Masalan: Ona yurt" value="${escapeHtml(advisorDraft.task)}">
-      ${workField(2, "O'quvchining ishi", "Matnni shu yerga yozing yoki rasmidan o'qiting", "")}`;
+      ${workField(2, workOf("O'quvchining ishi", "Ishingiz"), "Matnni shu yerga yozing yoki rasmidan o'qiting", "")}`;
   } else {
     form = `
       ${taskField("Topshiriq sharti — bandlari bilan", "Masalaning to'liq sharti va bandlari (1, 2, 3 …). Har gal bitta topshiriq", 5)}
-      ${workField(2, "O'quvchining yechimi", "Yechimni bosqichma-bosqich yozing yoki rasmidan o'qiting", "")}`;
+      ${workField(2, workOf("O'quvchining yechimi", "Yechimingiz"), "Yechimni bosqichma-bosqich yozing yoki rasmidan o'qiting", "")}`;
   }
 
   showPage(`
@@ -18301,7 +18316,7 @@ function drawAiAdvisor(data) {
           <h2>Yozma ishni AI tekshiradi</h2>
         </div>
       </div>
-      <p>Mezonlar bo'yicha ball, xatolar to'g'risi bilan va o'quvchiga aniq maslahatlar — bir daqiqada.</p>
+      <p>Mezonlar bo'yicha ball, xatolar to'g'risi bilan va ${forPupil ? "sizga" : "o'quvchiga"} aniq maslahatlar — bir daqiqada.</p>
       <div class="adv-hero-chips">
         <span>Balans: <b>${formatNumber(data.balance)} so'm</b></span>
         ${data.checks ? `<span>Paketda: <b>${data.checks} ta tekshiruv</b></span>` : ""}
@@ -18348,7 +18363,7 @@ function drawAiAdvisor(data) {
       <button type="button" class="btn adv-submit" id="adv-check">
         ${ROLE_ICONS.advisor}<span>Tekshirish · ${data.checks ? "paketdan" : `${formatNumber(data.price)} so'm`}</span>
       </button>
-      <p class="adv-balance">Bu AI taxmini — yakuniy bahoni o'qituvchi qo'yadi.</p>`}
+      <p class="adv-balance">${forPupil ? "Bu AI taxmini — imtihondagi rasmiy baho farq qilishi mumkin." : "Bu AI taxmini — yakuniy bahoni o'qituvchi qo'yadi."}</p>`}
     ${history ? `<p class="section-label">OLDINGI TEKSHIRUVLAR</p><div class="adv-history-list">${history}</div>` : ""}
   `);
 
@@ -18393,7 +18408,7 @@ function drawAiAdvisor(data) {
       <div class="broadcast-sheet">
         <h3>To'lov usuli</h3>
         <p class="subtitle">${pack.size} ta tekshiruv paketi — <b>${formatNumber(pack.price)} so'm</b></p>
-        <button class="btn ${enough ? "" : "btn-ghost"}" data-pack-method="balance" style="margin-top:10px">
+        <button class="btn ${enough ? "" : "btn-ghost"}" data-pack-method="balance" ${enough ? "" : "disabled"} style="margin-top:10px">
           💰 Hisobimdagi puldan to'lash<br><small>Hisobingizda: ${formatNumber(data.balance)} so'm</small>
         </button>
         ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(pack.price - data.balance)} so'm</b> kerak.</p>`}
@@ -18599,7 +18614,7 @@ function renderAiReview(review) {
     ${card("MASLAHATLAR", "💡", review.advice, "is-tip")}
     ${review.task ? `<details class="adv-work"><summary>Topshiriq</summary><p>${escapeHtml(review.task)}</p></details>` : ""}
     <details class="adv-work"><summary>Ish matni</summary><p>${escapeHtml(review.text)}</p></details>
-    <p class="adv-balance">Bu faqat AI taxmini — yakuniy bahoni o'qituvchi qo'yadi.</p>
+    <p class="adv-balance">${!isTeacher || pupilMode ? "Bu faqat AI taxmini — imtihondagi rasmiy baho farq qilishi mumkin." : "Bu faqat AI taxmini — yakuniy bahoni o'qituvchi qo'yadi."}</p>
     <button type="button" class="btn adv-submit" id="adv-new">${ROLE_ICONS.advisor}<span>Yangi ish tekshirish</span></button>
   `);
   document.querySelector('[data-action="back"]').addEventListener("click", guarded(renderAiAdvisor));
@@ -18710,6 +18725,7 @@ function studentResultsChartHtml(completed) {
         ${points.length > 1 ? `<polyline class="pupil-chart-line" points="${line}" />` : ""}
         ${dots}
       </svg>
+      ${known.length === 1 ? `<p class="pupil-chart-empty">Yana test ishlasangiz, natijalaringiz o'zgarishi chiziq bo'lib chiqadi.</p>` : ""}
     </section>`;
 }
 
@@ -18726,6 +18742,7 @@ function drawStudentHome(me, attempts) {
             <div class="card-body">
               <h3>${escapeHtml(item.title)}</h3>
               <p>${escapeHtml(item.subject)} • Kod: ${item.code}</p>
+              ${item.not_started ? `<span class="badge badge-green">✅ To'langan · boshlash ›</span>` : ""}
             </div>
           </div>`
       )
@@ -18749,7 +18766,7 @@ function drawStudentHome(me, attempts) {
     `<div class="card" style="cursor:default"><div class="card-body"><p>Siz hali birorta ham testni tugatmagansiz.</p></div></div>`;
 
   showPage(`
-    ${pageHeader("Testlar")}
+    ${pageHeader("Natijalarim")}
     ${studentResultsChartHtml(attempts.completed)}
     <div class="tabs student-tabs" style="margin-top:14px">
       <button class="tab ${tab === "progress" ? "active" : ""}" data-home-tab="progress">⏳ Jarayondagi (${attempts.in_progress.length})</button>
@@ -19152,6 +19169,12 @@ function renderTestFound(test) {
   document.querySelectorAll("[data-test-pay]").forEach((button) => button.addEventListener(
     "click",
     guarded(async () => {
+      // Hisobdan to'lov darhol yechiladi — bexosdan bosilmasin
+      if (
+        button.dataset.testPay === "balance" &&
+        !(await askConfirm(`«${test.title}» uchun hisobingizdan ${formatNumber(test.price)} so'm yechilsinmi?`))
+      )
+        return;
       const payment = await api(`/api/tests/${test.code}/pay?provider=${button.dataset.testPay}`, { method: "POST", body: {} });
 
       if (payment.paid) {
@@ -19167,6 +19190,10 @@ function renderTestFound(test) {
       showToast("💳 To'lov sahifasi ochildi. To'lagach, \"To'lovni tekshirish\" ni bosing");
     })
   ));
+
+  document.getElementById("test-wallet-topup")?.addEventListener("click", () =>
+    openWalletTopUp(test.payment_providers, `«${escapeHtml(test.title)}» — ${formatNumber(test.price)} so'm. To'lov o'tgach hisobdan to'laysiz`)
+  );
 
   document.getElementById("recheck-payment-button")?.addEventListener(
     "click",
@@ -19325,7 +19352,11 @@ function studentPaymentHtml(test) {
       : wallet >= test.price
         ? `<button class="btn" data-test-pay="balance">💰 Hisobdan ${formatNumber(test.price)} so'm to'lash</button>
            <p class="subtitle" style="margin:-4px 4px 8px;font-size:12px">Hisobingizda: ${formatNumber(wallet)} so'm</p>`
-        : `<p class="subtitle" style="margin:0 4px 8px;font-size:12px">Hisobingizda ${formatNumber(wallet)} so'm — hisobdan to'lashga yetmaydi</p>`;
+        : `<p class="subtitle" style="margin:0 4px 8px;font-size:12px">Hisobingizda ${formatNumber(wallet)} so'm — hisobdan to'lashga yetmaydi${
+            test.payment_providers?.length
+              ? ` · <button type="button" class="link-button" id="test-wallet-topup" style="font-size:12px;color:var(--b-green, #a3e635)">＋ To'ldirish</button>`
+              : ""
+          }</p>`;
 
   if (!cardBlock && !providerButtons && !balanceButton.includes("data-test-pay")) {
     return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme/Click ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
@@ -20438,7 +20469,7 @@ function balanceRowHtml(stats) {
           canSell
             ? `Pullik testlardan tushadi${stats.commission_percent ? ` (platforma ulushi ${stats.commission_percent}%)` : ""}. `
             : ""
-        }Pro'da AI esse tekshiruvi (har esse ${formatNumber(stats.pro_essay_price || 500)} so'm) shundan to'lanadi. ${card}.</small>
+        }AI ustoz, Pro, tokenlar va testdagi AI esse tekshiruvi (har esse ${formatNumber(stats.pro_essay_price || 500)} so'm, Pro'da) shundan to'lanadi. ${card}.</small>
         <div class="t-row-actions">
           ${canSell ? `<button class="btn btn-ghost" id="topup-button" type="button">➕ To'ldirish</button>` : ""}
           ${stats.balance > 0 ? `<button class="btn btn-ghost" id="withdraw-button" type="button">💸 Yechish</button>` : ""}
@@ -20498,7 +20529,7 @@ function drawTeacherDashboard(me, stats, tests) {
   // Natija hali yo'q bo'lsa foiz o'rniga «—»: «0%» o'quvchilar yomon ishlagandek ko'rinardi
   const hasResults = Number(stats.students) > 0;
   showPage(`
-    ${pageHeader("Bosh sahifa")}
+    ${pageHeader("O'qituvchi paneli")}
     <div class="teacher-home">
     <section class="hero-card">
       <div class="hero-brand"><img src="/img/chittak-icon.png" alt="">Chittak</div>
@@ -20802,9 +20833,22 @@ function drawTeacherTests(tests) {
 */
 // Pul hisobini to'ldirish (Payme/Click): summa tanlanadi, to'lov sahifasi ochiladi — to'lov o'tgach balansga qo'shiladi
 // AI ustoz ham shu oynani ishlatadi (o'quvchi uchun ham): endpoint, izoh va xabar o'zgaradi
+// Umumiy hisobni to'ldirish — o'quvchi ham, o'quvchi rejimidagi o'qituvchi ham (server kimning hisobi ekanini o'zi biladi)
+function openWalletTopUp(providers, subtitle = "Pullik testlar va AI ustoz shu hisobdan to'lanadi") {
+  if (!providers?.length) {
+    showToast("Onlayn to'lov hali sozlanmagan — admin bilan bog'laning");
+    return;
+  }
+  openBalanceTopUpSheet(providers, {
+    endpoint: "/api/ai-advisor/topup",
+    subtitle,
+    toast: "💳 To'lov sahifasi ochildi — to'lov o'tgach summa balansingizga qo'shiladi",
+  });
+}
+
 function openBalanceTopUpSheet(providers, {
   endpoint = "/api/teacher/balance/topup",
-  subtitle = "Chittak Pro'dagi AI esse tekshiruvi shu hisobdan to'lanadi",
+  subtitle = "AI ustoz, Pro va tokenlar shu hisobdan to'lanadi, pullik test tushumlari ham shu yerga tushadi",
   toast = "💳 To'lov sahifasi ochildi — to'lov o'tgach summa hisobingizga qo'shiladi va botga xabar keladi",
 } = {}) {
   const presets = [10000, 20000, 50000, 100000];
@@ -21469,7 +21513,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
         <div class="broadcast-sheet">
           <h3>To'lov usuli</h3>
           <p class="subtitle">${escapeHtml(order.label)} — <b>${formatNumber(order.amount)} so'm</b></p>
-          <button class="btn ${enough ? "" : "btn-ghost"}" data-pay-method="balance" style="margin-top:10px">
+          <button class="btn ${enough ? "" : "btn-ghost"}" data-pay-method="balance" ${enough ? "" : "disabled"} style="margin-top:10px">
             💰 Hisobimdagi puldan to'lash<br><small>Hisobingizda: ${formatNumber(balanceInfo.balance)} so'm</small>
           </button>
           ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(missing)} so'm</b> kerak.</p>`}
@@ -29005,9 +29049,11 @@ async function renderAccount() {
              : `<div class="account-stat account-money">
                   <small>Hisobdagi pul</small>
                   <b>${formatNumber(account.balance || 0)} so'm</b>
+                  <span class="subtitle" style="font-size:12px">Pullik testlar va AI ustoz shundan to'lanadi</span>
                 </div>`
          }
        </div>
+       ${teacherMode ? "" : `<button class="btn btn-ghost" type="button" id="account-topup" style="margin:10px 0 0">＋ Hisobni to'ldirish</button>`}
        ${
          teacherMode
            ? `<div class="account-buy">
@@ -29099,6 +29145,10 @@ async function renderAccount() {
     button.addEventListener("click", guarded(() => renderCreditPurchaseForm(button.dataset.buy)))
   );
   document.getElementById("account-become-teacher")?.addEventListener("click", guarded(enterTeacherArea));
+  document.getElementById("account-topup")?.addEventListener(
+    "click",
+    guarded(async () => openWalletTopUp((homeSnapshot || (await api("/api/me"))).payment_providers))
+  );
   // O'qituvchi ham o'quvchi bo'limiga qaytishi mumkin (ikki tomonlama o'tish)
   document.getElementById("account-become-student")?.addEventListener("click", guarded(() => switchHomeMode(true)));
   document.getElementById("account-mode-teacher")?.addEventListener("click", guarded(() => switchHomeMode(false)));

@@ -260,6 +260,28 @@ def add_user_balance(user: "User", delta: int) -> None:
     session.refresh(user, ["balance"])
 
 
+def merge_user_balance(user: "User", teacher: "Teacher") -> int:
+    """
+    O'quvchi o'qituvchi bo'lganda (yoki o'qituvchi bo'lgach unga o'quvchi hisobiga to'lov tushganda)
+    User.balance dagi pul Teacher.balance ga ko'chiriladi — hisob bitta. Ko'chirilgan summani qaytaradi.
+    """
+
+    session = object_session(user)
+    session.refresh(user, ["balance"])
+    amount = user.balance or 0
+    if amount <= 0:
+        return 0
+    result = session.execute(
+        update(User).where(User.id == user.id, User.balance == amount).values(balance=0),
+        execution_options={"synchronize_session": False},
+    )
+    if result.rowcount != 1:
+        return 0  # shu payt boshqa so'rov o'zgartirdi — keyingi safar ko'chadi
+    session.refresh(user, ["balance"])
+    add_balance(teacher, amount)
+    return amount
+
+
 def withdraw_user_balance(user: "User", amount: int) -> bool:
     """Foydalanuvchi balansidan yechadi — faqat yetarli bo'lsa, aks holda False."""
 
