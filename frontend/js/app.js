@@ -621,7 +621,7 @@ function showPage(html, { exitRoot = false } = {}) {
 */
 const NAV_DISPATCHERS = [
   "enterInstitution", "enterTeacherArea", "loadHome", "openClassTab", "openSchoolTab", "openPaymentsEntry", "renderClass",
-  "renderStudentHome", "renderTeacherDashboard", "renderTeacherTests",
+  "renderStudentHome", "renderTeacherDashboard", "renderTeacherTests", "renderTestByCode",
 ];
 const NAV_UNTRACKED = new Set([
   "showPage", "startLiveScan", "renderSkeleton", "renderWithCache", "renderFullQuizQuestion", "renderKeyQuizQuestion",
@@ -2605,9 +2605,7 @@ async function renderTeacherToday() {
    «Do'konim» (/api/teacher/bundles) — o'qituvchi to'plam tuzadi, narx qo'yadi, sotuvini ko'radi. */
 
 async function openTestByCode(code) {
-  renderTestCodeSearch();
-  document.getElementById("test-code-input").value = code;
-  renderTestFound(await api(`/api/tests/${encodeURIComponent(code)}`));
+  await renderTestByCode(code);
 }
 
 function bundleCardHtml(item) {
@@ -2680,7 +2678,7 @@ async function renderMarket(subject = "") {
       "click",
       guarded(() => {
         const code = button.dataset.marketLive;
-        return withChannelGate(async () => renderTestFound(await api(`/api/tests/${encodeURIComponent(code)}`)));
+        return withChannelGate(() => renderTestByCode(code));
       })
     )
   );
@@ -3832,7 +3830,7 @@ function wireHomeBody(container) {
       const live = event.target.closest("[data-live-code]");
       if (live) {
         const code = live.dataset.liveCode;
-        return withChannelGate(async () => renderTestFound(await api(`/api/tests/${encodeURIComponent(code)}`)));
+        return withChannelGate(() => renderTestByCode(code));
       }
       const target = event.target.closest("[data-action]");
       if (target && HOME_ACTIONS[target.dataset.action]) await HOME_ACTIONS[target.dataset.action]();
@@ -3874,7 +3872,7 @@ let homeBannerTimer = null;
 
 const BANNER_ACTIONS = {
   test: (banner) =>
-    withChannelGate(async () => renderTestFound(await api(`/api/tests/${encodeURIComponent(banner.action_value)}`))),
+    withChannelGate(() => renderTestByCode(banner.action_value)),
   pro: async () => {
     if (!isTeacher) return showToast("Chittak Pro — o'qituvchilar uchun");
     return renderCreditPurchaseForm("subscription");
@@ -19637,13 +19635,36 @@ function renderTestCodeSearch() {
   );
 }
 
+/*
+  Bozor, bosh sahifa, banner, to'plam yoki havoladan ochilgan test: kod maydoni va «Qidirish» yo'q,
+  kod sarlavha yonida (bir bosishda nusxalanadi). Kodni o'zi kiritgan o'quvchi qidiruv sahifasida qoladi.
+*/
+const TEST_PAGE_HTML = `
+  <button class="back-button" data-action="student-home">←</button>
+  <div id="search-result"></div>
+`;
+
+async function renderTestByCode(code) {
+  const test = await api(`/api/tests/${encodeURIComponent(code)}`);
+  // showPage shu yerda: tarix (navLastRenderer) bu sahifani o'zi chizganini bilsin
+  showPage(TEST_PAGE_HTML);
+  wireTestPageBack();
+  renderTestFound(test);
+}
+
+function mountTestPage() {
+  showPage(TEST_PAGE_HTML);
+  wireTestPageBack();
+}
+
+function wireTestPageBack() {
+  document.querySelector('[data-action="student-home"]').addEventListener("click", guarded(renderStudentHome));
+}
+
 function renderTestFound(test) {
   // Obuna ekranidagi "←" kabi boshqa sahifadan chaqirilganda qidiruv sahifasi
   // yo'q bo'ladi — ilgari shu sabab "Cannot set properties of null" xatosi chiqardi.
-  if (!document.getElementById("search-result")) {
-    renderTestCodeSearch();
-    document.getElementById("test-code-input").value = test.code;
-  }
+  if (!document.getElementById("search-result")) mountTestPage();
 
   const priceLabel = test.essay_fee
     ? `Esse AI tekshiruvi — ${formatNumber(test.price)} so'm`
@@ -19685,7 +19706,10 @@ function renderTestFound(test) {
   document.getElementById("search-result").innerHTML = `
     <section class="hero-card test-found">
       <div class="hero-who">
-        <div class="hero-hello">${escapeHtml(test.title)}</div>
+        <div class="test-found-head">
+          <div class="hero-hello">${escapeHtml(test.title)}</div>
+          ${copyCodeChip(escapeHtml(test.code))}
+        </div>
         <div class="hero-chips">
           ${test.author_pro ? `<span class="hero-chip is-pro">⭐ Pro o'qituvchi</span>` : ""}
           ${test.subject ? `<span class="hero-chip">${escapeHtml(test.subject)}</span>` : ""}
@@ -19726,34 +19750,7 @@ function renderTestFound(test) {
 
   wireStudentCardPayment(test);
 
-  document.querySelectorAll("[data-test-pay]").forEach((button) => button.addEventListener(
-    "click",
-    guarded(async () => {
-      // Hisobdan to'lov darhol yechiladi — bexosdan bosilmasin
-      if (
-        button.dataset.testPay === "balance" &&
-        !(await askConfirm(`«${test.title}» uchun hisobingizdan ${formatNumber(test.price)} so'm yechilsinmi?`))
-      )
-        return;
-      const payment = await api(`/api/tests/${test.code}/pay?provider=${button.dataset.testPay}`, { method: "POST", body: {} });
-
-      if (payment.paid) {
-        if (button.dataset.testPay === "balance") showToast("✅ Hisobdan to'landi");
-        renderTestFound(await api(`/api/tests/${test.code}`));
-        return;
-      }
-
-      // Payme'ning to'lov sahifasi ochiladi. To'lov o'tgani Payme'ning
-      // webhook'i orqali serverga keladi, shuning uchun o'quvchi qaytib
-      // kelganda "To'lovni tekshirish" tugmasi bilan holatni yangilaydi.
-      openExternalLink(payment.checkout_url);
-      showToast("💳 To'lov sahifasi ochildi. To'lagach, \"To'lovni tekshirish\" ni bosing");
-    })
-  ));
-
-  document.getElementById("test-wallet-topup")?.addEventListener("click", () =>
-    openWalletTopUp(test.payment_providers, `«${escapeHtml(test.title)}» — ${formatNumber(test.price)} so'm. To'lov o'tgach hisobdan to'laysiz`)
-  );
+  document.getElementById("test-pay-button")?.addEventListener("click", () => openTestPaySheet(test));
 
   document.getElementById("recheck-payment-button")?.addEventListener(
     "click",
@@ -19767,6 +19764,55 @@ function renderTestFound(test) {
       renderTestFound(fresh);
     })
   );
+}
+
+// «To'lash» oynasi: hisobdagi puldan yoki Payme / Click orqali (Pro/token «To'lash» oynasi kabi)
+function openTestPaySheet(test) {
+  const providers = test.payment_providers || [];
+  const wallet = test.wallet_balance;
+  const hasWallet = wallet !== null && wallet !== undefined;
+  const enough = hasWallet && wallet >= test.price;
+  const { sheet, close } = openSheet(`
+    <div class="broadcast-sheet">
+      <h3>To'lov usuli</h3>
+      <p class="subtitle">«${escapeHtml(test.title)}» — <b>${formatNumber(test.price)} so'm</b></p>
+      ${
+        hasWallet
+          ? `<button class="btn ${enough ? "" : "btn-ghost"}" data-test-pay="balance" ${enough ? "" : "disabled"} style="margin-top:10px">
+               💰 Hisobimdagi puldan to'lash<br><small>Hisobingizda: ${formatNumber(wallet)} so'm</small>
+             </button>
+             ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(test.price - wallet)} so'm</b> kerak.</p>`}`
+          : ""
+      }
+      ${providers
+        .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-test-pay="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+        .join("")}
+      <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+    </div>`);
+
+  sheet.querySelectorAll("[data-test-pay]").forEach((button) => button.addEventListener(
+    "click",
+    guarded(async () => {
+      const method = button.dataset.testPay;
+      // Hisobdan to'lov darhol yechiladi — bexosdan bosilmasin
+      if (method === "balance" && !(await askConfirm(`«${test.title}» uchun hisobingizdan ${formatNumber(test.price)} so'm yechilsinmi?`)))
+        return;
+      const payment = await api(`/api/tests/${test.code}/pay?provider=${method}`, { method: "POST", body: {} });
+      close();
+
+      if (payment.paid) {
+        if (method === "balance") showToast("✅ Hisobdan to'landi");
+        renderTestFound(await api(`/api/tests/${test.code}`));
+        return;
+      }
+
+      // Payme'ning to'lov sahifasi ochiladi. To'lov o'tgani Payme'ning
+      // webhook'i orqali serverga keladi, shuning uchun o'quvchi qaytib
+      // kelganda "To'lovni tekshirish" tugmasi bilan holatni yangilaydi.
+      openExternalLink(payment.checkout_url);
+      showToast("💳 To'lov sahifasi ochildi. To'lagach, \"To'lovni tekshirish\" ni bosing");
+    })
+  ));
 }
 
 /* ---------- Jonli test: sanoq, «Qatnashaman» ---------- */
@@ -19898,27 +19944,17 @@ function studentPaymentHtml(test) {
          </div>
        </div>`
     : "";
-  const providerButtons = (test.payment_providers || [])
-    .map(
-      (provider) =>
-        `<button class="btn btn-ghost" data-test-pay="${provider}">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali ${formatNumber(test.price)} so'm to'lash</button>`
-    )
-    .join("");
-  // Umumiy hisobdan to'lash (o'qituvchi o'quvchi rejimida bo'lsa ham — o'sha bitta hisob)
+  // Payme / Click va umumiy hisob (o'qituvchi o'quvchi rejimida bo'lsa ham — o'sha bitta hisob):
+  // bitta «To'lash» tugmasi, usul oynada tanlanadi (openTestPaySheet)
+  const providers = test.payment_providers || [];
   const wallet = test.wallet_balance;
-  const balanceButton =
-    wallet === null || wallet === undefined
-      ? ""
-      : wallet >= test.price
-        ? `<button class="btn" data-test-pay="balance">💰 Hisobdan ${formatNumber(test.price)} so'm to'lash</button>
-           <p class="subtitle" style="margin:-4px 4px 8px;font-size:12px">Hisobingizda: ${formatNumber(wallet)} so'm</p>`
-        : `<p class="subtitle" style="margin:0 4px 8px;font-size:12px">Hisobingizda ${formatNumber(wallet)} so'm — hisobdan to'lashga yetmaydi${
-            test.payment_providers?.length
-              ? ` · <button type="button" class="link-button" id="test-wallet-topup" style="font-size:12px;color:var(--b-green, #a3e635)">＋ To'ldirish</button>`
-              : ""
-          }</p>`;
+  const walletEnough = wallet !== null && wallet !== undefined && wallet >= test.price;
+  const payButton =
+    providers.length || walletEnough
+      ? `<button class="btn" id="test-pay-button">💳 To'lash — ${formatNumber(test.price)} so'm</button>`
+      : "";
 
-  if (!cardBlock && !providerButtons && !balanceButton.includes("data-test-pay")) {
+  if (!cardBlock && !payButton) {
     return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme/Click ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
   }
   // Bepul test, lekin esseni AI tekshiradi va uning pulini o'quvchi to'laydi
@@ -19926,7 +19962,7 @@ function studentPaymentHtml(test) {
     ? `<p class="subtitle" style="margin:0 0 8px">🤖 Test bepul. ${formatNumber(test.price)} so'm — essengizni AI tekshirishi uchun
          (ball va izoh). Bir marta to'lanadi.</p>`
     : "";
-  return `${essayNote}${balanceButton}${cardBlock}${providerButtons}${providerButtons ? recheck : ""}`;
+  return `${essayNote}${payButton}${cardBlock}${providers.length ? recheck : ""}`;
 }
 
 function wireStudentCardPayment(test) {
@@ -29276,11 +29312,11 @@ async function openPendingSchoolInvite() {
     params.delete("test_code");
     const rest = params.toString();
     history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
-    renderTestCodeSearch();
-    document.getElementById("test-code-input").value = testCode;
     try {
-      renderTestFound(await api(`/api/tests/${encodeURIComponent(testCode)}`));
+      await renderTestByCode(testCode);
     } catch (error) {
+      renderTestCodeSearch();
+      document.getElementById("test-code-input").value = testCode;
       showToast(error.message || "Testni ochib bo'lmadi");
     }
     return;

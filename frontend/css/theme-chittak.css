@@ -4763,7 +4763,8 @@ html:root .hero-card .badge {
 }
 
 html:root .hero-chip.is-sun,
-html:root .hero-code-row .copy-code {
+html:root .hero-code-row .copy-code,
+html:root .test-found-head .copy-code {
   color: var(--b-ink);
   background: var(--b-lime);
 }
