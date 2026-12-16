@@ -736,6 +736,35 @@ def _merge_teacher_user_balances() -> None:
             logging.getLogger("backend").info("O'quvchi balansi o'qituvchi hisobiga ko'chirildi: %s ta, %s so'm", len(rows), moved)
 
 
+CREDITS_CAP = 1000
+CREDITS_CAP_KEY = "credits_cap_1000_done"  # bir marta bajarilganini va eski qiymatlarni saqlaydi
+CREDITS_CAP_SKIP_BUYERS = True  # token sotib olganlarga tegilmaydi
+
+
+def _cap_teacher_credits() -> None:
+    """
+    Bir martalik (2026-12): sovg'a token 8000 dan 1000 ga tushdi, mavjud o'qituvchilarning 1000 dan
+    ortiq tokeni ham 1000 ga tushiriladi. Eski qiymatlar AppSetting(CREDITS_CAP_KEY) ga JSON bo'lib
+    yoziladi: kerak bo'lsa qaytarish mumkin, ikkinchi marta ishga tushganda hech narsa qilinmaydi.
+    """
+
+    with SessionLocal() as db:
+        if db.get(AppSetting, CREDITS_CAP_KEY):
+            return
+        query = select(Teacher).where(Teacher.credits > CREDITS_CAP)
+        if CREDITS_CAP_SKIP_BUYERS:
+            buyers = select(CreditPurchase.teacher_id).where(
+                CreditPurchase.kind == "tokens", CreditPurchase.status == "paid", CreditPurchase.teacher_id.is_not(None))
+            query = query.where(Teacher.id.not_in(buyers))
+        teachers = db.scalars(query).all()
+        old = {str(t.id): t.credits for t in teachers}
+        for teacher in teachers:
+            teacher.credits = CREDITS_CAP
+        db.add(AppSetting(key=CREDITS_CAP_KEY, value=json.dumps(old)))
+        db.commit()
+        logging.getLogger("backend").info("Tokenlar %s ga tushirildi: %s ta o'qituvchi", CREDITS_CAP, len(old))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Server ishga tushganda botni va kunlik zaxira nusxa vazifasini ishga tushiradi."""
@@ -748,6 +777,10 @@ async def lifespan(app: FastAPI):
         _merge_teacher_user_balances()
     except Exception:
         logging.getLogger("backend").warning("O'quvchi balanslarini ko'chirib bo'lmadi", exc_info=True)
+    try:
+        _cap_teacher_credits()
+    except Exception:
+        logging.getLogger("backend").warning("Tokenlarni 1000 ga tushirib bo'lmadi", exc_info=True)
     try:
         logging.getLogger("backend").info("Server: %s", storage_report(_temp_dir()))
     except Exception:

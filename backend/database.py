@@ -79,7 +79,7 @@ PLATFORM_COMMISSION_PERCENT = int(os.getenv("PLATFORM_COMMISSION_PERCENT") or 20
 
 # Yangi o'qituvchi ro'yxatdan o'tganda beriladigan sovg'a tokenlar.
 # Har bir bepul test natijasi uchun 1 token sarflanadi.
-WELCOME_CREDITS = int(os.getenv("WELCOME_CREDITS") or 8000)
+WELCOME_CREDITS = int(os.getenv("WELCOME_CREDITS") or 1000)
 # Referal: taklif qilingan odam o'qituvchi bo'lsa, havola egasiga beriladigan token
 REFERRAL_CREDITS = int(os.getenv("REFERRAL_CREDITS") or 10)
 
