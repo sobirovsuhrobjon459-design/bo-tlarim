@@ -252,6 +252,7 @@ from .database import (
     TestVariant,
     VariantKeyIn,
     Teacher,
+    PupilSurveyIn,
     TeacherRegisterIn,
     Test,
     TestIn,
@@ -373,7 +374,10 @@ def _add_missing_columns() -> None:
                   "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE",
                   "xp": "INTEGER DEFAULT 0", "streak_freezes": "INTEGER DEFAULT 0", "streak_best": "INTEGER DEFAULT 0",
                   "league_tier": "INTEGER DEFAULT 0", "balance": "INTEGER DEFAULT 0",
-                  "ai_checks": "INTEGER DEFAULT 0"},
+                  "ai_checks": "INTEGER DEFAULT 0",
+                  # TRUE — ustun qo'shilganda mavjud foydalanuvchilarga birinchi kirish so'rovnomasi chiqmasin
+                  "survey_done": "BOOLEAN DEFAULT TRUE", "pupil_grade": "VARCHAR(20)",
+                  "pupil_goals": "VARCHAR(100)", "pupil_subjects": "VARCHAR(300)", "heard_from": "VARCHAR(20)"},
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP",
                      "subjects": "VARCHAR(300)", "workplace": "VARCHAR(20)", "goals": "VARCHAR(100)",
@@ -8283,7 +8287,23 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
         "author_percent": 100 - _commission_percent(db, teacher) if is_teacher else None,
         # Ro'yxatdan o'tishda tanlangan fanlar — test yaratishda birinchi taklif qilinadi
         "teacher_subjects": teacher_subjects(teacher),
+        # Birinchi kirish: so'rovnoma (o'qituvchi yoki o'quvchi) hali o'tilmagan
+        "needs_survey": not user.survey_done and not is_teacher,
     }
+
+
+@app.post("/api/me/survey")
+def save_pupil_survey(body: PupilSurveyIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Birinchi kirishda «O'quvchiman» deb so'rovnomani to'ldirgan foydalanuvchi javoblari."""
+
+    user.full_name = f"{body.first_name.strip()} {body.last_name.strip()}".strip()
+    user.pupil_grade = body.grade
+    user.pupil_goals = _join_survey(body.goals, 100)
+    user.pupil_subjects = _join_survey(body.subjects, 300)
+    user.heard_from = body.heard_from
+    user.survey_done = True
+    db.commit()
+    return {"ok": True, "full_name": user.full_name}
 
 
 @app.post("/api/me/name")
@@ -9627,6 +9647,9 @@ def register_teacher(
         raise HTTPException(status_code=400, detail="Siz allaqachon o'qituvchi sifatida ro'yxatdan o'tgansiz")
 
     user.full_name = f"{body.first_name.strip()} {body.last_name.strip()}".strip()
+    user.survey_done = True
+    if body.heard_from:
+        user.heard_from = body.heard_from
 
     # Yangi o'qituvchi darhol ishlay boshlashi uchun sovg'a tokenlar beriladi
     # (hisobini o'chirib, qayta ochgan odamga — yo'q)
@@ -26119,7 +26142,33 @@ def _signup_funnel(db: Session, since: datetime) -> dict:
         "users_with_attempt": count(select(func.count(func.distinct(Attempt.user_id))).where(
             Attempt.user_id.in_(new_user_ids), Attempt.status == "done")),
         "survey": _teacher_survey_stats(db, since),
+        "pupil_survey": _pupil_survey_stats(db, since),
     }
+
+
+def _pupil_survey_stats(db: Session, since: datetime) -> dict:
+    """Birinchi kirishda «O'quvchiman» deb so'rovnoma to'ldirganlar: sinf, maqsad, manba, fanlar."""
+
+    rows = db.execute(
+        select(User.pupil_grade, User.pupil_goals, User.pupil_subjects, User.heard_from).where(
+            User.created_at >= since, User.pupil_grade.is_not(None)
+        )
+    ).all()
+    result = {"answered": len(rows), "grade": {}, "goals": {}, "heard_from": {}, "subjects": {}}
+
+    def bump(key: str, value: str | None) -> None:
+        if value:
+            result[key][value] = result[key].get(value, 0) + 1
+
+    for grade, goals, subjects, heard_from in rows:
+        bump("grade", grade)
+        bump("heard_from", heard_from)
+        for goal in (goals or "").split(","):
+            bump("goals", goal)
+        for subject in (subjects or "").split(","):
+            bump("subjects", subject)
+    result["subjects"] = dict(sorted(result["subjects"].items(), key=lambda item: -item[1])[:8])
+    return result
 
 
 def _teacher_survey_stats(db: Session, since: datetime) -> dict:

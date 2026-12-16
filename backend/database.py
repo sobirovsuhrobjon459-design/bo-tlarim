@@ -161,6 +161,14 @@ class User(Base):
     balance: Mapped[int] = mapped_column(default=0)
     # AI ustoz paketidan qolgan tekshiruvlar soni: avval shu ishlatiladi, tugasa — balansdan narx yechiladi
     ai_checks: Mapped[int] = mapped_column(default=0)
+    # Birinchi kirishdagi so'rovnoma o'tildimi. Eski foydalanuvchilarga ustun qo'shilganda TRUE
+    # qo'yiladi (ularga so'rovnoma chiqmaydi), yangilarga — False
+    survey_done: Mapped[bool] = mapped_column(default=False)
+    # O'quvchi so'rovnomasi javoblari (vergul bilan); o'qituvchiniki — Teacher'da
+    pupil_grade: Mapped[str | None] = mapped_column(String(20), default=None)
+    pupil_goals: Mapped[str | None] = mapped_column(String(100), default=None)
+    pupil_subjects: Mapped[str | None] = mapped_column(String(300), default=None)
+    heard_from: Mapped[str | None] = mapped_column(String(20), default=None)
 
 
 def tg_fingerprint(tg_id: int) -> str:
@@ -2216,6 +2224,40 @@ TEACHER_GOALS = ("tests", "scan", "ai", "sell", "school")
 TEACHER_SOURCES = ("telegram", "colleague", "instagram", "youtube", "school", "other")
 
 
+PUPIL_GRADES = ("5-6", "7-8", "9", "10", "11", "graduate", "student")
+PUPIL_GOALS = ("certificate", "dtm", "school", "olympiad", "language")
+
+
+def clean_subject_list(items: list[str]) -> list[str]:
+    """Fan nomlari vergul bilan saqlanadi — vergul olib tashlanadi, takror va bo'shlar tushadi."""
+
+    seen = []
+    for item in items:
+        name = " ".join(str(item).replace(",", " ").split())[:40]
+        if name and name not in seen:
+            seen.append(name)
+    return seen
+
+
+class PupilSurveyIn(BaseModel):
+    """Birinchi kirishda o'quvchi so'rovnomasi: ism-familiya majburiy, qolgani tanlovlar."""
+
+    first_name: str = Field(min_length=2, max_length=100)
+    last_name: str = Field(min_length=2, max_length=100)
+    grade: str | None = None
+    goals: list[str] = Field(default_factory=list, max_length=len(PUPIL_GOALS))
+    subjects: list[str] = Field(default_factory=list, max_length=12)
+    heard_from: str | None = None
+
+    @model_validator(mode="after")
+    def clean_survey(self):
+        self.subjects = clean_subject_list(self.subjects)
+        self.grade = self.grade if self.grade in PUPIL_GRADES else None
+        self.goals = [goal for goal in PUPIL_GOALS if goal in self.goals]
+        self.heard_from = self.heard_from if self.heard_from in TEACHER_SOURCES else None
+        return self
+
+
 class TeacherRegisterIn(BaseModel):
     """O'qituvchi sifatida ro'yxatdan o'tishda yuboriladi — parol kerak emas.
     Ism-familiyadan boshqa so'rovnoma javoblari ixtiyoriy (o'tkazib yuborilsa — bo'sh)."""
@@ -2229,13 +2271,7 @@ class TeacherRegisterIn(BaseModel):
 
     @model_validator(mode="after")
     def clean_survey(self):
-        # Fan nomi vergul bilan saqlanadi — vergul olib tashlanadi, takror va bo'shlar tushadi
-        seen = []
-        for item in self.subjects:
-            name = " ".join(str(item).replace(",", " ").split())[:40]
-            if name and name not in seen:
-                seen.append(name)
-        self.subjects = seen
+        self.subjects = clean_subject_list(self.subjects)
         # Noma'lum tanlov xato emas — shunchaki saqlanmaydi (eski ilova yoki o'zgargan ro'yxat)
         self.workplace = self.workplace if self.workplace in TEACHER_WORKPLACES else None
         self.goals = [goal for goal in TEACHER_GOALS if goal in self.goals]
