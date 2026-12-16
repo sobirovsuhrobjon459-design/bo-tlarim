@@ -29252,9 +29252,9 @@ async function deliverPdf(basePath, fileName, sentMessage) {
   link.click();
 }
 
-/* ---------- 🧑‍🏫 Yordamchi «doska»: bo'limga birinchi kirganda tanishtiradi ----------
-  Ekran yashil sinf doskasiga aylanadi, Chittak qushi bo'r bilan kerakli tugmani o'rab chizadi,
-  strelka chizadi va qo'lyozmada tushuntiradi. Har bo'lim (GUIDES) bir marta ko'rsatiladi —
+/* ---------- 🧑‍🏫 Tanishtiruv: bo'limga birinchi kirganda tanishtiradi ----------
+  Ekran qorong'ilashadi, kerakli tugma yashil nurli ramka bilan ajratiladi, yonida oq bulutcha
+  (burchagida Chittak qushi) qisqa tushuntiradi. Har bo'lim (GUIDES) bir marta ko'rsatiladi —
   ko'rilgani shu qurilmada va Telegram CloudStorage'da (boshqa qurilmalarda ham) eslab qolinadi.
   Akkaunt sahifasidagi «Tanishtiruvni qayta ko'rish» hammasini qaytadan yoqadi.
   Sahifada yo'q yoki ko'rinmaydigan tugma (masalan kompyuterda yashirin menyu) qadami tashlab ketiladi.
@@ -29406,11 +29406,8 @@ function startGuide(id) {
   root.setAttribute("aria-live", "polite");
   root.innerHTML = `
     <div class="guide-spot"></div>
-    <svg class="guide-svg" aria-hidden="true"><defs><filter id="guide-chalk" x="-5%" y="-5%" width="110%" height="110%">
-      <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" result="noise"/>
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.6"/></filter></defs></svg>
-    <div class="guide-text"></div>
-    <div class="guide-bird"><div class="guide-bird-face"><img src="/img/splash-bird.png" alt=""></div></div>`;
+    <div class="guide-ring" aria-hidden="true"></div>
+    <div class="guide-tip"></div>`;
   document.body.appendChild(root);
   document.documentElement.classList.add("guide-open");
   guideState = {
@@ -29420,12 +29417,9 @@ function startGuide(id) {
     root,
     run: 0,
     spot: root.querySelector(".guide-spot"),
-    svg: root.querySelector(".guide-svg"),
-    text: root.querySelector(".guide-text"),
-    bird: root.querySelector(".guide-bird"),
-    birdX: window.innerWidth + 60,
+    ring: root.querySelector(".guide-ring"),
+    tip: root.querySelector(".guide-tip"),
   };
-  guideBirdAt(window.innerWidth + 60, window.innerHeight - 120);
   root.addEventListener("click", onGuideClick);
   window.addEventListener("resize", onGuideResize);
   document.addEventListener("keydown", onGuideKey);
@@ -29482,122 +29476,15 @@ function guideRelayout() {
   guideShowStep(true);
 }
 
-function guideBirdAt(x, y) {
-  const state = guideState;
-  if (!state) return;
-  if (Math.abs(x - state.birdX) > 1.5) state.bird.firstElementChild.style.transform = x < state.birdX ? "scaleX(-1)" : "";
-  state.birdX = x;
-  state.bird.style.left = `${x - 32}px`;
-  state.bird.style.top = `${y - 76}px`;
-}
-
-function guideDust(x, y) {
-  const dust = document.createElement("i");
-  dust.className = "guide-dust";
-  dust.style.left = `${x}px`;
-  dust.style.top = `${y}px`;
-  dust.style.setProperty("--dx", `${Math.random() * 16 - 8}px`);
-  dust.style.setProperty("--dy", `${14 + Math.random() * 22}px`);
-  guideState.root.appendChild(dust);
-  setTimeout(() => dust.remove(), 950);
-}
-
-function chalkSmooth(points) {
-  const f = (value) => value.toFixed(1);
-  let d = `M${f(points[0][0])} ${f(points[0][1])}`;
-  for (let k = 1; k < points.length - 1; k += 1) {
-    d += ` Q${f(points[k][0])} ${f(points[k][1])} ${f((points[k][0] + points[k + 1][0]) / 2)} ${f((points[k][1] + points[k + 1][1]) / 2)}`;
-  }
-  const last = points[points.length - 1];
-  return `${d} L${f(last[0])} ${f(last[1])}`;
-}
-
-// Qo'lda chizilgandek aylana: boshi va oxiri bir-birini ozgina o'tib ketadi
-function chalkEllipse(cx, cy, rx, ry) {
-  const points = [];
-  for (let k = 0; k <= 48; k += 1) {
-    const angle = -2.3 + (k / 48) * Math.PI * 2 * 1.13;
-    const wobble = 1 + Math.sin(k * 1.9) * 0.025 + (k / 48) * 0.07;
-    points.push([cx + Math.cos(angle) * rx * wobble, cy + Math.sin(angle) * ry * wobble]);
-  }
-  return chalkSmooth(points);
-}
-
-// Bo'r chizig'i: qush chiziq uchida «yozadi», bo'r changi to'kiladi. instant — darhol (oyna o'lchami o'zgarganda)
-function chalkStroke(d, duration, { bird = false, lime = false, instant = false } = {}) {
-  const state = guideState;
-  return new Promise((resolve) => {
-    const path = document.createElementNS(GUIDE_SVG_NS, "path");
-    path.setAttribute("d", d);
-    path.setAttribute("class", `guide-chalk${lime ? " is-lime" : ""}`);
-    state.svg.appendChild(path);
-    if (instant || reducedMotion() || !duration) {
-      if (bird) {
-        const end = path.getPointAtLength(path.getTotalLength());
-        guideBirdAt(end.x, end.y);
-      }
-      resolve();
-      return;
-    }
-    const length = path.getTotalLength();
-    const run = state.run;
-    path.style.strokeDasharray = length;
-    path.style.strokeDashoffset = length;
-    if (bird) state.bird.classList.add("is-writing");
-    let started = null;
-    let lastDust = 0;
-    const frame = (now) => {
-      if (guideState !== state || state.run !== run) return resolve();
-      if (started === null) started = now;
-      const progress = Math.min(1, (now - started) / duration);
-      const eased = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-      path.style.strokeDashoffset = length * (1 - eased);
-      const point = path.getPointAtLength(length * eased);
-      if (bird) guideBirdAt(point.x, point.y);
-      if (now - lastDust > 32 && progress < 1) {
-        lastDust = now;
-        guideDust(point.x, point.y);
-      }
-      if (progress < 1) requestAnimationFrame(frame);
-      else {
-        state.bird.classList.remove("is-writing");
-        resolve();
-      }
-    };
-    requestAnimationFrame(frame);
-  });
-}
-
 function guideWait(ms) {
   return new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : ms));
 }
 
-// Matn qo'lda yozilayotgandek chiqadi
-function guideType(node, text, instant) {
-  const state = guideState;
-  const run = state.run;
-  if (instant || reducedMotion()) {
-    node.textContent = text;
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    let shown = 0;
-    const timer = setInterval(() => {
-      if (guideState !== state || state.run !== run) {
-        clearInterval(timer);
-        resolve();
-        return;
-      }
-      shown += 2;
-      node.textContent = text.slice(0, shown);
-      if (shown >= text.length) {
-        clearInterval(timer);
-        resolve();
-      }
-    }, 24);
-  });
-}
-
+/*
+  Bir qadamni chizadi: kerakli element atrofida yashil nurli ramka, qolgan hammasi qorong'ilashadi,
+  tagida (joy bo'lmasa ustida) oq bulutcha — burchagida Chittak qushi, «2 / 6», matn va tugmalar.
+  Salom va yakun qadamlari (elementsiz) ekran o'rtasida chiqadi.
+*/
 async function guideShowStep(instant) {
   const state = guideState;
   if (!state) return;
@@ -29605,7 +29492,7 @@ async function guideShowStep(instant) {
   const run = state.run;
   const alive = () => guideState === state && state.run === run;
   if (!instant || !state.stepStart) state.stepStart = performance.now();
-  // Tugmalar qadam boshlanganidan kamida 3 soniya o'tgach chiqadi
+  // Tugmalar qadam boshlanganidan kamida 3 soniya o'tgach bosiladi
   const showFoot = async (foot) => {
     const left = GUIDE_MIN_STEP_MS - (performance.now() - state.stepStart);
     if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
@@ -29616,18 +29503,9 @@ async function guideShowStep(instant) {
   const vh = window.innerHeight;
   const pointSteps = state.steps.filter((item) => item.el);
   const isLast = state.index === state.steps.length - 1;
+  if (!instant) state.tip.classList.remove("is-on");
 
-  // Doska «artiladi»: eski chizgilar so'nadi
-  state.svg.querySelectorAll(".guide-chalk").forEach((path) => {
-    if (instant) path.remove();
-    else {
-      path.classList.add("is-erased");
-      setTimeout(() => path.remove(), 450);
-    }
-  });
-  state.text.classList.remove("is-on");
-
-  // Kerakli tugma ekranga kelsin (pastki menyu doim ko'rinadi)
+  // Kerakli element ekranga kelsin (pastki menyu doim ko'rinadi)
   let box = null;
   if (step.el) {
     const target = guideTargetVisible(step.el);
@@ -29642,133 +29520,93 @@ async function guideShowStep(instant) {
       if (!alive()) return;
     }
     const raw = target.getBoundingClientRect();
-    box = { left: raw.left - 6, top: raw.top - 6, width: raw.width + 12, height: raw.height + 12 };
-    Object.assign(state.spot.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+    // Yumaloq karta aynan o'z chegarasi bo'yicha ochiladi (atrofida oq sahifa foni ko'rinmasin);
+    // burchaksiz bloklarga ozgina joy qo'shilib, burchaklari yumaloqlanadi
+    const radius = parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0;
+    const pad = radius >= 10 ? 0 : 8;
+    const round = pad ? 18 : radius;
+    box = { left: raw.left - pad, top: raw.top - pad, width: raw.width + pad * 2, height: raw.height + pad * 2 };
+    Object.assign(state.spot.style, {
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+      borderRadius: `${round}px`,
+    });
+    const gap = 5;
+    Object.assign(state.ring.style, {
+      left: `${box.left - gap}px`,
+      top: `${box.top - gap}px`,
+      width: `${box.width + gap * 2}px`,
+      height: `${box.height + gap * 2}px`,
+      borderRadius: `${round + gap}px`,
+    });
+    state.ring.classList.add("is-on");
   } else {
     Object.assign(state.spot.style, { left: `${vw / 2}px`, top: `${vh / 2}px`, width: "0px", height: "0px" });
+    state.ring.classList.remove("is-on");
   }
 
-  // Matn bloki: avval to'liq matn bilan o'lchanadi, keyin joyiga qo'yiladi
-  const dots = step.el
-    ? `<span class="guide-dots">${pointSteps.map((item) => `<i class="${item === step ? "is-on" : ""}"></i>`).join("")}</span>`
+  // Bulutcha: avval o'lchanadi, keyin joyiga qo'yiladi
+  const stepNo = step.el ? pointSteps.indexOf(step) + 1 : 0;
+  const bars = step.el
+    ? `<span class="guide-bars">${pointSteps.map((item, k) => `<i class="${k < stepNo ? "is-on" : ""}"></i>`).join("")}</span>`
     : "";
   const backOrSkip =
     state.index > 0 && step.el && state.steps[state.index - 1].el
-      ? `<button type="button" class="guide-btn is-plain" data-guide="back">‹ ortga</button>`
+      ? `<button type="button" class="guide-btn is-plain" data-guide="back">Ortga</button>`
       : isLast
         ? ""
-        : `<button type="button" class="guide-btn is-plain" data-guide="skip">${step.hello ? "keyinroq" : "o'tkazish"}</button>`;
-  const nextText = step.hello ? "Boshladik →" : isLast ? (step.done ? "Ishni boshlash →" : "Tushunarli ✓") : "Keyingi →";
-  // Salom oynasida sarlavha ostiga to'lqin chiziladi: unga joy qoldiriladi
-  const hasWave = !step.el && !step.done;
-  state.text.className = `guide-text${step.el ? "" : " is-center"}${hasWave ? " is-wave" : ""}`;
-  state.text.innerHTML = `
+        : `<button type="button" class="guide-btn is-plain" data-guide="skip">${step.hello ? "Keyinroq" : "O'tkazish"}</button>`;
+  const nextText = step.hello ? "Boshladik" : isLast ? (step.done ? "Ishni boshlash" : "Tushunarli") : "Keyingi";
+  state.tip.className = `guide-tip${step.el ? "" : " is-center"}${instant ? " is-on" : ""}`;
+  state.tip.innerHTML = `
+    <div class="guide-avatar"><img src="/img/splash-bird.png" alt=""></div>
+    ${stepNo ? `<div class="guide-step">${stepNo} / ${pointSteps.length}</div>` : ""}
     <div class="guide-title">${escapeHtml(step.title)}</div>
     <div class="guide-body">${escapeHtml(step.text)}</div>
-    <div class="guide-foot">${dots}${backOrSkip}<button type="button" class="guide-btn is-main" data-guide="next">${nextText}</button></div>`;
-  const width = Math.min(420, vw - 36);
-  state.text.style.width = `${width}px`;
-  const textHeight = state.text.offsetHeight;
+    <div class="guide-foot${instant && performance.now() - state.stepStart >= GUIDE_MIN_STEP_MS ? " is-on" : ""}">${bars}${backOrSkip}<button type="button" class="guide-btn is-main" data-guide="next">${nextText}</button></div>`;
+  const width = Math.min(400, vw - 32);
+  state.tip.style.width = `${width}px`;
+  const height = state.tip.offsetHeight;
 
-  let plan;
-  if (!box) {
-    const top = Math.max(40, vh * 0.3);
-    const left = (vw - width) / 2;
-    const mid = vw / 2;
-    plan = { left, top };
-    if (step.done) {
-      const y = top - 30;
-      plan.main = chalkSmooth([[mid - 78, y - 60], [mid - 52, y - 30], [mid - 26, y - 4], [mid + 6, y - 48], [mid + 44, y - 96], [mid + 86, y - 142]]);
-      plan.lime = true;
-    } else {
-      // To'lqin sarlavha bilan matn orasidagi bo'shliqqa tushadi (o'lchab olinadi)
-      const titleEl = state.text.querySelector(".guide-title");
-      const y = top + titleEl.offsetTop + titleEl.offsetHeight + 15;
-      const wave = [];
-      for (let k = 0; k <= 30; k += 1) wave.push([mid - 120 + k * 8, y + Math.sin(k * 0.7) * 7]);
-      plan.main = chalkSmooth(wave);
-    }
-  } else {
+  let left = (vw - width) / 2;
+  let top;
+  if (box) {
     const cx = box.left + box.width / 2;
-    const cy = box.top + box.height / 2;
-    const rx = Math.min(vw / 2 - 6, box.width / 2 + 14);
-    const ry = box.height / 2 + 14;
-    const below = vh - (box.top + box.height) - 96 >= textHeight + 12 || box.top < vh / 2;
-    const top = below
-      ? Math.min(vh - textHeight - 12, box.top + box.height + 96)
-      : Math.max(12, box.top - 96 - textHeight);
-    const left = Math.max(18, Math.min(vw - width - 18, cx - width / 2));
-    const fromX = left + 46;
-    const fromY = below ? top - 8 : top + textHeight + 6;
-    const toX = rx > 90 ? cx - rx * 0.45 : cx;
-    const toY = below ? cy + ry + 2 : cy - ry - 2;
-    const bendX = (fromX + toX) / 2 - 46;
-    const bendY = (fromY + toY) / 2;
-    const angle = Math.atan2(toY - bendY, toX - bendX);
-    plan = {
-      left,
-      top,
-      main: chalkEllipse(cx, cy, rx, ry),
-      arrow: `M${fromX.toFixed(1)} ${fromY.toFixed(1)} Q${bendX.toFixed(1)} ${bendY.toFixed(1)} ${toX.toFixed(1)} ${toY.toFixed(1)}`,
-      heads: [-0.5, 0.5].map(
-        (turn) => `M${toX.toFixed(1)} ${toY.toFixed(1)} L${(toX - Math.cos(angle + turn) * 16).toFixed(1)} ${(toY - Math.sin(angle + turn) * 16).toFixed(1)}`
-      ),
-    };
+    left = Math.max(16, Math.min(vw - width - 16, cx - width / 2));
+    // Tagida joy bo'lsa — tagiga (qush rasmi uchun 30px), bo'lmasa — ustiga; ikkalasida ham yo'q bo'lsa kengrog'iga
+    const roomBelow = vh - (box.top + box.height) - 30;
+    const roomAbove = box.top - 20;
+    const below = roomBelow >= height + 12 || (roomAbove < height + 12 && roomBelow >= roomAbove);
+    top = below ? box.top + box.height + 30 : box.top - 20 - height;
+    top = Math.max(12, Math.min(vh - height - 12, top));
+    state.tip.classList.add(below ? "is-below" : "is-above");
+    // Uchburchak elementga qaraydi; tepada chap burchakda qush turadi — unga tegmasin
+    const arrowMin = below ? 96 : 28;
+    state.tip.style.setProperty("--arrow-x", `${Math.max(arrowMin, Math.min(width - 28, cx - left)) - 9}px`);
+  } else {
+    top = Math.max(48, (vh - height) / 2);
   }
-  Object.assign(state.text.style, { left: `${plan.left}px`, top: `${plan.top}px` });
-  // Chizib bo'lgach qush matnning o'ng yuqorisiga qo'nadi — ko'rsatilgan tugmani yopib turmasin
-  const rest = { x: Math.min(vw - 40, plan.left + width - 24), y: Math.max(84, plan.top + 4) };
-  const body = state.text.querySelector(".guide-body");
-  const title = state.text.querySelector(".guide-title");
-  const foot = state.text.querySelector(".guide-foot");
+  Object.assign(state.tip.style, { left: `${left}px`, top: `${top}px` });
+  const foot = state.tip.querySelector(".guide-foot");
 
   if (instant) {
-    await chalkStroke(plan.main, 0, { bird: true, lime: plan.lime, instant: true });
-    if (plan.arrow) await chalkStroke(plan.arrow, 0, { instant: true });
-    (plan.heads || []).forEach((head) => chalkStroke(head, 0, { instant: true }));
-    guideBirdAt(rest.x, rest.y);
-    state.text.classList.add("is-on");
     await showFoot(foot);
     return;
   }
-
-  // Qush chiziq boshiga uchib boradi, aylanani chizadi, keyin strelka va matn
-  body.textContent = "";
-  title.textContent = "";
-  await guideWait(state.index === 0 ? 300 : 480);
+  // Ramka yangi joyiga suzib borguncha kutiladi, keyin bulutcha chiqadi
+  await guideWait(state.index === 0 ? 250 : 380);
   if (!alive()) return;
-  const probe = document.createElementNS(GUIDE_SVG_NS, "path");
-  probe.setAttribute("d", plan.main);
-  state.svg.appendChild(probe);
-  const start = probe.getPointAtLength(0);
-  probe.remove();
-  state.bird.classList.add("is-gliding");
-  guideBirdAt(start.x, start.y);
-  await guideWait(680);
-  if (!alive()) return;
-  state.bird.classList.remove("is-gliding");
-  await chalkStroke(plan.main, 950, { bird: true, lime: plan.lime });
-  if (!alive()) return;
-  if (step.done) guideChalkConfetti();
-  if (plan.arrow) {
-    await chalkStroke(plan.arrow, 500, { bird: true });
-    if (!alive()) return;
-    plan.heads.forEach((head) => chalkStroke(head, 160));
-  }
-  state.bird.classList.add("is-gliding");
-  guideBirdAt(rest.x, rest.y);
-  setTimeout(() => alive() && state.bird.classList.remove("is-gliding"), 700);
-  state.text.classList.add("is-on");
-  await guideType(title, step.title);
-  if (!alive()) return;
-  await guideType(body, step.text);
-  if (!alive()) return;
+  state.tip.classList.add("is-on");
+  telegram?.HapticFeedback?.selectionChanged?.();
+  if (step.done) guideConfetti();
   await showFoot(foot);
 }
 
-function guideChalkConfetti() {
+function guideConfetti() {
   if (reducedMotion() || !guideState) return;
-  const colors = ["#f4f7ef", "#dcf7b0", "#ffffff", "#bfe6c9"];
+  const colors = ["#00a844", "#a8f063", "#ffffff", "#ffd54a"];
   for (let k = 0; k < 40; k += 1) {
     const piece = document.createElement("i");
     piece.className = "guide-confetti";
