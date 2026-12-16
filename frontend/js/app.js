@@ -3599,7 +3599,7 @@ function solverBodyHtml() {
 }
 
 /*
-  O'qituvchi o'quvchi rejimiga o'tishi mumkin (Akkaunt sahifasidan): bosh sahifa o'quvchi ko'rinishida ochiladi.
+  O'qituvchi o'quvchi rejimiga o'tishi mumkin (bosh sahifa tepasidagi tugmadan): bosh sahifa o'quvchi ko'rinishida ochiladi.
   Tanlov qurilmada eslab qolinadi — ilova qayta ochilganda ham shu rejim.
 */
 let pupilMode = (() => {
@@ -3631,6 +3631,15 @@ function pupilModeBarHtml() {
     </button>`;
 }
 
+// O'qituvchi bosh sahifasida ham xuddi shunday belgi: bir bosishda o'quvchi rejimiga o'tish
+function teacherModeBarHtml() {
+  return `
+    <button type="button" class="pupil-mode-bar is-teacher" data-action="enter-pupil-mode">
+      <span>🧑‍🏫 <b>O'qituvchi rejimi</b></span>
+      <em>O'quvchiga o'tish ›</em>
+    </button>`;
+}
+
 function homeBodyHtml() {
   if (!isTeacher) return solverBodyHtml();
   if (pupilMode) return pupilModeBarHtml() + solverBodyHtml();
@@ -3638,7 +3647,6 @@ function homeBodyHtml() {
   const quick = homeQuickActions(hasPlaces);
   const sections = [
     homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar, do'kon", 'data-action="teacher"'),
-    homeCard(ROLE_ICONS.student, "O'quvchi rejimi", "Bosh sahifa o'quvchi ko'rinishida: test kodi, natijalarim, AI ustoz", 'data-action="enter-pupil-mode"'),
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
@@ -3648,6 +3656,7 @@ function homeBodyHtml() {
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
   ];
   return `
+    ${teacherModeBarHtml()}
     ${solverCodeHtml()}
     ${homeQuickHtml(quick)}
     ${homeTodayBlockHtml(homeData)}
