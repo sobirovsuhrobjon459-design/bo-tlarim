@@ -20851,7 +20851,7 @@ function drawTeacherSurvey() {
   if (step === 1) {
     body = `
       <h2 class="ts-title">Sizni qanday tanishtiramiz?</h2>
-      <p class="subtitle">Natijalar, sertifikat va hisobotlarda shu ism chiqadi. Login va parol kerak emas.</p>
+      <p class="subtitle">Natijalar, sertifikat va hisobotlarda shu ism chiqadi.</p>
       ${state.firstName ? `<div class="ts-note">✈️ Telegram'dagi ismingizdan to'ldirdik, tekshirib ko'ring</div>` : ""}
       <label class="field-label" for="first-name-input">Ism</label>
       <input class="input" id="first-name-input" placeholder="Ism" autocomplete="given-name" value="${escapeHtml(state.firstName)}" />
@@ -21035,7 +21035,7 @@ function renderTeacherWelcome(result, state, subjects) {
       <span>Xush kelibsiz, ${escapeHtml(state.firstName)}!</span>
       ${
         credits
-          ? `<p>Sovg'a: <b>+${formatNumber(credits)}</b> token</p><small>Test yarating, hoziroq tekshirishni boshlang</small>`
+          ? `<p>Sovg'a: <b>+${formatNumber(credits)}</b> token</p><small>Test yarating va hoziroq tekshirishni boshlang</small>`
           : `<p>Siz endi <b>o'qituvchisiz</b></p>`
       }
     </div>
