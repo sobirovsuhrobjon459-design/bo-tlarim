@@ -1591,10 +1591,18 @@ function guarded(handler) {
     if (target) busyElements.add(target);
     const isButton = target instanceof HTMLButtonElement;
     if (isButton) target.disabled = true;
+    // Tinglovchi ro'yxat/menyu konteynerida turgan bo'lsa (chap menyu, tablar qatori), doiracha
+    // butun konteyner o'rtasida emas, ichidagi bosilgan tugma yoki kartada chiqadi
+    let marked = target;
+    const clicked = args[0]?.target;
+    if (target && clicked instanceof Element && clicked !== target) {
+      const inner = clicked.closest("button, a, [role='button'], .card");
+      if (inner && inner !== target && target.contains(inner)) marked = inner;
+    }
     let loading = false;
     const loaderTimer = setTimeout(() => {
       loading = true;
-      target?.classList.add("is-loading");
+      marked?.classList.add("is-loading");
       startTopLoader();
     }, 150);
 
@@ -1606,7 +1614,7 @@ function guarded(handler) {
     } finally {
       clearTimeout(loaderTimer);
       if (loading) {
-        target?.classList.remove("is-loading");
+        marked?.classList.remove("is-loading");
         stopTopLoader();
       }
       if (target) busyElements.delete(target);
