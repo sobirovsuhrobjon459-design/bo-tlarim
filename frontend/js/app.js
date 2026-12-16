@@ -3800,6 +3800,7 @@ function homeBodyHtml() {
 function drawHomeBody(container) {
   const typed = document.getElementById("home-code-input")?.value || "";
   container.innerHTML = homeBodyHtml();
+  placeHomeBanners(container);
   if (homeData?.live_tests?.length) startCountdowns();
   const input = document.getElementById("home-code-input");
   if (input) input.value = typed; // fonda yangilansa ham yozilgan kod o'chib ketmasin
@@ -3870,6 +3871,15 @@ async function refreshHomePlaces() {
 */
 const homeBannersCache = {};
 let homeBannerTimer = null;
+let homeBannerBox = null; // tana qayta chizilganda ham shu element (sanoq, aylanish) saqlanib qoladi
+
+// Asosiy ish (test kodi yoki «Yangi test yaratish») birinchi turadi, banner — uning ostida
+function placeHomeBanners(container) {
+  if (!homeBannerBox) return;
+  const first = container.firstElementChild;
+  if (first) first.after(homeBannerBox);
+  else container.prepend(homeBannerBox);
+}
 
 const BANNER_ACTIONS = {
   test: (banner) =>
@@ -3971,7 +3981,7 @@ function drawHomeBanners(box, banners) {
 }
 
 async function loadHomeBanners() {
-  const box = document.getElementById("home-banners");
+  const box = homeBannerBox;
   if (!box) return;
   const mode = homeBannerMode();
   if (homeBannersCache[mode]) drawHomeBanners(box, homeBannersCache[mode]);
@@ -4006,8 +4016,6 @@ function renderHome(userName, backendOk) {
       </button>
     </div>
 
-    <section id="home-banners" class="promo" aria-label="Yangiliklar va e'lonlar" hidden></section>
-
     <section id="home-body" class="home-body"></section>
 
     ${statusHtml}
@@ -4021,6 +4029,13 @@ function renderHome(userName, backendOk) {
   );
   // O'qituvchi akkauntida bosh sahifa — joriy rejim: chap menyuda «O'qituvchi» yoki «O'quvchi» yonadi
   renderWebSidebar(isTeacher ? (pupilMode ? "student" : "teacher") : "home", userName);
+
+  // Bannerlar bloki — bosh sahifa tanasida birinchi karta (test kodi / yangi test) ostida turadi
+  homeBannerBox = document.createElement("section");
+  homeBannerBox.id = "home-banners";
+  homeBannerBox.className = "promo";
+  homeBannerBox.hidden = true;
+  homeBannerBox.setAttribute("aria-label", "Yangiliklar va e'lonlar");
 
   // Eslangani darhol chiziladi, "Mening maktabim" yangisi fonda olinadi
   const body = document.getElementById("home-body");
