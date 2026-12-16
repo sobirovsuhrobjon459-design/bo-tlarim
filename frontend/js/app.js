@@ -2662,7 +2662,7 @@ async function renderMarket(subject = "") {
     }
     ${
       data.live_tests?.length
-        ? `<p class="section-label">🔴 JONLI TESTLAR</p>
+        ? `<p class="section-label">JONLI TESTLAR</p>
            <div class="market-list" style="margin-bottom:16px">${data.live_tests.map(marketLiveCardHtml).join("")}</div>
            <p class="section-label">TEST TO'PLAMLARI</p>`
         : ""
