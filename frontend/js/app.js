@@ -5785,6 +5785,14 @@ async function renderClassTasksTab(schoolClass) {
   if (!box || currentClass?.id !== schoolClass.id) return;
   box.innerHTML = `
     ${
+      data.can_create
+        ? `<div class="two-buttons" style="margin:0 0 12px">
+             <button class="btn" id="new-assignment-button" style="margin:0">＋ Yangi topshiriq</button>
+             <button class="btn btn-ghost" id="library-assignment-button" style="margin:0">📚 Oldingilardan</button>
+           </div>`
+        : ""
+    }
+    ${
       data.to_review
         ? `<button type="button" class="rq-banner" id="review-queue-button">
              <span class="rq-banner-count">${data.to_review}</span>
@@ -5816,10 +5824,7 @@ async function renderClassTasksTab(schoolClass) {
     }
     ${
       data.can_create
-        ? `<div class="two-buttons" style="margin-top:12px">
-             <button class="btn" id="new-assignment-button" style="margin:0">＋ Yangi topshiriq</button>
-             <button class="btn btn-ghost" id="library-assignment-button" style="margin:0">📚 Oldingilardan</button>
-           </div>`
+        ? ""
         : `<p class="subtitle" style="margin-top:10px">Topshiriqni shu fan o'qituvchisi, sinf kuratori yoki rahbariyat beradi.</p>`
     }`;
   box.querySelectorAll("[data-assignment]").forEach((button) =>
