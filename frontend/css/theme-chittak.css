@@ -2093,6 +2093,18 @@ button.tt-cell {
   box-shadow: 0 0 0 2px var(--ink);
 }
 
+/* Bo'lim yuklanayotganda aylanma belgi yozuv ustiga tushmasin: ikonka o'rnida aylanadi */
+.admin-tab.is-loading .ph {
+  visibility: hidden;
+}
+
+.admin-tab.is-loading::after {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  margin: -19px 0 0 -10px;
+}
+
 /* Segmentli tanlov: kulrang trek, tanlangani oq bo'lib ko'tariladi */
 .admin-seg {
   display: grid;
