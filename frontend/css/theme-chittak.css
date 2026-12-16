@@ -11350,6 +11350,15 @@ html:root .broadcast-sheet .btn[disabled]:hover {
   white-space: nowrap;
 }
 
+.pupil-mode-bar.is-teacher {
+  background: #e3f5ea;
+  border-color: #a7dcbc;
+}
+
+.pupil-mode-bar.is-teacher em {
+  color: #166534;
+}
+
 .pupil-chart .pupil-chart-empty {
   margin-top: 6px;
   font-size: 12.5px;
