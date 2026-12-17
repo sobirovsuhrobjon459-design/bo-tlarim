@@ -958,6 +958,112 @@ AUTOSAVE_SHED_AT = 40  # anyio ip havzasi (40) to'lganda — avtosaqlashlar kutm
 app.add_middleware(AutosaveLoadShedding, shed_at=AUTOSAVE_SHED_AT)
 
 
+class IdempotentRetry:
+    """
+    O'zgartiruvchi so'rovni (POST/PUT/PATCH/DELETE) xavfsiz qayta yuborish.
+
+    iPhone (Telegram ichida ham) bo'sh turgan eski ulanishni qayta ishlatadi; server uni
+    allaqachon yopgan bo'lsa, birinchi bosishda fetch "aloqa uzildi" bilan yiqiladi,
+    ikkinchisida o'tadi. Frontend endi har bir o'zgartiruvchi so'rovga X-Request-Id
+    beradi va tarmoq xatosida AYNAN SHU id bilan bir marta qayta yuboradi. Birinchi
+    so'rov serverga yetib, faqat javobi yo'qolgan bo'lsa — amal ikkinchi marta
+    bajarilmaydi: saqlangan javob qaytariladi (hali bajarilayotgan bo'lsa, tugashi kutiladi).
+    """
+
+    TTL_SECONDS = 600
+    MAX_ENTRIES = 5000
+    MAX_BODY = 512 * 1024
+    METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+    def __init__(self, app):
+        self.app = app
+        self.entries = {}  # kalit → {"done": Event, "at": vaqt, "who": hash, "start": .., "body": ..}
+
+    def _who(self, scope):
+        h = dict(scope.get("headers") or [])
+        raw = b"|".join(h.get(k, b"") for k in (b"x-init-data", b"x-app-session", b"x-pupil-session", b"x-dev-user", b"x-inst-kind"))
+        return hashlib.sha256(raw).hexdigest()
+
+    def _cleanup(self, now):
+        if len(self.entries) < self.MAX_ENTRIES:
+            return
+        for key in [k for k, e in self.entries.items() if now - e["at"] > self.TTL_SECONDS]:
+            self.entries.pop(key, None)
+        while len(self.entries) >= self.MAX_ENTRIES:
+            self.entries.pop(next(iter(self.entries)))
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in self.METHODS:
+            await self.app(scope, receive, send)
+            return
+        request_id = dict(scope.get("headers") or []).get(b"x-request-id", b"")
+        if not (8 <= len(request_id) <= 80) or not scope.get("path", "").startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        key = (scope["method"], scope["path"], request_id)
+        who = self._who(scope)
+        now = time.monotonic()
+        entry = self.entries.get(key)
+        if entry and now - entry["at"] > self.TTL_SECONDS:
+            self.entries.pop(key, None)
+            entry = None
+
+        if entry and entry["who"] == who:
+            # Takroriy so'rov: birinchisi tugashini kutib, uning javobini qaytaramiz
+            try:
+                await asyncio.wait_for(entry["done"].wait(), timeout=120)
+            except asyncio.TimeoutError:
+                pass
+            if entry.get("start") is not None:
+                start = dict(entry["start"])
+                start["headers"] = list(start.get("headers") or [])
+                await send(start)
+                await send({"type": "http.response.body", "body": entry["body"], "more_body": False})
+                return
+            if self.entries.get(key) is entry:
+                self.entries.pop(key, None)
+            # Birinchisining javobi saqlanmadi (server xatosi yoki juda katta) — oddiy bajariladi
+            await self.app(scope, receive, send)
+            return
+
+        self._cleanup(now)
+        entry = {"done": asyncio.Event(), "at": now, "who": who, "start": None, "body": b""}
+        self.entries[key] = entry
+        start_msg = None
+        chunks = []
+        size = 0
+        keep = True
+
+        async def capture(message):
+            nonlocal start_msg, size, keep
+            if message["type"] == "http.response.start":
+                start_msg = {**message, "headers": list(message.get("headers") or [])}
+            elif message["type"] == "http.response.body" and keep:
+                chunk = message.get("body", b"")
+                size += len(chunk)
+                if size > self.MAX_BODY:
+                    keep = False
+                    chunks.clear()
+                else:
+                    chunks.append(chunk)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, capture)
+        finally:
+            # 5xx javob saqlanmaydi: qayta urinish amalni yana bajarib ko'radi
+            if keep and start_msg is not None and start_msg.get("status", 500) < 500:
+                entry["start"] = start_msg
+                entry["body"] = b"".join(chunks)
+            else:
+                self.entries.pop(key, None)
+            entry["done"].set()
+
+
+app.add_middleware(IdempotentRetry)
+
+
 # Ta'lim muassasalari uch turda: xususiy maktab, o'quv markaz va to'garak.
 # Ilova qaysi bo'limda ekanini X-Inst-Kind sarlavhasida yuboradi; "maktabim" degan
 # hamma joy (_active_membership) shu turdagi a'zolikni oladi. Sarlavha yo'q — maktab.
