@@ -9118,6 +9118,82 @@ def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
     }
 
 
+def _certificate_background(width: int, height: int):
+    """Milliy sertifikat foni: markazi oqish, chetlari oltin; ustida oq «asanoha» (olti barg yulduz) to'ri,
+    o'ng yuqori va chap past burchakda yirik oq hoshiyali barglar, chetida oq qo'sh ramka.
+    Silliq chiqishi uchun ikki baravar katta chiziladi, keyin kichraytiriladi."""
+
+    import math
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    k = 2
+    w, h = width * k, height * k
+    edge, center = np.array([213, 189, 120], float), np.array([252, 248, 233], float)
+    ys, xs = np.mgrid[0:h, 0:w]
+    d = np.sqrt(((xs - w / 2) / (w * 0.66)) ** 2 + ((ys - h / 2) / (h * 0.66)) ** 2)
+    t = np.clip(d, 0, 1)[..., None] ** 1.5
+    image = Image.fromarray((center * (1 - t) + edge * t).astype("uint8"), "RGB")
+    draw = ImageDraw.Draw(image, "RGBA")
+    root3 = math.sqrt(3)
+
+    def lattice(a: float, pad: int):
+        """Uchburchak to'r: (yuqori uchburchaklar, past uchburchaklar) uchlari."""
+        row_h = a * root3 / 2
+        for j in range(-pad, int(h / row_h) + pad):
+            for i in range(-pad - j // 2 - 1, int(w / a) + pad + 1):
+                p = lambda di, dj: ((i + di) * a + (j + dj) * a / 2, (j + dj) * row_h)  # noqa: E731
+                yield p(0, 0), p(1, 0), p(0, 1)
+                yield p(1, 0), p(1, 1), p(0, 1)
+
+    # Mayda naqsh: har bir uchburchakning tomonlari va uchlaridan markazga chiziqlar
+    line = (255, 255, 255, 175)
+    for tri in lattice(31 * k, 2):
+        cx, cy = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
+        draw.polygon(tri, outline=line, width=k)
+        for p in tri:
+            draw.line([p, (cx, cy)], fill=line, width=k)
+
+    # Burchaklardagi yirik barglar (oltin ichi, qalin oq chet)
+    inner = 28 * k
+    reach = min(w, h) * 0.4
+    gold = (214, 189, 118, 255)
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    petals = ImageDraw.Draw(layer)
+
+    def petal(p, q):
+        length = math.dist(p, q)
+        nx, ny = -(q[1] - p[1]) / length, (q[0] - p[0]) / length
+        half = length * 0.22
+        side = [(p[0] + (q[0] - p[0]) * s + nx * half * math.sin(math.pi * s),
+                 p[1] + (q[1] - p[1]) * s + ny * half * math.sin(math.pi * s)) for s in np.linspace(0, 1, 24)]
+        other = [(p[0] + (q[0] - p[0]) * s - nx * half * math.sin(math.pi * s),
+                  p[1] + (q[1] - p[1]) * s - ny * half * math.sin(math.pi * s)) for s in np.linspace(1, 0, 24)]
+        petals.polygon(side + other, fill=gold, outline=(255, 255, 255, 255), width=5 * k)
+
+    big = 31 * k * 5
+    for tri in lattice(big, 2):
+        cx, cy = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
+        for p in tri:
+            for corner_x, corner_y, mirror in ((w, 0, False), (0, h, True)):
+                a = (w - p[0], p[1]) if not mirror else (p[0], h - p[1])
+                b = (w - cx, cy) if not mirror else (cx, h - cy)
+                du_a, du_b = abs(a[0] - corner_x) + abs(a[1] - corner_y), abs(b[0] - corner_x) + abs(b[1] - corner_y)
+                if du_a < reach and du_b < reach:
+                    petal(a, b)
+    clip = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(clip).rectangle([inner, inner, w - inner - 1, h - inner - 1], fill=255)
+    layer.putalpha(Image.fromarray(np.minimum(np.array(layer.getchannel("A")), np.array(clip))))
+    image.paste(layer, (0, 0), layer)
+
+    # Oq qo'sh ramka: tashqi ingichka, ichki qalin
+    draw.rectangle([12 * k, 12 * k, w - 12 * k - 1, h - 12 * k - 1], outline="#ffffff", width=3 * k)
+    draw.rectangle([inner - 6 * k, inner - 6 * k, w - inner + 6 * k - 1, h - inner + 6 * k - 1],
+                   outline="#ffffff", width=6 * k)
+    return image.resize((width, height), Image.LANCZOS)
+
+
 def result_card_image(data: dict, size: str = "post", show_name: bool = True, show_rank: bool = True) -> bytes:
     """Natija kartasi (PNG) — Milliy sertifikat ko'rinishida: och sariq fon, burchaklarda oltin naqsh, markazda
     Chittak belgisi, chap tomonda yorliqlar, o'ngda qalin qiymatlar, pastda sana va chittak.uz ga QR kod.
@@ -9136,43 +9212,8 @@ def result_card_image(data: dict, size: str = "post", show_name: bool = True, sh
         except OSError:
             return ImageFont.load_default()
 
-    image = Image.new("RGB", (width, height), paper)
+    image = _certificate_background(width, height)
     draw = ImageDraw.Draw(image, "RGBA")
-
-    # Fon: mayda romb to'r (sertifikatdagi himoya naqshidek), juda och
-    step = 36
-    for offset in range(-height, width + height, step):
-        draw.line([offset, 0, offset + height, height], fill=gold + (34,), width=1)
-        draw.line([offset, height, offset + height, 0], fill=gold + (34,), width=1)
-
-    # Burchaklar: oltin «kub» olti burchaklar (o'ng yuqori va chap past)
-    import math
-
-    def cube(cx: float, cy: float, r: float):
-        points = [(cx + r * math.cos(math.radians(90 + 60 * k)), cy - r * math.sin(math.radians(90 + 60 * k)))
-                  for k in range(6)]
-        center = (cx, cy)
-        shades = (gold + (110,), gold + (60,), gold_dark + (85,))
-        for index, (a, b, c) in enumerate(((0, 1, 2), (2, 3, 4), (4, 5, 0))):
-            draw.polygon([center, points[a], points[b], points[c]], fill=shades[index])
-        draw.polygon(points, outline=(255, 250, 230, 255), width=2)
-        for k in (0, 2, 4):
-            draw.line([center, points[k]], fill=(255, 250, 230, 255), width=2)
-
-    corner = min(width, height) * 0.3
-    r = corner / 6
-    dx, dy = r * math.sqrt(3), r * 1.5
-    for row in range(-1, int(corner / dy) + 3):
-        for col in range(-1, int(corner / dx) + 3):
-            x = col * dx + (dx / 2 if row % 2 else 0)
-            y = row * dy
-            if x + y < corner:  # burchakdan uchburchak bo'ylab
-                cube(width - x, y, r)
-                cube(x, height - y, r)
-
-    # Ramka: tashqi qalin va ichki ingichka oltin chiziq
-    draw.rectangle([18, 18, width - 19, height - 19], outline=gold + (255,), width=5)
-    draw.rectangle([34, 34, width - 35, height - 35], outline=gold + (200,), width=2)
 
     pad = 96
     room = width - 2 * pad
