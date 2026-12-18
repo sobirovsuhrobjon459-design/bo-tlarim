@@ -5249,7 +5249,7 @@ def test_test_hammaga_elon_qilinadi():
     main.WEBAPP_URL = "https://example.com"  # «Testni ochish» tugmasi .env'siz ham chiqsin (Render, toza kompyuter)
     main._start_broadcast = started.append
     main._telegram_send_message = lambda chat_id, text, markup=None, parse_mode=None: sent.append((chat_id, text, markup)) or True
-    main._telegram_send_status = lambda chat_id, text, markup=None, parse_mode=None: sent.append((chat_id, text, markup)) or (200, "")
+    main._telegram_send_status = lambda chat_id, text, markup=None, parse_mode=None, **_: sent.append((chat_id, text, markup)) or (200, "")
     try:
         url = f"/api/teacher/tests/{created['id']}/broadcast"
         assert client.post(url, json={}, headers=as_user(901)).status_code in (403, 404)  # boshqa odam
@@ -5275,7 +5275,7 @@ def test_test_hammaga_elon_qilinadi():
         client.get("/api/me", headers=as_user(903))
         attempts = []
 
-        def picky(chat_id, text, markup=None, parse_mode=None):
+        def picky(chat_id, text, markup=None, parse_mode=None, **_):
             attempts.append((chat_id, "tg://user" in text, markup is not None))
             if chat_id == 901:
                 return 400, '{"description":"Bad Request: chat not found"}'

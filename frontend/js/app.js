@@ -47,7 +47,36 @@ function setAppSession(value) {
   } catch (_) {
     /* xotira yopiq */
   }
+  syncPushToken();
 }
+
+/*
+  Push xabarlar (faqat ilovada): ilova Firebase tokenini window.chittakPushToken'ga yozib,
+  "chittak-push-token" hodisasini chiqaradi. Token shu telefondagi seanslarga yoziladi —
+  Telegram orqali kirgan seans va maktab o'quvchisi (farzandlar) seanslari. Kirish/chiqishda qayta yoziladi.
+*/
+let pushSyncTimer = 0;
+function syncPushToken() {
+  if (!IN_APP) return;
+  clearTimeout(pushSyncTimer);
+  pushSyncTimer = setTimeout(() => {
+    const token = window.chittakPushToken;
+    if (!token) return;
+    const pupilTokens = [pupilSession, ...pupilChildren().map((child) => child.token)].filter(Boolean);
+    const headers = { "Content-Type": "application/json" };
+    if (appSession) headers["X-App-Session"] = appSession;
+    fetch("/api/push/sync", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        token,
+        platform: window.chittakPushPlatform || "android",
+        pupil_sessions: [...new Set(pupilTokens)].slice(0, 10),
+      }),
+    }).catch(() => {});
+  }, 800);
+}
+window.addEventListener("chittak-push-token", syncPushToken);
 
 // Har bir so'rov uchun kimligini bildiruvchi header'lar
 function authHeaders() {
@@ -10139,6 +10168,7 @@ function savePupilChildren(list) {
   } catch (_) {
     /* xotira yopiq */
   }
+  syncPushToken();
 }
 
 function rememberPupilChild(token, info = {}) {
@@ -10164,6 +10194,7 @@ function setPupilSession(value) {
   } catch (_) {
     /* xotira yopiq */
   }
+  syncPushToken();
 }
 
 /* --- 💳 Online to'lov (ota-ona): oylarni tanlaydi → maktabning o'z Payme/Click kassasi sahifasi --- */

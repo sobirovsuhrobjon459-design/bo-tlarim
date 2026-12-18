@@ -65,7 +65,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import String, and_, case, cast, delete, distinct, event, func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session, defer, object_session, selectinload
 
-from . import keymath
+from . import keymath, push
 from .barcode import BAR_HEIGHT as BARCODE_HEIGHT, MODULE as BARCODE_MODULE, modules as barcode_modules
 from .barcode import parse_sheet_value, sheet_value as barcode_value
 from .memory import MEMORY_WARN_MB, limit_malloc_arenas, release_memory, rss_mb, storage_report
@@ -280,6 +280,8 @@ from .database import (
     TuitionOrder,
     PupilNotifyPrefsIn,
     PupilSession,
+    PushDevice,
+    PushSyncIn,
     PupilTelegram,
     PupilTelegramLink,
     PupilWord,
@@ -8108,17 +8110,24 @@ _notice_worker_lock = threading.Lock()
 _notice_worker: threading.Thread | None = None
 
 
-def _telegram_send_message(chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = None) -> bool:
+def _telegram_send_message(chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = None,
+                           push_too: bool = True) -> bool:
     """sendMessage: 429 bo'lsa — Telegram aytgan vaqtcha kutib qayta urinadi. Yetkazilsa True."""
 
-    return _telegram_send_status(chat_id, text, reply_markup, parse_mode)[0] == 200
+    extra = {} if push_too else {"push_too": False}  # testlardagi almashtirilgan funksiyalar ham ishlasin
+    return _telegram_send_status(chat_id, text, reply_markup, parse_mode, **extra)[0] == 200
 
 
 def _telegram_send_status(
-    chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = None
+    chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = None, *, push_too: bool = True
 ) -> tuple[int, str]:
-    """sendMessage: Telegram javobining kodi va izohi (200 — yetkazildi, 0 — ulanib bo'lmadi)."""
+    """
+    sendMessage: Telegram javobining kodi va izohi (200 — yetkazildi, 0 — ulanib bo'lmadi).
+    push_too: shu odamning Android ilovasiga ham push ketadi (Telegram'ga yetmasa ham).
+    """
 
+    if push_too:
+        _push_to_chat(chat_id, text, parse_mode == "HTML")
     logger = logging.getLogger("backend")
     body = {"chat_id": chat_id, "text": text}
     if reply_markup:
@@ -9811,6 +9820,96 @@ def verify_app_login(token: str, body: AppLoginVerifyIn, db: Session = Depends(g
     return {"status": "ok", "session": session_token}
 
 
+# ---------- Android ilovaga push xabarlar (Firebase) ----------
+# Ilova FCM tokenini oladi va sayt (WebView) uni POST /api/push/sync bilan shu telefondagi seanslarga
+# yozadi: Telegram orqali kirgan foydalanuvchi (X-App-Session) va maktab o'quvchisi seanslari.
+# Bot yuboradigan xabarlar shu odamning ilovasiga push bo'lib ham boradi — Telegram'i yo'q yoki botni
+# bloklagan odam ham xabarni oladi. FIREBASE_SERVICE_ACCOUNT bo'lmasa, push o'chiq (qarang: backend/push.py).
+
+
+@app.post("/api/push/sync")
+def sync_push_device(body: PushSyncIn, x_app_session: str = Header(default=""), db: Session = Depends(get_db)):
+    """Tokenning eski yozuvlari o'chadi va hozirgi faol seanslarga qayta yoziladi (chiqilgan seans — tushib qoladi)."""
+
+    token = body.token.strip()
+    db.execute(delete(PushDevice).where(PushDevice.token == token))
+    platform = body.platform.strip().lower()[:10] or "android"
+    rows = []
+    if x_app_session:
+        session_id = db.scalar(select(AppSession.id).where(
+            AppSession.token_hash == app_session_hash(x_app_session), AppSession.revoked_at.is_(None)))
+        if session_id:
+            rows.append(PushDevice(token=token, platform=platform, app_session_id=session_id))
+    hashes = {_pupil_token_hash(item) for item in body.pupil_sessions if item}
+    if hashes:
+        for session_id in db.scalars(select(PupilSession.id).where(
+                PupilSession.token_hash.in_(hashes), PupilSession.revoked_at.is_(None))):
+            rows.append(PushDevice(token=token, platform=platform, pupil_session_id=session_id))
+    db.add_all(rows)
+    db.commit()
+    return {"ok": True, "targets": len(rows), "enabled": push.enabled()}
+
+
+def _push_tokens_for_chat(db: Session, chat_id: int) -> list[str]:
+    return list(db.scalars(
+        select(PushDevice.token).distinct()
+        .join(AppSession, AppSession.id == PushDevice.app_session_id)
+        .join(User, User.id == AppSession.user_id)
+        .where(User.tg_id == chat_id, AppSession.revoked_at.is_(None))
+    ))
+
+
+def _push_tokens_for_pupils(db: Session, account_ids: list[int]) -> dict[int, list[str]]:
+    """O'quvchi akkaunti → uning faol seansi yozilgan telefonlar tokenlari."""
+
+    tokens: dict[int, list[str]] = {}
+    if not account_ids or not push.enabled():
+        return tokens
+    for account_id, token in db.execute(
+        select(PupilSession.account_id, PushDevice.token)
+        .join(PupilSession, PupilSession.id == PushDevice.pupil_session_id)
+        .where(PupilSession.account_id.in_(account_ids), PupilSession.revoked_at.is_(None))
+    ):
+        if token not in tokens.setdefault(account_id, []):
+            tokens[account_id].append(token)
+    return tokens
+
+
+def _push_send(messages: list[tuple[list[str], str, str]]) -> None:
+    """messages: (tokenlar, sarlavha, matn). O'chib ketgan tokenlar bazadan o'chiriladi."""
+
+    dead: list[str] = []
+    for tokens, title, text in messages:
+        dead += push.send(tokens, text, title=title)
+    if dead:
+        with SessionLocal() as db:
+            db.execute(delete(PushDevice).where(PushDevice.token.in_(dead)))
+            db.commit()
+
+
+def _push_dispatch(messages: list[tuple[list[str], str, str]]) -> None:
+    if messages:
+        threading.Thread(target=_push_send, args=(messages,), daemon=True).start()
+
+
+def _push_to_chat_now(chat_id: int, text: str, html_mode: bool) -> None:
+    try:
+        with SessionLocal() as db:
+            tokens = _push_tokens_for_chat(db, chat_id)
+        if tokens:
+            _push_send([(tokens, push.TITLE, push.plain_text(text, html_mode))])
+    except Exception:
+        logging.getLogger("backend").warning("Push yuborilmadi", exc_info=True)
+
+
+def _push_to_chat(chat_id: int | None, text: str, html_mode: bool = False) -> None:
+    """Telegram foydalanuvchisiga (tg_id) bot xabari bilan birga — ilovasiga push. Fonda, xatosi jarayonni to'xtatmaydi."""
+
+    if not chat_id or chat_id <= 0 or not text or not push.enabled():
+        return
+    threading.Thread(target=_push_to_chat_now, args=(chat_id, text, html_mode), daemon=True).start()
+
+
 # ---------- Google Play tekshiruvchisi uchun sinov akkaunti ----------
 # Tekshiruvchida Telegram yo'q — u login/parol bilan alohida demo akkauntga kiradi.
 # Kodda faqat parolning izi (sha256) saqlanadi. Demo akkauntning Telegram ID'si
@@ -10505,6 +10604,7 @@ def _send_receipt_photo(admin_id: int, purchase: CreditPurchase, teacher: Teache
 def _notify_teacher(teacher: Teacher, text: str) -> None:
     """O'qituvchiga bot orqali xabar yuboradi. Yuborilmasa ham jarayon to'xtamaydi."""
 
+    _push_to_chat(teacher.user.tg_id, text)
     try:
         httpx.post(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
@@ -10824,7 +10924,8 @@ def _run_broadcast(test_id: int) -> None:
     for chat_id in chat_ids:
         while True:
             text, buttons = variants[variant]
-            status, error = _telegram_send_status(chat_id, text, buttons, parse_mode="HTML")
+            # Reklama e'loni — faqat Telegram'da (push bilan bezor qilinmaydi)
+            status, error = _telegram_send_status(chat_id, text, buttons, parse_mode="HTML", push_too=False)
             # "chat not found" kabi xato faqat shu odamga tegishli — ko'rinishni o'zgartirmaymiz
             if status != 400 or "chat not found" in error.lower() or variant == len(variants) - 1:
                 break
@@ -14834,6 +14935,7 @@ def _remind_pending_payments(db: Session) -> int:
 
 def _notify_user(chat_id: int, text: str) -> None:
     """Bot orqali xabar. Yetmasa ham jarayon to'xtamaydi (masalan, botni bloklagan)."""
+    _push_to_chat(chat_id, text)
     try:
         httpx.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": chat_id, "text": text}, timeout=10)
     except Exception:
@@ -15623,6 +15725,7 @@ _code_requests: dict[tuple[int, int], float] = {}
 
 
 def _send_bot_text(chat_id: int, text: str) -> bool:
+    _push_to_chat(chat_id, text)
     if not BOT_TOKEN:
         return False
     try:
@@ -21985,17 +22088,21 @@ def _pupil_notify(db: Session, items: list[tuple[int, str, str, str]]) -> list[t
         for link in db.scalars(select(PupilTelegram).where(
                 PupilTelegram.account_id.in_([account.id for account in accounts.values()]))):
             links.setdefault(link.account_id, []).append(link)
-    if not links:
+    # Ilovada kirgan o'quvchi (Telegram'i bo'lmasa ham) — push oladi
+    push_tokens = _push_tokens_for_pupils(db, [account.id for account in accounts.values()])
+    reachable = set(links) | set(push_tokens)
+    if not reachable:
         return []
     sent = set(db.execute(
         select(PupilNotice.account_id, PupilNotice.kind, PupilNotice.ref)
-        .where(PupilNotice.account_id.in_(list(links)), PupilNotice.ref.in_({item[2][:60] for item in items}))
+        .where(PupilNotice.account_id.in_(list(reachable)), PupilNotice.ref.in_({item[2][:60] for item in items}))
     ).all())
     markup = _pupil_open_markup()
     messages = []
+    pushes: list[tuple[list[str], str, str]] = []
     for student_id, kind, ref, text in items:
         account = accounts.get(student_id)
-        if not account or account.id not in links or kind in _pupil_notice_off(account):
+        if not account or account.id not in reachable or kind in _pupil_notice_off(account):
             continue
         key = (account.id, kind, ref[:60])
         if key in sent:
@@ -22003,7 +22110,11 @@ def _pupil_notify(db: Session, items: list[tuple[int, str, str, str]]) -> list[t
         sent.add(key)
         db.add(PupilNotice(account_id=account.id, kind=kind, ref=ref[:60]))
         student = db.get(ClassStudent, student_id)
-        targets = links[account.id]
+        if account.id in push_tokens:
+            # Bir telefonda bir nechta farzand bo'lishi mumkin — sarlavhada kimniki ekani
+            name = _pupil_first_name(student.full_name) if student else ""
+            pushes.append((push_tokens[account.id], f"{push.TITLE} · {name}" if name else push.TITLE, push.plain_text(text)))
+        targets = links.get(account.id, [])
         if kind in PUPIL_PARENT_KINDS:
             targets = [link for link in targets if link.role == "parent"] or targets
         for link in targets:
@@ -22014,12 +22125,14 @@ def _pupil_notify(db: Session, items: list[tuple[int, str, str, str]]) -> list[t
     except IntegrityError:  # shu eslatmani boshqa so'rov hozirgina yozdi
         db.rollback()
         return []
+    _push_dispatch(pushes)
     return messages
 
 
 def _pupil_send(messages: list[tuple[int, str, dict | None]]) -> None:
     for chat_id, text, markup in messages:
-        _telegram_send_message(chat_id, text, markup)
+        # Push bu yerda emas: u o'quvchi seansi yozilgan telefonlarga _pupil_notify'da ketadi (ikki marta kelmasin)
+        _telegram_send_message(chat_id, text, markup, push_too=False)
         time.sleep(0.05)
 
 

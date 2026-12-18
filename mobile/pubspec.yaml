@@ -37,6 +37,9 @@ dependencies:
   flutter_inappwebview: ^6.1.5
   url_launcher: ^6.3.3
   permission_handler: 11.4.0
+  # Push xabarlar (Android): Firebase Cloud Messaging
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
