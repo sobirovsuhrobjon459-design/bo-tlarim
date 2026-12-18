@@ -3630,7 +3630,7 @@ function solverTodayHtml(data) {
     </div>`;
 }
 
-// «Bugun» bloki: seriya, takrorlash, liga va bugungi o'yin — bitta kartada (o'quvchi va o'qituvchi bosh sahifasida)
+// «Bugun» bloki: seriya, takrorlash, liga va bugungi o'yin — bitta kartada (faqat o'quvchi bosh sahifasida)
 function homeTodayBlockHtml(data) {
   if (!data?.streak && !data?.game) return "";
   return `
@@ -3805,7 +3805,6 @@ function homeBodyHtml() {
   return `
     ${teacherCreateHtml()}
     ${homeQuickHtml(quick)}
-    ${homeTodayBlockHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
     ${homePlacesHtml(homeData)}
