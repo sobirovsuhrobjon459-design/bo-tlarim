@@ -19488,11 +19488,11 @@ async function renderMyAttemptReview(attemptId) {
 }
 
 /* ---------- Natija kartasi ---------- */
-// O'quvchi natijasini rasm qilib ulashadi: storis / post / kvadrat, ism va o'rinni yashirish mumkin.
+// O'quvchi natijasini sertifikat (A4) rasmi qilib ulashadi, ism va o'rinni yashirish mumkin.
 // Rasmni server chizadi; «Telegramga» — bot rasmni o'quvchiga yuboradi (u yerdan uzatadi), «Saqlash» — yuklab olish.
 async function renderResultCard(attemptId) {
-  const options = { size: "post", name: true, rank: true };
-  const sizes = [["story", "Storis 9:16"], ["post", "Post 4:5"], ["square", "Kvadrat"]];
+  // Karta asl sertifikat kabi A4 o'lchamda — boshqa o'lcham tanlanmaydi
+  const options = { size: "a4", name: true, rank: true };
   const query = () => `size=${options.size}&name=${options.name}&rank=${options.rank}`;
 
   showPage(`
@@ -19504,10 +19504,7 @@ async function renderResultCard(attemptId) {
       </div>
     </div>
     <div style="display:flex;justify-content:center;margin:4px 0 14px">
-      <img id="result-card-image" alt="Natija kartasi" style="width:100%;max-width:340px;border-radius:20px;background:#0b1f2a;min-height:200px;box-shadow:0 10px 30px -12px rgba(11,31,42,.45)" />
-    </div>
-    <div class="tabs">
-      ${sizes.map(([key, label]) => `<button class="tab ${key === options.size ? "active" : ""}" data-card-size="${key}">${label}</button>`).join("")}
+      <img id="result-card-image" alt="Natija kartasi" style="width:100%;max-width:340px;border-radius:6px;background:#f8f0d8;min-height:200px;box-shadow:0 10px 30px -12px rgba(11,31,42,.45)" />
     </div>
     <div class="panel" style="margin-top:12px">
       <label class="setting-row" style="margin:0">
@@ -19540,16 +19537,6 @@ async function renderResultCard(attemptId) {
   };
 
   document.querySelector('[data-action="back"]').addEventListener("click", guarded(() => renderMyAttemptReview(attemptId)));
-  document.querySelectorAll("[data-card-size]").forEach((button) =>
-    button.addEventListener(
-      "click",
-      guarded(async () => {
-        options.size = button.dataset.cardSize;
-        document.querySelectorAll("[data-card-size]").forEach((item) => item.classList.toggle("active", item === button));
-        await refresh();
-      })
-    )
-  );
   document.getElementById("card-show-name").addEventListener("change", guarded(async (event) => {
     options.name = event.target.checked;
     await refresh();
@@ -19568,7 +19555,7 @@ async function renderResultCard(attemptId) {
   );
   document.getElementById("card-save-button").addEventListener(
     "click",
-    guarded(() => downloadFile(`/api/me/attempts/${attemptId}/card?${query()}`, `chittak-natija-${options.size}.png`))
+    guarded(() => downloadFile(`/api/me/attempts/${attemptId}/card?${query()}`, `chittak-sertifikat.png`))
   );
   await refresh();
 }

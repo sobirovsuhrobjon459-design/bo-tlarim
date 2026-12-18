@@ -9055,11 +9055,12 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
 
 
 # ---------- Natija kartasi: o'quvchi natijasini rasm qilib ulashadi ----------
-# Yakunlangan test natijasi — to'q fondagi karta (storis 9:16, post 4:5, kvadrat). Ism va o'rinni o'quvchi o'zi
+# Yakunlangan test natijasi — Milliy sertifikat ko'rinishidagi va o'lchamidagi (A4) karta. Ism va o'rinni o'quvchi o'zi
 # yashira oladi. Rasm serverda chiziladi: «Saqlash» — yuklab olish, «Telegramga» — bot o'quvchiga yuboradi,
 # o'quvchi uni do'stlariga yoki kanalga uzatadi.
 
-RESULT_CARD_SIZES = {"story": (1080, 1920), "post": (1080, 1350), "square": (1080, 1080)}
+# Asl sertifikat kabi A4 tik (210×297 mm). Eski «story/post/square» so'rovlari ham shu o'lchamni oladi.
+RESULT_CARD_SIZES = {"a4": (1240, 1754)}
 
 
 def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
@@ -9100,7 +9101,13 @@ def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
         "title": test.title,
         "subject": test.subject,
         "date": f"{local.day}-{MONTH_NAMES[local.month - 1].lower()}",
+        "date_full": local.strftime("%d.%m.%Y"),
+        # Sertifikat raqami: «CH» + yil + urinish raqami (sertifikatdagi «UZ26 1230980» kabi)
+        "number": f"CH{local.year % 100:02d} {attempt.id:07d}",
         "ball": row["ball"] if row else None,
+        "cert_percent": row["cert_percent"] if row else None,
+        "test_ball": row["test_ball"] if row else None,
+        "essay_ball": row["essay_ball"] if row else None,
         "grade": row["grade"] if row else None,
         "rank": row["rank"] if row else None,
         "participants": report["summary"]["participants"],
@@ -9112,106 +9119,271 @@ def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
     }
 
 
-def result_card_image(data: dict, size: str = "post", show_name: bool = True, show_rank: bool = True) -> bytes:
-    """Natija kartasi (PNG): to'q fon, burchakda yashil yorug'lik, katta ball, daraja, o'rin, ism va sayt."""
+def _certificate_background(width: int, height: int):
+    """Milliy sertifikat foni: markazi oqish, chetlari oltin; ustida oq «asanoha» (olti barg yulduz) to'ri,
+    o'ng yuqori va chap past burchakda yirik oq hoshiyali barglar, chetida oq qo'sh ramka.
+    Silliq chiqishi uchun ikki baravar katta chiziladi, keyin kichraytiriladi."""
 
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    import math
 
-    width, height = RESULT_CARD_SIZES.get(size, RESULT_CARD_SIZES["post"])
-    ink, lime, green, mute, white = "#0b1f2a", "#a8f063", "#00c853", "#c9d6dc", "#ffffff"
+    import numpy as np
+    from PIL import Image, ImageDraw
 
-    def font(bold: bool, px: int):
+    k = 2
+    w, h = width * k, height * k
+    edge, center = np.array([213, 189, 120], float), np.array([252, 248, 233], float)
+    ys, xs = np.mgrid[0:h, 0:w]
+    d = np.sqrt(((xs - w / 2) / (w * 0.66)) ** 2 + ((ys - h / 2) / (h * 0.66)) ** 2)
+    t = np.clip(d, 0, 1)[..., None] ** 1.5
+    image = Image.fromarray((center * (1 - t) + edge * t).astype("uint8"), "RGB")
+    draw = ImageDraw.Draw(image, "RGBA")
+    root3 = math.sqrt(3)
+
+    def lattice(a: float, pad: int):
+        """Uchburchak to'r: (yuqori uchburchaklar, past uchburchaklar) uchlari."""
+        row_h = a * root3 / 2
+        for j in range(-pad, int(h / row_h) + pad):
+            for i in range(-pad - j // 2 - 1, int(w / a) + pad + 1):
+                p = lambda di, dj: ((i + di) * a + (j + dj) * a / 2, (j + dj) * row_h)  # noqa: E731
+                yield p(0, 0), p(1, 0), p(0, 1)
+                yield p(1, 0), p(1, 1), p(0, 1)
+
+    # Mayda naqsh: har bir uchburchakning tomonlari va uchlaridan markazga chiziqlar
+    line = (255, 255, 255, 175)
+    for tri in lattice(31 * k, 2):
+        cx, cy = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
+        draw.polygon(tri, outline=line, width=k)
+        for p in tri:
+            draw.line([p, (cx, cy)], fill=line, width=k)
+
+    # Burchaklardagi yirik barglar (oltin ichi, qalin oq chet)
+    inner = 28 * k
+    reach = min(w, h) * 0.4
+    gold = (214, 189, 118, 255)
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    petals = ImageDraw.Draw(layer)
+
+    def petal(p, q):
+        length = math.dist(p, q)
+        nx, ny = -(q[1] - p[1]) / length, (q[0] - p[0]) / length
+        half = length * 0.22
+        side = [(p[0] + (q[0] - p[0]) * s + nx * half * math.sin(math.pi * s),
+                 p[1] + (q[1] - p[1]) * s + ny * half * math.sin(math.pi * s)) for s in np.linspace(0, 1, 24)]
+        other = [(p[0] + (q[0] - p[0]) * s - nx * half * math.sin(math.pi * s),
+                  p[1] + (q[1] - p[1]) * s - ny * half * math.sin(math.pi * s)) for s in np.linspace(1, 0, 24)]
+        petals.polygon(side + other, fill=gold, outline=(255, 255, 255, 255), width=5 * k)
+
+    big = 31 * k * 5
+    for tri in lattice(big, 2):
+        cx, cy = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
+        for p in tri:
+            for corner_x, corner_y, mirror in ((w, 0, False), (0, h, True)):
+                a = (w - p[0], p[1]) if not mirror else (p[0], h - p[1])
+                b = (w - cx, cy) if not mirror else (cx, h - cy)
+                du_a, du_b = abs(a[0] - corner_x) + abs(a[1] - corner_y), abs(b[0] - corner_x) + abs(b[1] - corner_y)
+                if du_a < reach and du_b < reach:
+                    petal(a, b)
+    clip = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(clip).rectangle([inner, inner, w - inner - 1, h - inner - 1], fill=255)
+    layer.putalpha(Image.fromarray(np.minimum(np.array(layer.getchannel("A")), np.array(clip))))
+    image.paste(layer, (0, 0), layer)
+
+    # Oq qo'sh ramka: tashqi ingichka, ichki qalin
+    draw.rectangle([12 * k, 12 * k, w - 12 * k - 1, h - 12 * k - 1], outline="#ffffff", width=3 * k)
+    draw.rectangle([inner - 6 * k, inner - 6 * k, w - inner + 6 * k - 1, h - inner + 6 * k - 1],
+                   outline="#ffffff", width=6 * k)
+    return image.resize((width, height), Image.LANCZOS)
+
+
+def result_card_image(data: dict, size: str = "a4", show_name: bool = True, show_rank: bool = True) -> bytes:
+    """Natija kartasi (PNG) — Milliy sertifikat ko'rinishida: och sariq fon, burchaklarda oltin naqsh, markazda
+    Chittak belgisi, chap tomonda yorliqlar, o'ngda qalin qiymatlar, pastda sana va chittak.uz ga QR kod.
+    Davlat gerbi va agentlik nomi ishlatilmaydi — bu Chittak natijasi."""
+
+    from PIL import Image, ImageDraw, ImageFont
+    from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
+
+    width, height = RESULT_CARD_SIZES.get(size, RESULT_CARD_SIZES["a4"])
+    paper, ink, gold, gold_dark, mute = "#f8f0d8", "#1b1a16", (196, 160, 72), (150, 116, 40), "#4a463c"
+
+    def font(bold: bool, px: float):
+        name = "DejaVuSerif-Bold.ttf" if bold else "DejaVuSerif.ttf"
         try:
-            return ImageFont.truetype(str(FONTS_DIR / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")), px)
+            return ImageFont.truetype(str(FONTS_DIR / name), max(10, int(px)))
         except OSError:
             return ImageFont.load_default()
 
-    image = Image.new("RGB", (width, height), ink)
-    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([width - 460, -360, width + 260, 360], fill=(0, 200, 83, 90))
-    image.paste(glow.filter(ImageFilter.GaussianBlur(60)), (0, 0), glow.filter(ImageFilter.GaussianBlur(60)))
+    image = _certificate_background(width, height)
     draw = ImageDraw.Draw(image, "RGBA")
-    pad = 80
+
+    pad = round(96 * width / 1080)
     room = width - 2 * pad
 
-    def fit(text: str, bold: bool, px: int, limit: float) -> tuple[str, object]:
-        """Matn sig'masa — avval shrift kichrayadi (60% gacha), keyin oxiri «…» bilan qisqaradi."""
+    def fit(text: str, bold: bool, px: float, limit: float):
         face = font(bold, px)
-        while draw.textlength(text, font=face) > limit and px > 24:
-            px = int(px * 0.92)
+        while draw.textlength(text, font=face) > limit and px > 18:
+            px *= 0.93
             face = font(bold, px)
         while text and draw.textlength(text, font=face) > limit:
             text = text[:-2].rstrip() + "…"
         return text, face
 
-    def chip(x: float, y: float, text: str, face, fill, color, right: bool = False) -> float:
-        w = draw.textlength(text, font=face) + 48
-        h = face.size + 30
-        left = x - w if right else x
-        draw.rounded_rectangle([left, y, left + w, y + h], radius=h / 2, fill=fill)
-        draw.text((left + 24, y + 13), text, font=face, fill=color)
-        return h
-
-    # Yuqori: logo + «Chittak», o'ngda test nomi
-    top = 210 if size == "story" else pad
-    try:
-        icon = Image.open(FRONTEND_DIR / "img" / "chittak-icon.png").convert("RGBA").resize((88, 88))
-        mask = Image.new("L", (88, 88), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, 87, 87], radius=24, fill=255)
-        image.paste(icon, (pad, top), mask)
-    except OSError:
-        draw.rounded_rectangle([pad, top, pad + 88, top + 88], radius=24, fill=lime)
-    draw.text((pad + 112, top + 14), "Chittak", font=font(True, 52), fill=white)
-    title, title_face = fit(data["title"] or "", True, 30, room - 400)
-    if title:
-        chip(width - pad, top + 14, title, title_face, (255, 255, 255, 30), white, right=True)
-
-    # Ball
-    y = top + 88 + (190 if size == "story" else 90 if size == "post" else 56)
-    draw.text((pad, y), f"{data['subject']} · {data['date']}", font=font(False, 38), fill=mute)
-    y += 62
+    # Ma'lumot qatorlari
+    name_parts = (data.get("name") or "").split()
+    first, last = (name_parts[0], " ".join(name_parts[1:])) if name_parts else ("", "")
     if data.get("ball") is not None:
-        big, unit = f"{float(data['ball']):.1f}".replace(".", ","), "ball"
+        score_big, score_unit = f"{float(data['ball']):.2f}", "ball"
     else:
-        big, unit = f"{round(data.get('percent') or 0)}%", "to'g'ri"
-    big_face = font(True, 240 if size != "square" else 200)
-    draw.text((pad - 8, y), big, font=big_face, fill=lime)
-    big_box = draw.textbbox((pad - 8, y), big, font=big_face)
-    draw.text((big_box[2] + 24, big_box[3] - 62), unit, font=font(True, 52), fill=white)
-    y = big_box[3] + 40
+        score_big, score_unit = f"{round(data.get('percent') or 0)}%", "to'g'ri"
+    percent = data.get("cert_percent") if data.get("cert_percent") is not None else data.get("percent")
+    main_rows = [("Fan:", data.get("subject") or "—"), ("Test:", data.get("title") or "—")]
+    if data.get("ball") is not None:
+        main_rows.append(("Umumiy to'plagan bali:", f"{float(data['ball']):.2f}"))
+    main_rows.append(("Foiz ko'rsatkichi:", f"{float(percent or 0):.2f} %"))
     if data.get("grade"):
-        y += chip(pad, y, f"{data['grade']} daraja", font(True, 40), lime, ink) + 44
-    else:
-        y += 20
-
-    # Ikki katak: o'rin va o'tgan natijadan farq (yo'q bo'lsa — to'g'ri javoblar)
-    tiles = []
+        main_rows.append(("Sertifikat darajasi:", str(data["grade"])))
     if show_rank and data.get("rank"):
-        tiles.append((f"{data['rank']} / {data['participants']}", "o'rin"))
-    if data.get("delta") is not None:
-        tiles.append((f"{data['delta']:+.1f}".replace(".", ","), "o'tgan natijadan"))
-    if len(tiles) < 2 and data.get("total"):
-        tiles.append((f"{data['correct']} / {data['total']}", "to'g'ri javob"))
-    gap, tile_h = 24, 150
-    tile_w = (room - gap) / 2
-    for index, (value, label) in enumerate(tiles[:2]):
-        x = pad + index * (tile_w + gap)
-        draw.rounded_rectangle([x, y, x + tile_w, y + tile_h], radius=40, fill=(255, 255, 255, 20))
-        value_text, value_face = fit(value, True, 60, tile_w - 64)
-        draw.text((x + 34, y + 22), value_text, font=value_face, fill=white)
-        draw.text((x + 34, y + 98), label, font=font(False, 32), fill=mute)
+        main_rows.append(("O'rin:", f"{data['rank']} / {data['participants']}"))
+    small_rows = []
+    if data.get("test_ball") is not None:
+        small_rows.append(("Test sinovi natijasi:", f"{float(data['test_ball']):.2f}"))
+        essay = data.get("essay_ball")
+        small_rows.append(("Yozma ish natijasi:", f"{float(essay):.1f}" if essay is not None else "tekshirilmoqda"))
+    if data.get("total"):
+        small_rows.append(("To'g'ri javoblar:", f"{data['correct']} / {data['total']}"))
+    person = [("Familiyasi:", last.upper()), ("Ismi:", first.upper())] if show_name and first else []
 
-    # Past: ism, sayt va shior
-    bottom = height - (260 if size == "story" else pad)
-    footer_top = bottom - (150 if show_name and data.get("name") else 60)
-    draw.line([pad, footer_top, width - pad, footer_top], fill=(255, 255, 255, 36), width=3)
-    if show_name and data.get("name"):
-        name, name_face = fit(data["name"], True, 50, room)
-        draw.text((pad, footer_top + 28), name, font=name_face, fill=white)
-    small = font(False, 32)
-    draw.text((pad, bottom - 38), "chittak.uz", font=small, fill=mute)
-    slogan = "Ilg'or ta'lim, tezkor natija"
-    draw.text((width - pad - draw.textlength(slogan, font=small), bottom - 38), slogan, font=small, fill=mute)
+    def layout(s: float, g: float, top: float, paint: bool) -> float:
+        """s — shrift o'lchami, g — bo'shliqlar. paint=False bo'lsa faqat balandlikni o'lchaydi."""
+
+        y = top
+        gap = lambda px: px * s * g  # noqa: E731
+
+        def text(x, yy, value, face, fill=ink, anchor="la"):
+            if paint:
+                draw.text((x, yy), value, font=face, fill=fill, anchor=anchor)
+
+        def rule(yy, strong=False):
+            if paint:
+                draw.line([pad, yy, width - pad, yy], fill=(27, 26, 22, 235) if strong else gold_dark + (150,),
+                          width=max(2, int((6 if strong else 2) * s)))
+
+        # Belgi (gerb o'rnida Chittak)
+        logo = int(130 * s)
+        if paint:
+            try:
+                icon = Image.open(FRONTEND_DIR / "img" / "chittak-icon.png").convert("RGBA").resize((logo, logo))
+                mask = Image.new("L", (logo, logo), 0)
+                ImageDraw.Draw(mask).ellipse([0, 0, logo - 1, logo - 1], fill=255)
+                draw.ellipse([(width - logo) / 2 - 8, y - 8, (width + logo) / 2 + 8, y + logo + 8],
+                             fill=paper, outline=gold + (255,), width=4)
+                image.paste(icon, (int((width - logo) / 2), int(y)), mask)
+            except OSError:
+                draw.ellipse([(width - logo) / 2, y, (width + logo) / 2, y + logo], fill=gold + (255,))
+        y += logo + gap(26)
+        head = font(True, 27 * s)
+        for line in ("«CHITTAK» ONLAYN TA'LIM PLATFORMASI", "TEST NATIJALARINI BAHOLASH TIZIMI"):
+            text(width / 2, y, line, head, anchor="ma")
+            y += 36 * s
+        y += gap(16)
+        rule(y, strong=True)
+        y += gap(26)
+        title = font(True, 40 * s)
+        for line in ("TEST NATIJASI", "TO'G'RISIDA SERTIFIKAT"):
+            text(width / 2, y, line, title, anchor="ma")
+            y += 50 * s
+        y += gap(24)
+
+        label, value = font(False, 30 * s), font(True, 30 * s)
+        text(pad, y, "Sertifikat raqami:", label)
+        text(width / 2 + 40 * s, y, data.get("number") or "", value)
+        y += 40 * s + gap(16)
+        rule(y)
+        y += gap(22)
+
+        # Ism-familiya chapda, o'ngda — surat o'rnida katta ball
+        box_w, box_h = 250 * s, 220 * s
+        box_x = width - pad - box_w
+        block_top = y
+        for caption, val in person:
+            text(pad, y, caption, label)
+            shown, face = fit(val, True, 30 * s, box_x - pad - 250 * s - 20)
+            text(pad + 250 * s, y, shown, face)
+            y += 52 * s
+        if paint:
+            draw.rectangle([box_x, block_top, box_x + box_w, block_top + box_h], fill=(255, 252, 240, 255),
+                           outline=gold_dark + (255,), width=max(2, int(3 * s)))
+            big, big_face = fit(score_big, True, 84 * s, box_w - 30 * s)
+            draw.text((box_x + box_w / 2, block_top + box_h * 0.42), big, font=big_face, fill=ink, anchor="mm")
+            draw.text((box_x + box_w / 2, block_top + box_h * 0.78), score_unit, font=font(False, 30 * s),
+                      fill=mute, anchor="mm")
+        y = max(y, block_top + box_h) + gap(22)
+        rule(y)
+        y += gap(24)
+
+        row_label, row_value = font(False, 32 * s), font(True, 32 * s)
+        value_x = width / 2 + 40 * s
+        for caption, val in main_rows:
+            text(pad, y, caption, row_label)
+            shown, face = fit(val, True, 32 * s, width - pad - value_x)
+            text(value_x, y, shown, face)
+            y += 54 * s
+        if small_rows:
+            y += gap(20)
+            tiny = font(False, 25 * s)
+            for caption, val in small_rows:
+                text(pad + 6 * s, y, caption, tiny)
+                text(width - pad - 6 * s, y, val, tiny, anchor="ra")
+                y += 36 * s
+        y += gap(30)
+        rule(y)
+        y += gap(22)
+        foot_label, foot_value = font(False, 26 * s), font(True, 26 * s)
+        if paint:
+            caption = "Berilgan sanasi: "
+            draw.text((pad, y), caption, font=foot_label, fill=ink)
+            draw.text((pad + draw.textlength(caption, font=foot_label), y), data.get("date_full") or "",
+                      font=foot_value, fill=ink)
+            site = "chittak.uz"
+            draw.text((width - pad, y), site, font=foot_value, fill=ink, anchor="ra")
+            draw.text((width - pad - draw.textlength(site, font=foot_value), y), "Sayt: ", font=foot_label,
+                      fill=ink, anchor="ra")
+        y += 34 * s + gap(26)
+
+        # QR kod (chittak.uz) — ikki yonida shior, sertifikatdagi imzo qatori o'rnida
+        qr = QRCode(None, QRErrorCorrectLevel.M)
+        qr.addData("https://chittak.uz")
+        qr.make()
+        count = qr.getModuleCount()
+        cell = max(2, int(150 * s / (count + 4)))
+        side = cell * (count + 4)
+        if paint:
+            qx = (width - side) / 2
+            draw.rectangle([qx, y, qx + side, y + side], fill="#ffffff")
+            for row in range(count):
+                for col in range(count):
+                    if qr.isDark(row, col):
+                        x0, y0 = qx + (col + 2) * cell, y + (row + 2) * cell
+                        draw.rectangle([x0, y0, x0 + cell - 1, y0 + cell - 1], fill=ink)
+            sign = font(True, 26 * s)
+            draw.text((qx - 30 * s, y + side / 2), "Ilg'or ta'lim,", font=sign, fill=ink, anchor="rm")
+            draw.text((qx + side + 30 * s, y + side / 2), "tezkor natija", font=sign, fill=ink, anchor="lm")
+        return y + side - top
+
+    margin_top = 90
+    avail = height - 2 * margin_top
+    base = width / 1080  # shriftlar 1080 kenglikka moslab yozilgan
+    natural = layout(base, 1, 0, False)
+    scale, spread = base, 1.0
+    if natural > avail:
+        scale = base * avail / natural
+        while layout(scale, 1, 0, False) > avail and scale > 0.4:
+            scale *= 0.98
+    else:
+        tight = layout(base, 0, 0, False)
+        spread = min(2.6, (avail - tight) / max(1, natural - tight))
+    used = layout(scale, spread, 0, False)
+    layout(scale, spread, margin_top + max(0, (avail - used) / 2), True)
 
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
@@ -9220,7 +9392,7 @@ def result_card_image(data: dict, size: str = "post", show_name: bool = True, sh
 
 @app.get("/api/me/attempts/{attempt_id}/card")
 def my_result_card(
-    attempt_id: int, size: str = "post", name: bool = True, rank: bool = True,
+    attempt_id: int, size: str = "a4", name: bool = True, rank: bool = True,
     user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
     """Natija kartasi rasmi (PNG) — oldindan ko'rish va «Saqlash» uchun."""
@@ -9231,7 +9403,7 @@ def my_result_card(
 
 
 class ResultCardIn(BaseModel):
-    size: str = "post"
+    size: str = "a4"
     name: bool = True
     rank: bool = True
 
