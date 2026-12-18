@@ -19504,7 +19504,7 @@ async function renderResultCard(attemptId) {
       </div>
     </div>
     <div style="display:flex;justify-content:center;margin:4px 0 14px">
-      <img id="result-card-image" alt="Natija kartasi" style="width:100%;max-width:340px;border-radius:20px;background:#0b1f2a;min-height:200px;box-shadow:0 10px 30px -12px rgba(11,31,42,.45)" />
+      <img id="result-card-image" alt="Natija kartasi" style="width:100%;max-width:340px;border-radius:6px;background:#f8f0d8;min-height:200px;box-shadow:0 10px 30px -12px rgba(11,31,42,.45)" />
     </div>
     <div class="tabs">
       ${sizes.map(([key, label]) => `<button class="tab ${key === options.size ? "active" : ""}" data-card-size="${key}">${label}</button>`).join("")}
