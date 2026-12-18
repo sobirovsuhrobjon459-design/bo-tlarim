@@ -9055,11 +9055,12 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
 
 
 # ---------- Natija kartasi: o'quvchi natijasini rasm qilib ulashadi ----------
-# Yakunlangan test natijasi — Milliy sertifikat ko'rinishidagi karta (storis 9:16, post 4:5, kvadrat). Ism va o'rinni o'quvchi o'zi
+# Yakunlangan test natijasi — Milliy sertifikat ko'rinishidagi va o'lchamidagi (A4) karta. Ism va o'rinni o'quvchi o'zi
 # yashira oladi. Rasm serverda chiziladi: «Saqlash» — yuklab olish, «Telegramga» — bot o'quvchiga yuboradi,
 # o'quvchi uni do'stlariga yoki kanalga uzatadi.
 
-RESULT_CARD_SIZES = {"story": (1080, 1920), "post": (1080, 1350), "square": (1080, 1080)}
+# Asl sertifikat kabi A4 tik (210×297 mm). Eski «story/post/square» so'rovlari ham shu o'lchamni oladi.
+RESULT_CARD_SIZES = {"a4": (1240, 1754)}
 
 
 def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
@@ -9194,7 +9195,7 @@ def _certificate_background(width: int, height: int):
     return image.resize((width, height), Image.LANCZOS)
 
 
-def result_card_image(data: dict, size: str = "post", show_name: bool = True, show_rank: bool = True) -> bytes:
+def result_card_image(data: dict, size: str = "a4", show_name: bool = True, show_rank: bool = True) -> bytes:
     """Natija kartasi (PNG) — Milliy sertifikat ko'rinishida: och sariq fon, burchaklarda oltin naqsh, markazda
     Chittak belgisi, chap tomonda yorliqlar, o'ngda qalin qiymatlar, pastda sana va chittak.uz ga QR kod.
     Davlat gerbi va agentlik nomi ishlatilmaydi — bu Chittak natijasi."""
@@ -9202,7 +9203,7 @@ def result_card_image(data: dict, size: str = "post", show_name: bool = True, sh
     from PIL import Image, ImageDraw, ImageFont
     from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
 
-    width, height = RESULT_CARD_SIZES.get(size, RESULT_CARD_SIZES["post"])
+    width, height = RESULT_CARD_SIZES.get(size, RESULT_CARD_SIZES["a4"])
     paper, ink, gold, gold_dark, mute = "#f8f0d8", "#1b1a16", (196, 160, 72), (150, 116, 40), "#4a463c"
 
     def font(bold: bool, px: float):
@@ -9215,7 +9216,7 @@ def result_card_image(data: dict, size: str = "post", show_name: bool = True, sh
     image = _certificate_background(width, height)
     draw = ImageDraw.Draw(image, "RGBA")
 
-    pad = 96
+    pad = round(96 * width / 1080)
     room = width - 2 * pad
 
     def fit(text: str, bold: bool, px: float, limit: float):
@@ -9369,16 +9370,17 @@ def result_card_image(data: dict, size: str = "post", show_name: bool = True, sh
             draw.text((qx + side + 30 * s, y + side / 2), "tezkor natija", font=sign, fill=ink, anchor="lm")
         return y + side - top
 
-    margin_top = 70 if size != "story" else 110
-    avail = height - margin_top - (70 if size != "story" else 110)
-    natural = layout(1, 1, 0, False)
-    scale, spread = 1.0, 1.0
+    margin_top = 90
+    avail = height - 2 * margin_top
+    base = width / 1080  # shriftlar 1080 kenglikka moslab yozilgan
+    natural = layout(base, 1, 0, False)
+    scale, spread = base, 1.0
     if natural > avail:
-        scale = avail / natural
+        scale = base * avail / natural
         while layout(scale, 1, 0, False) > avail and scale > 0.4:
             scale *= 0.98
     else:
-        tight = layout(1, 0, 0, False)
+        tight = layout(base, 0, 0, False)
         spread = min(2.6, (avail - tight) / max(1, natural - tight))
     used = layout(scale, spread, 0, False)
     layout(scale, spread, margin_top + max(0, (avail - used) / 2), True)
@@ -9390,7 +9392,7 @@ def result_card_image(data: dict, size: str = "post", show_name: bool = True, sh
 
 @app.get("/api/me/attempts/{attempt_id}/card")
 def my_result_card(
-    attempt_id: int, size: str = "post", name: bool = True, rank: bool = True,
+    attempt_id: int, size: str = "a4", name: bool = True, rank: bool = True,
     user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
     """Natija kartasi rasmi (PNG) — oldindan ko'rish va «Saqlash» uchun."""
@@ -9401,7 +9403,7 @@ def my_result_card(
 
 
 class ResultCardIn(BaseModel):
-    size: str = "post"
+    size: str = "a4"
     name: bool = True
     rank: bool = True
 
