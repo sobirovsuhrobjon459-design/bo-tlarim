@@ -3642,31 +3642,6 @@ function homeTodayBlockHtml(data) {
     </section>`;
 }
 
-function solverRecentHtml(data) {
-  const items = data?.recent || [];
-  if (!items.length) return "";
-  return `
-    <div class="solver-head"><h3>Oxirgi testlarim</h3><button type="button" class="link-button" data-action="student">Hammasi</button></div>
-    <div class="solver-recent">
-      ${items
-        .map(
-          (item) => `
-            <button type="button" class="solver-result" data-recent-id="${item.attempt_id}" data-can-review="${item.can_review ? 1 : 0}">
-              <span class="solver-result-body">
-                <b>${escapeHtml(item.title)}</b>
-                <small>${escapeHtml([item.subject, formatDate(item.finished_at)].filter(Boolean).join(", "))}</small>
-              </span>
-              ${
-                item.percent === null
-                  ? `<span class="solver-score is-wait">Natija test yopilgach</span>`
-                  : `<span class="solver-score${item.percent >= 80 ? " is-good" : item.percent >= 50 ? " is-mid" : " is-low"}">${item.percent}%</span>`
-              }
-            </button>`
-        )
-        .join("")}
-    </div>`;
-}
-
 function solverBodyHtml() {
   // Asosiy bo'limlar — «Tezkor amallar»da. «Test tuzish» va «Ta'lim muassasasi» o'qituvchi bo'limida
   // (Akkaunt sahifasidan o'tiladi). Pastki ro'yxatda faqat admin paneli qoladi.
@@ -3680,7 +3655,6 @@ function solverBodyHtml() {
     ${homeResumeHtml(homeData)}
     ${homeLiveHtml(homeData)}
     ${homeTodayBlockHtml(homeData)}
-    ${solverRecentHtml(homeData)}
     ${isTeacher ? "" : homePlacesHtml(homeData)}
     ${homePupilPlacesHtml()}
     ${adminHtml}`;
@@ -3837,11 +3811,6 @@ function wireHomeBody(container) {
       }
       const newTestType = event.target.closest("[data-new-test-type]");
       if (newTestType) return withChannelGate(async () => renderNewTestKindChoice({}, newTestType.dataset.newTestType));
-      const recent = event.target.closest("[data-recent-id]");
-      if (recent) {
-        if (recent.dataset.canReview === "1") return renderMyAttemptReview(recent.dataset.recentId);
-        return showToast("Natija test yopilgach ochiladi");
-      }
       const resume = event.target.closest("[data-resume-code]");
       if (resume) return withChannelGate(() => startTest(resume.dataset.resumeCode));
       const live = event.target.closest("[data-live-code]");
