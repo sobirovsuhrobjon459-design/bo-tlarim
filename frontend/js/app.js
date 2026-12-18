@@ -3533,6 +3533,8 @@ function homeQuickActions(hasPlaces, forPupil = false) {
       // Muassasadagi o'qituvchiga — «Ustoz kuni», qolganlarga — «Testlarim»
       hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("my-tests", svgIcon("exam"), "Testlarim"),
       action("market", phIcon("books"), "Test bozori"),
+      // O'qituvchi bo'limi — «Barcha bo'limlar»dan ko'chirilgan, Test bozorining o'ng tomonida
+      action("teacher", ROLE_ICONS.teacher, "O'qituvchi"),
     ].filter(Boolean);
   }
   // O'quvchi (yoki o'quvchi rejimidagi o'qituvchi): test kodi maydoni tepada, bu yerda — qolgan asosiy bo'limlar
@@ -3767,7 +3769,6 @@ function homeBodyHtml() {
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
   const sections = [
-    homeCard(ROLE_ICONS.teacher, "O'qituvchi", "Test yaratish, titul, skaner, natijalar, do'kon", 'data-action="teacher"'),
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
@@ -29269,7 +29270,7 @@ const GUIDES = {
     { el: "#home-code-form", title: "Test ishlash", text: "O'qituvchi bergan kodni shu yerga yozing — test darhol ochiladi." },
     { el: "#home-new-test", title: "Yangi test", text: "Kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi. Pastdagi tugmalar test turini darhol tanlaydi." },
     { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
-    { el: '.home-list [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
+    { el: '.home-quick [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
     { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
     { el: "#home-account-button", title: "Akkaunt", text: "Token, obuna va qurilmalar. Tanishtiruvni shu yerdan qayta ko'rasiz." },
     { done: true, title: "Barakalla! Tayyor", text: "Bo'limni tanlang — u yerda ham yordam beraman." },
