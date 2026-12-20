@@ -19345,6 +19345,21 @@ def _student_freezes(student: ClassStudent) -> list[StudentFreeze]:
     return cached
 
 
+def _preload_freezes(db: Session, students: list[ClassStudent]) -> None:
+    """Ko'p o'quvchining muzlatishlarini bitta so'rovda o'qib qo'yadi (har biriga alohida so'rov ketmasin)."""
+    pending = [student for student in students if "_freezes_cache" not in student.__dict__]
+    if not pending:
+        return
+    by_student: dict[int, list[StudentFreeze]] = {student.id: [] for student in pending}
+    for chunk in range(0, len(pending), 900):
+        ids = [student.id for student in pending[chunk:chunk + 900]]
+        for freeze in db.scalars(select(StudentFreeze).where(StudentFreeze.student_id.in_(ids),
+                                                             StudentFreeze.cancelled_at.is_(None))):
+            by_student[freeze.student_id].append(freeze)
+    for student in pending:
+        student.__dict__["_freezes_cache"] = by_student[student.id]
+
+
 def _is_frozen(student: ClassStudent, month: str) -> bool:
     return any(freeze.from_month <= month <= freeze.to_month for freeze in _student_freezes(student))
 
@@ -19789,6 +19804,7 @@ def class_payments(class_id: int, month: str | None = None, user: User = Depends
     school_class, _, school = _payments_class(db, user, class_id)
     month = month if month and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) else _current_month()
     students = _active_students(school_class)
+    _preload_freezes(db, students)
     paid = _paid_sums(db, [student.id for student in students], [month])
     order = {"unpaid": 0, "partial": 1, "paid": 2, "free": 3}
     rows = []
@@ -20386,6 +20402,7 @@ def _at_risk_rows(db: Session, school: PrivateSchool) -> list[dict]:
     if any(_class_fee(school, item) > 0 for item in real.values()):
         current = _current_month()
         paid = _paid_sums(db, ids)
+        _preload_freezes(db, students)
         for student in students:
             months = [month for month in _student_months(student) if month < current]
             debts = [max(_student_due(school, student, month) - paid.get((student.id, month), 0), 0) for month in months]
@@ -20568,17 +20585,21 @@ def _attendance_trend(db: Session, scope, local_now: datetime) -> list[dict]:
     first_local = datetime(local_now.year, local_now.month, local_now.day) - timedelta(days=ATTENDANCE_TREND_DAYS - 1)
     since = first_local - TASHKENT_OFFSET
     base = [scope, Attendance.deleted_at.is_(None), Attendance.taken_at >= since]
+    # Kun har davomat uchun bir marta hisoblanadi; belgilarda faqat sonlar keladi (sana har qatorda qayta o'qilmasin)
     days: dict[date, set[int]] = {}
-    for taken_at in db.scalars(select(Attendance.taken_at).where(*base)):
-        days.setdefault((taken_at + TASHKENT_OFFSET).date(), set())
+    attendance_day: dict[int, set[int]] = {}
+    for attendance_id, taken_at in db.execute(select(Attendance.id, Attendance.taken_at).where(*base)):
+        attendance_day[attendance_id] = days.setdefault((taken_at + TASHKENT_OFFSET).date(), set())
     rows = db.execute(
-        select(Attendance.taken_at, func.coalesce(ClassStudent.source_student_id, ClassStudent.id))
-        .join(AttendanceMark, AttendanceMark.attendance_id == Attendance.id)
+        select(AttendanceMark.attendance_id, func.coalesce(ClassStudent.source_student_id, ClassStudent.id))
+        .join(Attendance, Attendance.id == AttendanceMark.attendance_id)
         .join(ClassStudent, ClassStudent.id == AttendanceMark.student_id)
         .where(*base, AttendanceMark.status.in_(("present", "late")))
     )
-    for taken_at, student_id in rows:
-        days.setdefault((taken_at + TASHKENT_OFFSET).date(), set()).add(student_id)
+    for attendance_id, student_id in rows:
+        present = attendance_day.get(attendance_id)
+        if present is not None:
+            present.add(student_id)
     return [{"date": day, "present": len(days[day])} for day in sorted(days)]
 
 
@@ -20596,8 +20617,10 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
     leader = _is_director(member)
     head = _can_delete_classes(member)
 
+    # O'quvchilar bitta so'rovda (har sinfga alohida so'rov ketmasin)
     classes = _sorted_classes(db.scalars(
         select(SchoolClass).where(SchoolClass.school_id == school.id, SchoolClass.deleted_at.is_(None))
+        .options(selectinload(SchoolClass.students))
     ).all())
     curated = [item for item in classes if _is_class_teacher(item, user.id)]
     # Fan guruhlari — o'quvchilari sinflarda allaqachon sanalgan; to'lov va "davomat olinmagan" ham sinf bo'yicha
@@ -20638,12 +20661,16 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
     payment_classes = real_classes if _sees_all_finance(member) else real_curated
     debtors = debt_sum = None
     if payment_classes and any(_class_fee(school, item) > 0 for item in payment_classes):
+        # class_payments bilan bir xil hisob, lekin butun maktab uchun bitta to'lov va muzlatish so'rovi
         month = _current_month()
         debtors = debt_sum = 0
-        for item in payment_classes:
-            totals = class_payments(item.id, month, user, db)["totals"]
-            debtors += totals["debtors"]
-            debt_sum += totals["remaining"]
+        payers = [student for item in payment_classes for student in _active_students(item)]
+        _preload_freezes(db, payers)
+        paid = _paid_sums(db, [student.id for student in payers], [month])
+        for student in payers:
+            info = _month_status(_student_due(school, student, month), paid.get((student.id, month), 0))
+            debtors += info["status"] in ("unpaid", "partial")
+            debt_sum += info["remaining"]
 
     # Test natijalari oylar bo'yicha (oxirgi 6 oy): rahbariyat — hammasi, qolganlar — o'zi kiritganlari
     first_month = _shift_month(_current_month(), -5)
