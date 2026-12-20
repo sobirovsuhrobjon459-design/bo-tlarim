@@ -96,6 +96,7 @@ def reset_database() -> None:
     main._promo_failures.clear()
     main._test_code_failures.clear()
     main._subscription_confirmed.clear()
+    main._channel_member_cache.clear()
 
 
 def current_code(school: dict) -> str:
