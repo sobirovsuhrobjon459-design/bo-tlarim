@@ -208,6 +208,11 @@ class Teacher(Base):
     # Token balansi: bepul testda har bir o'quvchi natijasi uchun 1 dona sarflanadi.
     credits: Mapped[int] = mapped_column(default=0)
 
+    # Oylik bepul titul tekshiruvi: shu oyda ("2026-12", Toshkent vaqti) nechtasi ishlatilgan.
+    # Oy almashsa hisob noldan boshlanadi; limitni admin belgilaydi (AppSetting "free_checks_month").
+    free_checks_period: Mapped[str | None] = mapped_column(String(7), default=None)
+    free_checks_used: Mapped[int] = mapped_column(default=0)
+
     # Oylik obuna: shu vaqtgacha token umuman yechilmaydi (cheksiz tekshiruv).
     # O'qituvchi token yoki obunadan birini o'zi tanlab sotib oladi.
     subscription_until: Mapped[datetime | None] = mapped_column(default=None)

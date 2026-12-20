@@ -381,7 +381,8 @@ def _add_missing_columns() -> None:
         "teachers": {"card_number": "VARCHAR(30)", "card_holder": "VARCHAR(100)", "card_expiry": "VARCHAR(5)",
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP",
                      "subjects": "VARCHAR(300)", "workplace": "VARCHAR(20)", "goals": "VARCHAR(100)",
-                     "heard_from": "VARCHAR(20)"},
+                     "heard_from": "VARCHAR(20)", "free_checks_period": "VARCHAR(7)",
+                     "free_checks_used": "INTEGER DEFAULT 0"},
         "school_classes": {
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
@@ -1694,6 +1695,8 @@ def _finish_expired_tests_once() -> None:
             if test.status != "closed":
                 _mark_test_closed(test)
             send_results_to_teacher(session, test)
+            session.commit()  # xabar xatosi (rollback) yopilgan testni qaytarib ochmasin
+            _close_and_notify_safely(session, test)
         session.commit()
 
         if BOT_TOKEN:
@@ -7012,6 +7015,66 @@ def _charges_tokens(test: Test, teacher: Teacher) -> bool:
     return test.price == 0 and not _subscription_active(teacher)
 
 
+# ---------- Oylik bepul titul tekshiruvi ----------
+# Har o'qituvchiga oyiga N ta titul (oflayn) natijasi tokensiz tekshiriladi — odat hosil qilsin,
+# keyin ko'prog'i kerak bo'lganda token yoki Chittak Pro oladi. N ni admin panelda admin belgilaydi
+# (AppSetting "free_checks_month"); yozilmagan bo'lsa — FREE_CHECKS_DEFAULT, 0 — bepul tekshiruv yo'q.
+# Onlayn testlarga taalluqli emas: ular avvalgidek token bilan.
+
+FREE_CHECKS_KEY = "free_checks_month"
+FREE_CHECKS_DEFAULT = 100
+
+
+def _free_checks_limit(db: Session) -> int:
+    row = db.get(AppSetting, FREE_CHECKS_KEY)
+    if not row:
+        return FREE_CHECKS_DEFAULT
+    try:
+        return max(0, int(row.value or 0))
+    except ValueError:
+        return FREE_CHECKS_DEFAULT
+
+
+def _free_checks_period() -> str:
+    """Joriy oy Toshkent vaqtida: "2026-12"."""
+    return (utcnow() + TASHKENT_OFFSET).strftime("%Y-%m")
+
+
+def _free_checks_left(db: Session, teacher: Teacher) -> int:
+    used = (teacher.free_checks_used or 0) if teacher.free_checks_period == _free_checks_period() else 0
+    return max(0, _free_checks_limit(db) - used)
+
+
+def _free_checks_view(db: Session, teacher: Teacher) -> dict:
+    return {"limit": _free_checks_limit(db), "left": _free_checks_left(db, teacher)}
+
+
+def _take_free_check(db: Session, teacher: Teacher) -> bool:
+    """Shu oyning bepul tekshiruvidan bittasini atomar oladi; qolmagan bo'lsa — False (token yechiladi)."""
+
+    limit = _free_checks_limit(db)
+    if limit <= 0:
+        return False
+    period = _free_checks_period()
+    options = {"synchronize_session": False}
+    # Yangi oy — hisob noldan
+    db.execute(
+        update(Teacher)
+        .where(Teacher.id == teacher.id, or_(Teacher.free_checks_period.is_(None), Teacher.free_checks_period != period))
+        .values(free_checks_period=period, free_checks_used=0),
+        execution_options=options,
+    )
+    # Bir vaqtda kelgan ikki varaq limitdan oshirib yubormasin: shart UPDATE ichida tekshiriladi
+    taken = db.execute(
+        update(Teacher)
+        .where(Teacher.id == teacher.id, Teacher.free_checks_period == period, Teacher.free_checks_used < limit)
+        .values(free_checks_used=Teacher.free_checks_used + 1),
+        execution_options=options,
+    ).rowcount
+    db.refresh(teacher, ["free_checks_period", "free_checks_used"])
+    return bool(taken)
+
+
 # Hisobdagi puldan (method="balance") qilingan xarid platformaga yangi pul olib kelmaydi — u pul
 # to'ldirilganda allaqachon hisoblangan. Daromad yig'indilarida ikki marta sanalmasligi uchun.
 _NEW_MONEY = CreditPurchase.method != "balance"
@@ -10343,6 +10406,8 @@ def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Sessio
         # Bosh sahifadagi Pro banneri: 1 oylik narx (0 — sotilmaydi) va shu oyning token xarajati
         "pro_month_price": _subscription_prices(db).get(1, 0),
         **_month_usage(db, teacher),
+        # Shu oyning bepul titul tekshiruvlari: {"limit": 100, "left": 87}
+        "free_checks": _free_checks_view(db, teacher),
         "referral": _referral_view(db, teacher),
         # Pullik test: Payme/Click orqali sotiladi (ulangan tizimlar, platforma ulushi); karta — pul yechish uchun;
         # nechta eski (karta orqali yuborilgan) chek hali tasdiq kutyapti
@@ -10368,6 +10433,7 @@ def teacher_balance(teacher: Teacher = Depends(get_current_teacher), db: Session
         "subscription_plans": _subscription_plans(db),
         "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
         **_month_usage(db, teacher),
+        "free_checks": _free_checks_view(db, teacher),
         "admin_card": ADMIN_CARD_NUMBER,
         "admin_cards": _admin_cards(),
         "credit_price_tiers": CREDIT_PRICE_TIERS_DISPLAY,
@@ -12228,10 +12294,17 @@ def _store_offline_answers(db: Session, test: Test, teacher: Teacher, attempt: A
     db.refresh(attempt, with_for_update=True)  # ikki marta yuborilsa ham token bir marta yechilsin
 
     # Har bir YANGI o'quvchi natijasi o'qituvchidan 1 token oladi (bepul testlarda).
+    # Avval shu oyning bepul tekshiruvlari ishlatiladi; ular tugagachgina token yechiladi.
     # Javoblarni keyin tahrirlash qo'shimcha token talab qilmaydi.
     was_filled = attempt.status == "done"
-    if _charges_tokens(test, teacher) and not was_filled and teacher.credits <= 0:
-        raise HTTPException(status_code=402, detail="Tokeningiz tugagan — token yoki oylik obuna sotib oling")
+    pays = _charges_tokens(test, teacher) and not was_filled and not _take_free_check(db, teacher)
+    if pays and teacher.credits <= 0:
+        limit = _free_checks_limit(db)
+        raise HTTPException(
+            status_code=402,
+            detail=(f"Bu oydagi {limit} ta bepul tekshiruv tugadi va tokeningiz yo'q — token yoki Chittak Pro oling"
+                    if limit else "Tokeningiz tugagan — token yoki oylik obuna sotib oling"),
+        )
 
     # Qayta kiritilsa, eski javoblar o'rniga yangilari yoziladi.
     db.execute(delete(StudentAnswer).where(StudentAnswer.attempt_id == attempt.id))
@@ -12242,12 +12315,14 @@ def _store_offline_answers(db: Session, test: Test, teacher: Teacher, attempt: A
     attempt.offline_mark = None  # "qatnashmadi / chetlatildi" belgisi — varaq skanerlandi, endi kerak emas
     attempt.finished_at = utcnow()
 
-    if _charges_tokens(test, teacher) and not was_filled:
+    if pays:
         add_credits(teacher, -1)
 
     db.commit()
     try:
-        _sync_class_result(db, test, teacher, attempt)
+        # Yangi natija — o'quvchi va ota-onaga darhol (sinf natijasi kabinetda ham shu zahoti ko'rinadi);
+        # javobni keyin tuzatish yoki yozma javobni baholash qayta xabar yubormaydi
+        _sync_class_result(db, test, teacher, attempt, notify=not was_filled)
     except Exception:  # natija imtihonda saqlangan — sinfga yozilmasa ham yo'qolmaydi
         db.rollback()
         logging.getLogger("backend").warning("Sinf natijasiga yozib bo'lmadi", exc_info=True)
@@ -12291,8 +12366,9 @@ def _student_attempt(db: Session, test: Test, student: ClassStudent) -> Attempt:
     return attempt
 
 
-def _sync_class_result(db: Session, test: Test, teacher: Teacher, attempt: Attempt) -> None:
-    """Skanerlangan (yoki kiritilgan) natija o'quvchining sinf natijalariga yoziladi."""
+def _sync_class_result(db: Session, test: Test, teacher: Teacher, attempt: Attempt, notify: bool = False) -> None:
+    """Skanerlangan (yoki kiritilgan) natija o'quvchining sinf natijalariga yoziladi.
+    notify — o'quvchi va ota-onasiga Telegram'da natija xabari (faqat yangi natijada)."""
 
     if not attempt.class_student_id or attempt.status != "done":
         return
@@ -12323,6 +12399,8 @@ def _sync_class_result(db: Session, test: Test, teacher: Teacher, attempt: Attem
     score.score = float(attempt.correct)
     class_test.updated_at = utcnow()
     db.commit()
+    if notify:
+        _notify_test_result(db, test, attempt, _pupil_origin_id(student), f"r{test.id}")
 
 
 @app.get("/api/teacher/tests/{test_id}/classes")
@@ -13449,6 +13527,8 @@ def close_test(
 
     # Natijalar hisoboti o'qituvchining Telegram chatiga ham yuboriladi
     sent = send_results_to_teacher(db, test)
+    # O'quvchi va ota-onaga — natija endi ochiq
+    _close_and_notify_safely(db, test)
 
     return {"ok": True, "report_sent": sent}
 
@@ -22056,6 +22136,7 @@ PUPIL_NOTICE_KINDS = {
     "new": "Yangi topshiriq",
     "due": "Muddat yaqinlashsa",
     "grade": "Baho qo'yilsa",
+    "result": "Test natijalari",
     "attendance": "Davomat (kelmadi / kechikdi)",
     "weekly": "Haftalik hisobot (yakshanba 19:00)",
     "schedule": "Ertangi darslar (20:00)",
@@ -22153,7 +22234,7 @@ def confirm_pupil_telegram(db: Session, token: str, tg_id: int, full_name: str, 
     return True, (
         "✅ <b>Telegram ulandi!</b>\n\n"
         f"👤 {html_escape(student.full_name)} ({who} sifatida)\n\n"
-        "Endi yangi topshiriqlar, muddatlar, baholar va davomat haqida eslatmalar shu yerga keladi. "
+        "Endi yangi topshiriqlar, muddatlar, baholar, test natijalari va davomat haqida eslatmalar shu yerga keladi. "
         "Qaysilari kelishini kabinetdagi «Ma'lumotlar» bo'limida tanlaysiz."
     )
 
@@ -22281,6 +22362,51 @@ def _notify_attendance(db: Session, attendance: Attendance) -> None:
         text = f"📋 Davomat · {(attendance.taken_at + TASHKENT_OFFSET).strftime('%d.%m.%Y')}\n{lesson}: {state}"
         items.append((_pupil_origin_id(record), "attendance", f"t{attendance.id}:{mark.status}", text))
     _pupil_notify_safely(db, items)
+
+
+def _test_result_text(test: Test, attempt: Attempt) -> str:
+    head = f"📝 Test natijasi · {test.subject}" if test.subject else "📝 Test natijasi"
+    return f"{head}\n«{test.title}»: {attempt.correct:g} / {_question_count(test)} ({round(attempt.percent or 0)}%)"
+
+
+def _notify_test_result(db: Session, test: Test, attempt: Attempt, student_id: int, ref: str) -> None:
+    """Bitta o'quvchining test natijasi — uning va ota-onasining Telegram'iga (ulangan bo'lsa)."""
+    _pupil_notify_safely(db, [(student_id, "result", ref, _test_result_text(test, attempt))])
+
+
+def _notify_online_results(db: Session, test: Test) -> None:
+    """
+    Onlayn test yopilganda (natija o'quvchiga shundagina ochiladi): Telegram'i maktab kabinetiga
+    «o'quvchi» sifatida ulangan o'quvchilarning natijasi — o'ziga va ota-onasiga. Har testga bir marta.
+    """
+    attempts = db.scalars(select(Attempt).where(
+        Attempt.test_id == test.id, Attempt.status == "done", Attempt.user_id.is_not(None))).all()
+    if not attempts:
+        return
+    users = {user.id: user.tg_id for user in db.scalars(select(User).where(User.id.in_({a.user_id for a in attempts})))}
+    accounts_by_tg: dict[int, set[int]] = {}
+    for link in db.scalars(select(PupilTelegram).where(
+            PupilTelegram.role == "pupil", PupilTelegram.tg_id.in_(set(users.values())))):
+        accounts_by_tg.setdefault(link.tg_id, set()).add(link.account_id)
+    if not accounts_by_tg:
+        return
+    students = {account.id: account.student_id for account in db.scalars(
+        select(PupilAccount).where(PupilAccount.id.in_(set().union(*accounts_by_tg.values()))))}
+    items = []
+    for attempt in attempts:
+        for account_id in accounts_by_tg.get(users.get(attempt.user_id), ()):
+            if account_id in students:
+                items.append((students[account_id], "result", f"o{test.id}", _test_result_text(test, attempt)))
+    _pupil_notify_safely(db, items)
+
+
+def _close_and_notify_safely(db: Session, test: Test) -> None:
+    """Test yopilgach natija xabarlari; xato bo'lsa ham yopish buzilmaydi."""
+    try:
+        _notify_online_results(db, test)
+    except Exception:
+        db.rollback()
+        logging.getLogger("backend").warning("Onlayn natija xabarlari yuborilmadi", exc_info=True)
 
 
 def _pupil_weekly_report(db: Session, student: ClassStudent, records: list[ClassStudent], class_ids: list[int],
@@ -26854,6 +26980,47 @@ def admin_save_verify_price(body: VerifyPriceIn, admin: User = Depends(get_curre
     db.commit()
     logging.getLogger("backend").info("Tasdiq belgisi narxi yangilandi: %s so'm (admin=%s)", body.price, admin.id)
     return _verify_settings_view(db)
+
+
+# ---------- Oylik bepul titul tekshiruvi (admin) ----------
+
+
+class FreeChecksIn(BaseModel):
+    """Admin panelidan: har o'qituvchiga oyiga nechta titul natijasi tokensiz tekshiriladi. 0 — bepul yo'q."""
+
+    limit: int = Field(ge=0, le=100_000)
+
+
+def _free_checks_settings_view(db: Session) -> dict:
+    period = _free_checks_period()
+    used = (Teacher.free_checks_period == period, Teacher.free_checks_used > 0)
+    return {
+        "limit": _free_checks_limit(db),
+        "default": FREE_CHECKS_DEFAULT,
+        "period": period,
+        # Shu oyda bepul tekshiruvdan foydalangan o'qituvchilar va jami bepul tekshirilgan varaqlar
+        "teachers_used": db.scalar(select(func.count()).select_from(Teacher).where(*used)) or 0,
+        "checks_used": db.scalar(select(func.sum(Teacher.free_checks_used)).where(*used)) or 0,
+    }
+
+
+@app.get("/api/admin/free-checks")
+def admin_free_checks(admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    return _free_checks_settings_view(db)
+
+
+@app.post("/api/admin/free-checks")
+def admin_save_free_checks(body: FreeChecksIn, admin: User = Depends(get_current_admin), db: Session = Depends(get_db)):
+    """Oylik bepul limitni saqlaydi — darhol kuchga kiradi (shu oyda ishlatilganlari hisobda qoladi)."""
+
+    row = db.get(AppSetting, FREE_CHECKS_KEY)
+    if row:
+        row.value, row.updated_at, row.updated_by = str(body.limit), utcnow(), admin.id
+    else:
+        db.add(AppSetting(key=FREE_CHECKS_KEY, value=str(body.limit), updated_by=admin.id))
+    db.commit()
+    logging.getLogger("backend").info("Oylik bepul tekshiruv limiti: %s (admin=%s)", body.limit, admin.id)
+    return _free_checks_settings_view(db)
 
 
 # ---------- Pullik test foizlari (platforma / muallif) ----------

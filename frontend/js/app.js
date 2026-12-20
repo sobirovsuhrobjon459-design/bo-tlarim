@@ -3511,6 +3511,7 @@ const HOME_ACTIONS = {
   "ai-advisor": () => withChannelGate(renderAiAdvisor),
   admin: () => renderAdminDashboard(),
   "new-test": () => withChannelGate(async () => renderNewTestKindChoice()),
+  "scan-titul": () => withChannelGate(() => openTitulScanPicker()),
   "my-tests": () => withChannelGate(renderTeacherTests),
   "test-code": () => withChannelGate(async () => renderTestCodeSearch()),
   "pupil-cabinet": () => withChannelGate(async () => renderPupilEntry()),
@@ -3580,8 +3581,8 @@ function solverCodeHtml() {
 }
 
 /*
-  O'qituvchi bosh sahifasining tepasi: test kodi o'rniga katta «Yangi test yaratish» kartasi.
-  O'qituvchi test kodini kam kiritadi (u o'quvchi rejimida qoladi), test esa eng ko'p qilinadigan ish.
+  O'qituvchi bosh sahifasining tepasi: test kodi o'rniga katta karta — avval «Titulni tekshirish»
+  (eng ko'p ishlatiladigan amal), ostida «Yangi test yaratish». O'qituvchi test kodini kam kiritadi.
   Pastdagi uchta tugma — test turlari: to'g'ridan-to'g'ri shu tur bilan forma ochiladi.
 */
 function teacherCreateHtml() {
@@ -3590,15 +3591,23 @@ function teacherCreateHtml() {
       <span class="create-way-icon">${icon}</span>
       <span class="create-way-body"><b>${title}</b><small>${note}</small></span>
     </button>`;
+  // Tepada — titulni tekshirish (eng ko'p ishlatiladigan amal), ostida ikkinchi darajada — yangi test
   return `
     <section class="teacher-create" id="home-new-test">
-      <div class="teacher-create-top">
-        <span class="teacher-create-icon">${svgIcon("plus")}</span>
+      <div class="teacher-create-top teacher-scan-top" id="home-scan-titul">
+        <span class="teacher-create-icon">${phIcon("camera")}</span>
+        <span class="teacher-create-text">
+          <h3>Titulni tekshirish</h3>
+          <p>Titulni rasmga ol — natijani bir daqiqada ol</p>
+        </span>
+        <button type="button" class="btn teacher-create-btn" data-action="scan-titul">Skanerlash</button>
+      </div>
+      <div class="teacher-create-top teacher-new-row">
         <span class="teacher-create-text">
           <h3>Yangi test yaratish</h3>
           <p>Kalit kiriting, titul chop eting, o'quvchilarga kod yuboring</p>
         </span>
-        <button type="button" class="btn teacher-create-btn" data-action="new-test">Test yaratish</button>
+        <button type="button" class="btn btn-ghost teacher-new-btn" data-action="new-test">＋ Test yaratish</button>
       </div>
       <div class="create-ways">
         ${way("rash", phIcon("list-checks"), "Rash test", "35 variantli + 10 yozma")}
@@ -18475,12 +18484,13 @@ function wireCommissionCard(info) {
 
 async function adminBroadcastPriceView() {
   const query = adminState.commissionQuery ? `?q=${encodeURIComponent(adminState.commissionQuery)}` : "";
-  const [info, verify, subscription, commission, advisor] = await Promise.all([
+  const [info, verify, subscription, commission, advisor, freeChecks] = await Promise.all([
     api("/api/admin/broadcast-price"),
     api("/api/admin/verify-price"),
     api("/api/admin/subscription-settings"),
     api(`/api/admin/commission${query}`),
     api("/api/admin/advisor-price"),
+    api("/api/admin/free-checks"),
   ]);
   const recent = adminList(
     info.recent.map((item) =>
@@ -18498,6 +18508,26 @@ async function adminBroadcastPriceView() {
     html: `
       ${commissionCardHtml(commission)}
       <div class="admin-cols">
+      <div class="card" style="cursor:default">
+        <div class="card-body" style="width:100%">
+          <h3>📷 Oylik bepul titul tekshiruvi</h3>
+          <p class="admin-card-note">
+            Har o'qituvchiga oyiga shuncha titul (oflayn test) natijasi <b>tokensiz</b> tekshiriladi; tugagach — token yoki
+            Chittak Pro. Hisob har oyning 1-sanasida (Toshkent vaqti) noldan boshlanadi. Onlayn testlarga taalluqli emas.
+            <b>0</b> — bepul tekshiruv yo'q.
+          </p>
+          <p class="subtitle" style="margin:6px 0 10px">
+            Hozirgi limit: <b>${freeChecks.limit ? `oyiga ${formatNumber(freeChecks.limit)} ta` : "yo'q"}</b>
+            · Shu oyda foydalangan: <b>${formatNumber(freeChecks.teachers_used)}</b> o'qituvchi
+            (${formatNumber(freeChecks.checks_used)} ta varaq)
+          </p>
+          <label class="field-label" for="freechecks-input">Oyiga bepul tekshiruvlar soni</label>
+          <input class="input" id="freechecks-input" inputmode="numeric" autocomplete="off"
+                 placeholder="masalan: ${freeChecks.default}" value="${freeChecks.limit}" />
+          <button class="btn" id="freechecks-save" style="margin-top:12px">💾 Saqlash</button>
+        </div>
+      </div>
+
       <div class="card" style="cursor:default">
         <div class="card-body" style="width:100%">
           <h3>⭐ Chittak Pro narxlari</h3>
@@ -18595,6 +18625,17 @@ async function adminBroadcastPriceView() {
     `,
     wire() {
       wireCommissionCard(commission);
+      document.getElementById("freechecks-save").addEventListener(
+        "click",
+        guarded(async () => {
+          const digits = document.getElementById("freechecks-input").value.replace(/\s/g, "");
+          if (!/^\d+$/.test(digits)) throw new Error("Sonni faqat raqam bilan yozing (0 — bepul yo'q)");
+          const limit = Number(digits);
+          await api("/api/admin/free-checks", { method: "POST", body: { limit } });
+          showToast(limit ? `✅ Oyiga ${formatNumber(limit)} ta bepul tekshiruv` : "✅ Bepul tekshiruv o'chirildi");
+          await renderAdminDashboard("adprice");
+        })
+      );
       document.getElementById("sub-save").addEventListener(
         "click",
         guarded(async () => {
@@ -21051,8 +21092,17 @@ const PUPIL_SURVEY_STEPS = 5;
 let pupilSurvey = null;
 
 // Havola (test, taklif) bilan kelgan foydalanuvchiga so'rovnoma chiqmaydi — u darhol kerakli joyga o'tadi
+// «Maktab / o'quv markazi» tanlagan rahbar so'rovnomani to'ldirmaydi — server buni bilmaydi,
+// shuning uchun tanlov shu qurilmada eslab qolinadi (so'rovnoma har kirishda qayta chiqmasin)
+const SURVEY_SCHOOL_KEY = "chittak-survey-school";
+
 function shouldShowFirstSurvey(me) {
   if (!me?.needs_survey || me.is_teacher) return false;
+  try {
+    if (localStorage.getItem(SURVEY_SCHOOL_KEY)) return false;
+  } catch (_) {
+    /* xotira yopiq */
+  }
   const params = new URLSearchParams(window.location.search);
   return !["test_code", "invite", "school_code", "duel", "open"].some((key) => params.has(key));
 }
@@ -21065,14 +21115,22 @@ function renderFirstSurvey() {
       <h2 class="ts-title">Salom${name ? `, ${escapeHtml(name)}` : ""}! Chittak'ga xush kelibsiz</h2>
       <p class="subtitle">Bir necha savol bilan ilovani sizga moslaymiz. Bu bir daqiqa oladi.</p>
       <p class="section-label">CHITTAK'DAN KIM SIFATIDA FOYDALANASIZ?</p>
-      ${surveyOptionHtml(["teacher", phIcon("chalkboard-teacher"), "O'qituvchiman", "test yarataman, natijalarni tekshiraman"], false)}
+      ${surveyOptionHtml(["teacher", phIcon("chalkboard-teacher"), "O'qituvchiman", "titulni tekshiraman, test yarataman"], false)}
       ${surveyOptionHtml(["pupil", phIcon("student"), "O'quvchiman", "test ishlayman, imtihonga tayyorlanaman"], false)}
+      ${surveyOptionHtml(["school", ROLE_ICONS.school, "Maktab yoki o'quv markazi", "muassasa ochaman: sinflar, o'qituvchilar, davomat"], false)}
     </div>
   `);
   document.querySelectorAll("[data-pick]").forEach((button) =>
     button.addEventListener("click", () => {
       if (button.dataset.pick === "teacher") renderTeacherRegister({ fromWelcome: true });
-      else renderPupilSurvey();
+      else if (button.dataset.pick === "school") {
+        try {
+          localStorage.setItem(SURVEY_SCHOOL_KEY, "1");
+        } catch (_) {
+          /* xotira yopiq */
+        }
+        guarded(() => withChannelGate(renderSchoolFolder))();
+      } else renderPupilSurvey();
     })
   );
 }
@@ -21442,6 +21500,23 @@ const proBannerHidden = () => Number(localStorage.getItem(PRO_BANNER_KEY) || 0) 
     • aks holda — to'q banner: shu oyning natijalari token bilan va Pro bilan qanchaga tushishi.
       Yopilsa, 7 kun ixcham qator bo'lib turadi.
 */
+// Shu oyning bepul titul tekshiruvlari: {limit, left}; Pro faol yoki limit 0 bo'lsa — null
+function freeChecksOf(stats) {
+  const free = stats?.free_checks;
+  if (!free || stats.subscription_active || !(Number(free.limit) > 0)) return null;
+  return { limit: Number(free.limit), left: Math.max(0, Number(free.left) || 0) };
+}
+
+function freeChecksLineHtml(stats) {
+  const free = freeChecksOf(stats);
+  if (!free) return "";
+  return `<p class="hero-free-checks${free.left ? "" : " is-out"}">${
+    free.left
+      ? `Bu oy bepul: <b>${formatNumber(free.left)}</b> / ${formatNumber(free.limit)} ta varaq`
+      : `Bu oydagi ${formatNumber(free.limit)} ta bepul tekshiruv tugadi — endi token bilan`
+  }</p>`;
+}
+
 function proHomeHtml(stats) {
   if (stats.subscription_active) return "";
   const price = Number(stats.pro_month_price) || 0;
@@ -21453,7 +21528,9 @@ function proHomeHtml(stats) {
       <div class="pro-low-head">
         <span class="pro-low-icon">🎫</span>
         <div><b>${credits ? `${formatNumber(credits)} ta token qoldi` : "Token tugadi"}</b>
-          <small>${credits ? "Tugasa, yangi natijalar tekshirilmaydi." : "Yangi natijalar tekshirilmaydi."}${price ? " Pro bilan tekshiruv cheksiz." : ""}</small></div>
+          <small>${credits ? "Tugasa, yangi natijalar tekshirilmaydi." : "Yangi natijalar tekshirilmaydi."}${
+            freeChecksOf(stats)?.left ? ` Titul: bu oy yana ${formatNumber(freeChecksOf(stats).left)} ta bepul.` : ""
+          }${price ? " Pro bilan tekshiruv cheksiz." : ""}</small></div>
       </div>
       <div class="pro-low-bar"><i style="width:${width}%"></i></div>
       <div class="pro-low-actions">
@@ -21642,7 +21719,12 @@ function drawTeacherDashboard(me, stats, tests) {
         <div class="hero-stat is-sun"><b>${hasResults ? `${stats.max}%` : "—"}</b><small>eng yuqori</small></div>
       </div>
       ${hasResults ? "" : `<p class="hero-note">Natijalar birinchi test ishlangandan keyin chiqadi.</p>`}
-      <button class="btn btn-sun" id="new-test-button" type="button">＋ Yangi test yaratish</button>
+      <div class="hero-actions">
+        <button class="btn btn-sun hero-scan-button" id="scan-titul-button" type="button">📷 Titulni tekshirish</button>
+        <p class="hero-scan-slogan">Titulni rasmga ol — natijani bir daqiqada ol</p>
+        ${freeChecksLineHtml(stats)}
+        <button class="btn btn-ghost" id="new-test-button" type="button">＋ Yangi test yaratish</button>
+      </div>
     </section>
     ${proHomeHtml(stats)}
     <div id="teacher-places">${homePlacesHtml(homeData)}</div>
@@ -21675,7 +21757,74 @@ function drawTeacherDashboard(me, stats, tests) {
   wireProHome(stats, renderTeacherDashboard);
   wireTeacherPlaces();
   document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
+  document.getElementById("scan-titul-button").addEventListener("click", guarded(() => openTitulScanPicker(tests)));
   maybeGuide("teacher-home");
+}
+
+// Bosh sahifadagi «Titulni tekshirish»: skaner faqat titul bilan o'tkaziladigan (oflayn) faol testda ochiladi.
+// Bunday test yo'q — test yaratishga yo'l; bitta — darhol skaner; bir nechta — ro'yxatdan tanlanadi.
+async function openTitulScanPicker(dashboardTests) {
+  let tests = dashboardTests || [];
+  try {
+    tests = await api("/api/teacher/tests"); // keshdagi ro'yxatda yangi test hali bo'lmasligi mumkin
+  } catch (error) {
+    if (!isOfflineError(error)) throw error;
+  }
+  const scannable = tests.filter((test) => test.enrollment_type === "closed" && test.status !== "closed");
+  if (scannable.length === 1) return startTitulScan(scannable[0].id);
+  if (!scannable.length) {
+    const { sheet, close } = openSheet(`
+      <h3 style="margin:0 0 6px">📷 Titulni tekshirish</h3>
+      <p class="subtitle" style="margin:0 0 14px">${
+        tests.length
+          ? "Titul bilan o'tkaziladigan faol testingiz yo'q. Skaner oflayn testda ishlaydi: avval shunday test yarating, titulni chop eting — keyin varaqlarni shu tugma bilan tekshirasiz."
+          : "Avval test yarating: javoblar kalitini kiritasiz, titul o'zi tayyor bo'ladi. Keyin o'quvchilar bo'yagan titulni shu tugma bilan tekshirasiz."
+      }</p>
+      <button class="btn" type="button" data-titul-new-test>＋ Titulli test yaratish</button>
+      <button class="btn btn-ghost" type="button" data-sheet-close style="margin-top:8px">Yopish</button>
+    `);
+    sheet.querySelector("[data-titul-new-test]").addEventListener("click", () => {
+      close();
+      renderNewTestKindChoice({ enrollment: "closed" });
+    });
+    return;
+  }
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">📷 Qaysi testni tekshiramiz?</h3>
+    <p class="subtitle" style="margin:0 0 12px">Titul bilan o'tkaziladigan faol testlaringiz.</p>
+    <div class="panel pick-list">${scannable
+      .map(
+        (test) => `
+          <button type="button" class="pick-item" data-scan-test="${test.id}">
+            <span class="pick-title">📝 ${escapeHtml(test.title)}
+              <small>${escapeHtml(test.subject || "")} · ${Number(test.students) || 0} ta natija · kod ${escapeHtml(test.code || "")}</small>
+            </span>
+            <span>›</span>
+          </button>`
+      )
+      .join("")}</div>
+    <button class="btn btn-ghost" type="button" data-sheet-close style="margin-top:12px">Yopish</button>
+  `);
+  sheet.querySelectorAll("[data-scan-test]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        close();
+        await startTitulScan(Number(button.dataset.scanTest));
+      })
+    )
+  );
+}
+
+// Test sahifasidagi «📷 Varaqni skanerlash» bilan bir xil: kalit to'liq bo'lmasa skaner ochilmaydi
+async function startTitulScan(testId) {
+  const test = await api(`/api/teacher/tests/${testId}`);
+  if (test.key_missing) {
+    openKeyMissingSheet(test, () => renderMainKeyEditor(testId, test, () => renderTestDetail(testId)));
+    return;
+  }
+  if ((test.sheet_version || 1) >= 3) processScanQueue(); // telefonda tekshirilib, hali yuborilmagan natijalar bo'lsa
+  return IN_APP || ON_WEB ? scanSheetPage(testId, test) : showScannerAppOffer();
 }
 
 // O'qituvchi bosh sahifasida maktabga tezkor kirish (o'quvchidagi «Maktabim» kabi): muassasalari kartasi.
@@ -29255,7 +29404,8 @@ const GUIDES = {
   home: [
     { hello: true, title: "Salom! Men Chittak", text: "Ilova bilan tanishtirib qo'yaman. Har bo'limga birinchi kirganingizda o'sha bo'limni ham ko'rsataman." },
     { el: "#home-code-form", title: "Test ishlash", text: "O'qituvchi bergan kodni shu yerga yozing — test darhol ochiladi." },
-    { el: "#home-new-test", title: "Yangi test", text: "Kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi. Pastdagi tugmalar test turini darhol tanlaydi." },
+    { el: "#home-scan-titul", title: "Titulni tekshirish", text: "O'quvchi bo'yagan titulni kameraga tuting — natija bir daqiqada tayyor." },
+    { el: "#home-new-test .teacher-new-row", title: "Yangi test", text: "Kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi. Pastdagi tugmalar test turini darhol tanlaydi." },
     { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
     { el: '.home-quick [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
     { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
@@ -29263,6 +29413,7 @@ const GUIDES = {
     { done: true, title: "Barakalla! Tayyor", text: "Bo'limni tanlang — u yerda ham yordam beraman." },
   ],
   "teacher-home": [
+    { el: "#scan-titul-button", title: "Titulni tekshirish", text: "O'quvchi bo'yagan titulni kameraga tuting — natija bir daqiqada tayyor." },
     { el: "#new-test-button", title: "Yangi test", text: "Javoblar kalitini kiritasiz — titul va natijalar o'zi tayyor bo'ladi." },
     { el: ".hero-stats", title: "Statistika", text: "Testlar, o'quvchilar va o'rtacha natija — bir qarashda." },
     { el: "#pro-home", title: "Token va Chittak Pro", text: "Har bir o'quvchi natijasi — 1 token. Oylik obuna bilan tekshiruv cheksiz." },
@@ -30226,8 +30377,9 @@ function renderWebLogin(errorText = "") {
     ["trend", "Kelajak uchun"],
   ];
   const features = [
+    // Titul birinchi: o'qituvchining eng katta og'rig'i — qog'oz tekshirish. CRM undan keyin
+    ["sheet", "Titulni tekshirish", "Titulni rasmga oling — natija bir daqiqada tayyor. Qog'ozdagi testlarni qo'lda tekshirish shart emas."],
     ["school", "Maktab CRM", "O'quvchilar, sinflar, guruhlar va ta'lim jarayonini bitta tizimda boshqarish."],
-    ["sheet", "Titul testlarini tekshirish", "Skaner orqali testlarni avtomatik va tezkor tekshirish."],
     ["chart", "Rasch modeli", "Natijalarni ilmiy asosda tahlil qilish va dinamikani kuzatish.", true],
     ["clipboard", "Mandat", "Imtihon natijalarini avtomatik hisoblash va hisobotlar."],
     ["users", "Barchasi uchun", "Maktablar, o'quv markazlari va repetitorlar uchun qulay va tushunarli platforma."],
@@ -30254,10 +30406,10 @@ function renderWebLogin(errorText = "") {
           </header>
           <div class="lp-hero-grid">
             <div>
-              <span class="lp-badge">Ta'lim boshqaruvi va aqlli test tahlili: bir platformada</span>
+              <span class="lp-badge">Titulni rasmga oling — natija bir daqiqada</span>
               <h1>Ilg'or ta'lim,<br><em>tezkor natija</em></h1>
-              <p class="lp-lead">Chittak maktablar, o'quv markazlari va repetitorlar uchun yaratilgan zamonaviy platforma.
-                U ta'lim jarayonini boshqarish, testlarni tekshirish va natijalarni tahlil qilishni bitta tizimda birlashtiradi.</p>
+              <p class="lp-lead">Chittak — onlayn va qog'ozdagi testlarni bitta joyda tekshiradigan maktab tizimi.
+                Maktablar, o'quv markazlari va repetitorlar uchun: titul skaneri, onlayn testlar, natijalar tahlili va maktab boshqaruvi.</p>
               <div class="lp-actions">
                 <button class="lp-btn" type="button" data-lp-login>Telegramda boshlash</button>
                 <button class="lp-btn lp-btn-ghost" type="button" data-pupil-login>🎒 Maktab o'quvchisi</button>
@@ -30280,7 +30432,7 @@ function renderWebLogin(errorText = "") {
                     <div><b>68.4%</b><small>o'rtacha</small></div>
                     <div class="is-best"><b>96%</b><small>eng yuqori</small></div>
                   </div>
-                  <div class="lp-phone-cta">+ Yangi test yaratish</div>
+                  <div class="lp-phone-cta">📷 Titulni tekshirish</div>
                 </div>
                 <div class="lp-phone-body">
                   <div class="lp-mini">

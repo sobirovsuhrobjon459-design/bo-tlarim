@@ -5409,6 +5409,60 @@ body {
   color: rgba(255, 255, 255, 0.72);
 }
 
+/* Asosiy amal — titulni tekshirish; «Yangi test yaratish» uning ostida ikkinchi darajada */
+.hero-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.hero-actions .btn {
+  margin: 0;
+}
+
+.hero-card .hero-scan-button {
+  min-height: 54px;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+/* Qora kartada ikkinchi darajali tugma: shaffof, oq chegara (asosiy tugma bilan bellashmasin) */
+html:root .hero-actions .btn-ghost,
+html:root .hero-actions .btn-ghost :where(*) {
+  color: #ffffff;
+}
+
+html:root .hero-actions .btn-ghost {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
+  border-color: transparent;
+}
+
+.hero-scan-slogan {
+  margin: -2px 0 4px;
+  text-align: center;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* Shu oyning bepul titul tekshiruvlari — shior ostida ixcham qator */
+.hero-free-checks {
+  justify-self: center;
+  margin: -4px 0 4px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(127, 209, 59, 0.14);
+  border-radius: 999px;
+}
+
+.hero-free-checks b {
+  color: #9be15d;
+}
+
+.hero-free-checks.is-out {
+  background: rgba(255, 212, 77, 0.16);
+}
+
 .teacher-home-grid {
   display: grid;
   gap: 20px;
@@ -8537,6 +8591,37 @@ html:root .teacher-create .teacher-create-btn {
   border-radius: 16px;
 }
 
+.teacher-create-icon .ph,
+.teacher-create-icon svg.ph {
+  width: 28px;
+  height: 28px;
+}
+
+/* Ikkinchi qator — «Yangi test yaratish»: ingichka chiziq bilan ajratilgan, shaffof tugma */
+.teacher-new-row {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.teacher-new-row .teacher-create-text h3 {
+  font-size: 16px;
+}
+
+html:root .teacher-create .teacher-new-btn {
+  flex: none;
+  width: auto;
+  height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  font-weight: 700;
+  color: #ffffff;
+  background: transparent;
+  border: 0;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.3);
+  border-radius: 14px;
+}
+
 .create-ways {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -8603,7 +8688,8 @@ html:root .teacher-create .teacher-create-btn {
     flex-wrap: wrap;
   }
 
-  html:root .teacher-create .teacher-create-btn {
+  html:root .teacher-create .teacher-create-btn,
+  html:root .teacher-create .teacher-new-btn {
     width: 100%;
   }
 
