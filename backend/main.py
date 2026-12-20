@@ -91,6 +91,7 @@ from .auth import (
     get_db,
 )
 from .database import (
+    DB_POOL_LIMIT,
     ADMIN_CARD_NUMBER,
     ADMIN_ID,
     ADMIN_IDS,
@@ -368,7 +369,7 @@ def _add_missing_columns() -> None:
             "offline_name": "VARCHAR(200)", "saved_answers": "TEXT", "sheet_number": "INTEGER", "variant": "VARCHAR(2)",
             "class_student_id": "INTEGER", "essay_text": "TEXT", "essay_score": "INTEGER", "dtm_certificates": "TEXT",
             "essay_ai_score": "INTEGER", "essay_ai_comment": "TEXT", "offline_mark": "VARCHAR(20)",
-            "essay_ai_paid": "BOOLEAN DEFAULT FALSE",
+            "essay_ai_paid": "BOOLEAN DEFAULT FALSE", "credit_pending": "BOOLEAN DEFAULT FALSE",
         },
         "users": {"username": "VARCHAR(64)", "photo_url": "VARCHAR(500)", "deleted_at": "TIMESTAMP",
                   "deleted_tg_hash": "VARCHAR(64)", "mission_off": "BOOLEAN DEFAULT FALSE", "mission_on": "DATE",
@@ -797,7 +798,9 @@ async def lifespan(app: FastAPI):
     backup_task = asyncio.create_task(_daily_backup_loop())
     finish_task = asyncio.create_task(_finish_expired_tests_loop())
     awake_task = asyncio.create_task(_keep_awake_loop())
+    credits_task = asyncio.create_task(_flush_pending_credits_loop())
     yield
+    credits_task.cancel()
     bot_task.cancel()
     backup_task.cancel()
     finish_task.cancel()
@@ -952,10 +955,61 @@ class BodySizeLimit:
         await self.app(scope, limited_receive, send)
 
 
+class ApiConcurrencyLimit:
+    """
+    Bir vaqtda ishlanadigan /api so'rovlar soni baza ulanishlari havzasidan oshmasin.
+
+    Yuklama sinovi (2026-12-20, PostgreSQL, 1 worker): 100 o'quvchi jonli testga bir soniyada
+    kirganda serverning 40 ta ish oqimining (anyio) hammasi bo'sh ulanish kutib turdi, 30 ta
+    ulanish (pool 10 + 20) esa keyingi qadam uchun ish oqimi kutayotgan so'rovlar qo'lida edi —
+    bir-birini kutib qotib qolishdi. 40% o'quvchi testni ocha olmadi (60 s, keyin 500); 200 tada
+    server butunlay qotdi, hatto /api/ping ham javob bermadi va o'zi tiklanmadi.
+
+    Endi ortiqcha so'rovlar shu yerda — ulanish ham, ish oqimi ham olmasdan — navbatda kutadi.
+    Sinovda 800 o'quvchigacha birorta 500 xato bo'lmadi. So'rov tanasi navbatdan OLDIN to'liq
+    o'qiladi: sekin internetdagi katta rasm (titul, esse) yuklanayotganda navbat joyini band qilmaydi.
+    """
+
+    EXEMPT = {"/api/ping"}
+
+    def __init__(self, asgi_app, limit: int):
+        self.app = asgi_app
+        self.limit = limit
+        self.semaphore = asyncio.Semaphore(limit)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        if not path.startswith("/api/") or path in self.EXEMPT:
+            await self.app(scope, receive, send)
+            return
+
+        early = []
+        while True:
+            message = await receive()
+            early.append(message)
+            if message["type"] != "http.request" or not message.get("more_body"):
+                break
+
+        async def replay():
+            if early:
+                return early.pop(0)
+            return await receive()  # javob paytida mijoz uzilsa (http.disconnect) — odatdagidek
+
+        async with self.semaphore:
+            await self.app(scope, replay, send)
+
+
+# Havzadan 5 ta ulanish fon vazifalariga (testlarni yopish, zaxira, xabarlar) qoladi.
+# 35 dan oshmaydi: anyio'ning 40 ta ish oqimi so'rovlar bilan to'lib qolmasin.
+API_CONCURRENCY = max(5, min(35, int(os.getenv("API_CONCURRENCY", "0")) or DB_POOL_LIMIT - 5))
+# BodySizeLimit'dan ICHKARIDA: tanani o'qishdan oldin hajm chegarasi tekshirilgan bo'ladi
+app.add_middleware(ApiConcurrencyLimit, limit=API_CONCURRENCY)
+
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 app.add_middleware(BodySizeLimit, limit=MAX_REQUEST_BYTES)
 
-AUTOSAVE_SHED_AT = 40  # anyio ip havzasi (40) to'lganda — avtosaqlashlar kutmaydi
+# Navbatda kutayotgan va ishlanayotgan so'rovlar birga 40 dan oshsa — avtosaqlashlar kutmaydi
+AUTOSAVE_SHED_AT = 40
 app.add_middleware(AutosaveLoadShedding, shed_at=AUTOSAVE_SHED_AT)
 
 
@@ -7431,6 +7485,20 @@ class ChannelUnavailable(Exception):
     """Botning kanalga ruxsati yo'q — ya'ni obunani umuman tekshirib bo'lmaydi."""
 
 
+class TelegramBusy(Exception):
+    """
+    Telegram so'rovni vaqtincha rad etdi (429 "Too Many Requests" yoki o'zida xato).
+
+    Ilgari bu ChannelUnavailable bo'lib ketardi: jonli testga yuzlab o'quvchi bir vaqtda
+    kirganda Telegram cheklasa, o'quvchiga "botni kanalga administrator qiling" degan
+    noto'g'ri xabar chiqardi. Bu o'tkinchi — sozlama xatosi emas.
+    """
+
+    def __init__(self, description: str, retry_after: int = 0):
+        super().__init__(description)
+        self.retry_after = retry_after
+
+
 def _ask_telegram_chat_member(channel: str, tg_id: int) -> dict:
     """
     Telegram'dan "bu odam shu kanalda bormi?" deb so'raydi.
@@ -7451,7 +7519,11 @@ def _ask_telegram_chat_member(channel: str, tg_id: int) -> dict:
     data = response.json()
 
     if not data.get("ok"):
-        raise ChannelUnavailable(data.get("description") or "noma'lum sabab")
+        description = data.get("description") or "noma'lum sabab"
+        code = data.get("error_code") or response.status_code
+        if code == 429 or code >= 500:
+            raise TelegramBusy(description, int((data.get("parameters") or {}).get("retry_after") or 0))
+        raise ChannelUnavailable(description)
 
     return data.get("result") or {}
 
@@ -7502,16 +7574,47 @@ def _ensure_bot_can_check_channel(channel: str) -> None:
         )
 
 
+# Tasdiqlangan obuna (kanal, tg_id) 2 soat eslab qolinadi. Ilgari testni har boshlashda
+# Telegram'dan qayta so'ralardi: jonli testga 1000+ o'quvchi bir daqiqada kirsa, Telegram
+# so'rovlarni cheklardi, javobni kutayotgan so'rov esa baza ulanishini band qilib turardi.
+# Faqat "obuna" javobi eslanadi — "obuna emas" eslansa, endigina obuna bo'lgan o'quvchi to'xtab qolardi.
+CHANNEL_MEMBER_CACHE_SECONDS = 2 * 3600
+_channel_member_cache: dict[tuple[str, int], float] = {}
+
+
+def _member_cached(channel: str, tg_id: int) -> bool:
+    confirmed_at = _channel_member_cache.get((channel.lower(), tg_id))
+    return confirmed_at is not None and time.monotonic() - confirmed_at < CHANNEL_MEMBER_CACHE_SECONDS
+
+
+def _remember_member(channel: str, tg_id: int) -> None:
+    now = time.monotonic()
+    if len(_channel_member_cache) > 100_000:  # xotira cheksiz o'smasin
+        for key in [key for key, at in _channel_member_cache.items() if now - at >= CHANNEL_MEMBER_CACHE_SECONDS]:
+            _channel_member_cache.pop(key, None)
+    _channel_member_cache[(channel.lower(), tg_id)] = now
+
+
 def _is_subscribed(channel: str, user: User) -> bool:
     """
     O'quvchi shu kanalga obunami? Tekshirib bo'lmasa — o'tkazib yubormaymiz:
 
     - 424 — bot kanalda admin emas (buni o'qituvchi yoki admin tuzatadi);
-    - 503 — Telegram javob bermadi (bir oz kutib qayta urinadi).
+    - 503 — Telegram javob bermadi yoki vaqtincha chekladi (bir oz kutib qayta urinadi).
     """
 
+    if _member_cached(channel, user.tg_id):
+        return True
     try:
         member = _ask_telegram_chat_member(channel, user.tg_id)
+    except TelegramBusy as error:
+        logging.getLogger("backend").warning("Telegram obuna tekshiruvini chekladi (%s): %s", channel, error)
+        wait = min(max(error.retry_after, 3), 60)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Telegram hozir band — obunani tekshirib bo'lmadi. {wait} soniyadan keyin qayta bosing.",
+            headers={"Retry-After": str(wait)},
+        )
     except ChannelUnavailable as error:
         # O'quvchi kanalda umuman bo'lmasa, Telegram ba'zan "user not found"
         # deb javob beradi — bu sozlama xatosi emas, shunchaki obuna yo'q.
@@ -7538,7 +7641,43 @@ def _is_subscribed(channel: str, user: User) -> bool:
     status = member.get("status")
     # "restricted" — kanalda, lekin cheklangan. U ham obunachi hisoblanadi,
     # faqat is_member rost bo'lsa. "left" va "kicked" — obuna emas.
-    return status in ("creator", "administrator", "member") or (status == "restricted" and bool(member.get("is_member")))
+    subscribed = status in ("creator", "administrator", "member") or (status == "restricted" and bool(member.get("is_member")))
+    if subscribed:
+        _remember_member(channel, user.tg_id)
+    return subscribed
+
+
+# O'quvchi test sahifasini ochganda obuna fonda oldindan tekshiriladi: "Boshlash" bosilganda
+# (jonli testda hamma bir soniyada) javob keshda tayyor turadi. 4 ta ip — Telegram'ga bir vaqtda
+# ko'pi bilan 4 ta so'rov ketadi; baza ulanishi ishlatilmaydi.
+SUBSCRIPTION_PREFETCH = not DEV_MODE
+_subscription_prefetch_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="obuna")
+_subscription_prefetch_pending: set[tuple[str, int]] = set()
+_subscription_prefetch_lock = threading.Lock()
+
+
+def _prefetch_one(channel: str, tg_id: int) -> None:
+    try:
+        _is_subscribed(channel, SimpleNamespace(tg_id=tg_id))
+    except Exception:  # noqa: BLE001 — oldindan tekshiruv; xato bo'lsa "Boshlash"da qayta so'raladi
+        pass
+    finally:
+        with _subscription_prefetch_lock:
+            _subscription_prefetch_pending.discard((channel.lower(), tg_id))
+
+
+def _prefetch_subscriptions(test: Test, user: User) -> None:
+    if not SUBSCRIPTION_PREFETCH or not BOT_TOKEN:
+        return
+    for channel in _required_channels(test):
+        key = (channel.lower(), user.tg_id)
+        if _member_cached(channel, user.tg_id):
+            continue
+        with _subscription_prefetch_lock:
+            if key in _subscription_prefetch_pending:
+                continue
+            _subscription_prefetch_pending.add(key)
+        _subscription_prefetch_pool.submit(_prefetch_one, channel, user.tg_id)
 
 
 # Adminlar kanaliga obuna tasdiqlangan foydalanuvchilar — har ochilishda
@@ -8122,9 +8261,67 @@ def _finalize_attempt(db: Session, attempt: Attempt, test: Test, answers: dict[s
     # o'qituvchi uni boshqa joyda sarflab yuborishi mumkin; shunda balans
     # manfiyga tushib, o'qituvchi keyin sotib olgan tokenini yo'qotardi.
     if _charges_tokens(test, test.teacher):
-        add_credits(test.teacher, -1)
+        _charge_result_token(db, test.teacher, attempt)
 
     return total_questions
+
+
+def _charge_result_token(db: Session, teacher: Teacher, attempt: Attempt) -> None:
+    """
+    Natija uchun o'qituvchidan 1 token yechadi — o'qituvchi qatori band bo'lsa, navbatda KUTMAYDI.
+
+    Yuklama sinovi (2026-12-20, 1500 o'quvchi bir soniyada yakunladi): har yakunlash o'qituvchining
+    bitta qatorini yangilardi va qator tranzaksiya oxirigacha qulflangan turardi — 13–19 ta so'rov
+    bir-birini 1–2,6 s dan kutdi, yakunlash soniyasiga ~31 taga tushdi (oxirgi o'quvchi 38 s kutdi).
+    Endi qator bo'sh bo'lsa — darhol yechiladi (odatdagi holat, oldingidek); band bo'lsa — urinishga
+    belgi qo'yiladi va tokenni _flush_pending_credits bir necha soniyada bittada yechadi.
+    """
+
+    free = db.scalar(select(Teacher.id).where(Teacher.id == teacher.id).with_for_update(skip_locked=True))
+    if free is None:
+        attempt.credit_pending = True
+        return
+    add_credits(teacher, -1)
+
+
+PENDING_CREDITS_INTERVAL = 3  # soniya
+
+
+def _flush_pending_credits() -> int:
+    """Belgilangan urinishlar tokenini o'qituvchi bo'yicha bittada yechadi. Yechilgan natijalar sonini qaytaradi."""
+
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(Attempt.id, Test.teacher_id)
+            .join(Test, Test.id == Attempt.test_id)
+            .where(Attempt.credit_pending.is_(True))
+            .order_by(Attempt.id)
+            .limit(5000)
+            # Hali yozilayotgan urinish (boshqa tranzaksiyada) o'tkaziladi — keyingi safar olinadi
+            .with_for_update(of=Attempt, skip_locked=True)
+        ).all()
+        if not rows:
+            return 0
+        per_teacher: dict[int, int] = {}
+        for _, teacher_id in rows:
+            if teacher_id:
+                per_teacher[teacher_id] = per_teacher.get(teacher_id, 0) + 1
+        for teacher_id, count in per_teacher.items():
+            teacher = db.get(Teacher, teacher_id)
+            if teacher:
+                add_credits(teacher, -count)
+        db.execute(update(Attempt).where(Attempt.id.in_([row[0] for row in rows])).values(credit_pending=False))
+        db.commit()
+        return len(rows)
+
+
+async def _flush_pending_credits_loop() -> None:
+    while True:
+        await asyncio.sleep(PENDING_CREDITS_INTERVAL)
+        try:
+            await asyncio.to_thread(_flush_pending_credits)
+        except Exception:
+            logging.getLogger("backend").warning("Kutilayotgan tokenlarni yechib bo'lmadi", exc_info=True)
 
 
 def _result_notice(db: Session, attempt: Attempt, test: Test, total_questions: int) -> tuple[int, str] | None:
@@ -14786,6 +14983,7 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
     """O'quvchi test kodini kiritganda, testning umumiy ma'lumotini qaytaradi."""
 
     test = _get_test_by_code(db, code, user)
+    _prefetch_subscriptions(test, user)  # "Boshlash" bosilguncha obuna keshda tayyor bo'lsin
     pending = _pending_card_payment(db, user, test) if test.price > 0 else None
 
     return {

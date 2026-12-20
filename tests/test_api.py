@@ -96,6 +96,7 @@ def reset_database() -> None:
     main._promo_failures.clear()
     main._test_code_failures.clear()
     main._subscription_confirmed.clear()
+    main._channel_member_cache.clear()
     # Oylik bepul titul tekshiruvi eski testlarda yo'q (token har natijada yechiladi);
     # bepul limit alohida — tests/test_bepul_tekshiruv.py da
     main.FREE_CHECKS_DEFAULT = 0

@@ -115,7 +115,12 @@ connect_args = {"check_same_thread": False} if IS_SQLITE else {}
 # Ulanishlar havzasi: imtihon paytida yuzlab o'quvchi bir vaqtda so'rov yuboradi —
 # standart 5 (+10) ulanishda so'rovlar navbatda turib qolardi. Neon'ning "-pooler"
 # manzili ko'p ulanishni ko'taradi. SQLite'da (lokal sinov) havza sozlanmaydi.
-pool_options = {} if IS_SQLITE else {"pool_size": 10, "max_overflow": 20, "pool_timeout": 60}
+# Hajm env'dan: bir nechta worker yoqilsa, hammasi birga Postgres'ning max_connections'idan
+# (standart 100) oshmasligi kerak — masalan 4 worker uchun DB_POOL_SIZE=10, DB_MAX_OVERFLOW=10 (4×20=80).
+DB_POOL_SIZE = max(1, int(os.getenv("DB_POOL_SIZE", "10")))
+DB_MAX_OVERFLOW = max(0, int(os.getenv("DB_MAX_OVERFLOW", "20")))
+DB_POOL_LIMIT = DB_POOL_SIZE + DB_MAX_OVERFLOW  # bitta worker bir vaqtda ochadigan eng ko'p ulanish
+pool_options = {} if IS_SQLITE else {"pool_size": DB_POOL_SIZE, "max_overflow": DB_MAX_OVERFLOW, "pool_timeout": 60}
 engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=not IS_SQLITE, **pool_options)
 SessionLocal = sessionmaker(bind=engine)
 
@@ -729,6 +734,9 @@ class Attempt(Base):
     essay_ai_comment: Mapped[str | None] = mapped_column(Text, default=None)
     # Bepul testda AI esse bahosi uchun test tuzuvchining pul balansidan to'lov olinganmi (bir esse — bir marta)
     essay_ai_paid: Mapped[bool] = mapped_column(default=False)
+    # Natija uchun o'qituvchidan token hali yechilmagan: yakunlash paytida o'qituvchi qatori boshqa
+    # yakunlash bilan band edi — navbatda kutmasdan shu belgi qo'yildi, tokenni fon jarayoni yechadi
+    credit_pending: Mapped[bool] = mapped_column(default=False, index=True)
 
 
 class StudentAnswer(Base):
