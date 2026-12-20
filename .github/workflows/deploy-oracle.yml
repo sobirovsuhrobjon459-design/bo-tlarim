@@ -1,0 +1,54 @@
+# main'ga push bo'lganda Chittak'ni Oracle serverga deploy qiladi.
+#
+# Qanday ishlaydi: GitHub serverga maxsus deploy kaliti bilan ulanadi. Bu kalit
+# serverda FAQAT ~/bin/chittak-deploy.sh ni ishga tushira oladi (boshqa buyruq,
+# terminal yoki fayl o'qish mumkin emas). Skript git pull qiladi, kerak bo'lsa
+# kutubxonalarni o'rnatadi, xizmatni qayta yoqadi va /api/ping javob bermasa
+# avvalgi versiyaga o'zi qaytaradi.
+#
+# Kerakli sozlama: Settings -> Secrets and variables -> Actions ->
+#   ORACLE_DEPLOY_KEY = deploy kalitining (github-deploy-key) to'liq matni
+
+name: Deploy (Oracle)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HOST: 92.6.17.93
+      # Server kaliti oldindan yozilgan - boshqa server o'zini Chittak deb ko'rsata olmaydi
+      HOST_KEY: "92.6.17.93 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILQrFwFf3JsIdQMJwfjxy5DjUH+n7+4ce9sFeWL/MKmd"
+    steps:
+      - name: Deploy kalitini tayyorlash
+        env:
+          DEPLOY_KEY: ${{ secrets.ORACLE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::ORACLE_DEPLOY_KEY secret sozlanmagan"
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo "$HOST_KEY" > ~/.ssh/known_hosts
+
+      - name: Serverda deploy
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=30 ubuntu@"$HOST"
+
+      - name: Tashqaridan tekshirish
+        run: curl -sf -m 15 "http://$HOST/api/ping"
