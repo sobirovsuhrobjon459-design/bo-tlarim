@@ -546,11 +546,42 @@ try {
 let lastPageSignature = "";
 const reducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
+// Shu sahifaning o'zi qayta chizildi (filtr, oy, bo'lim tanlandi): CSS'dagi kirish animatsiyalari darhol
+// tugatiladi va yon tomonga suriladigan lentalar joyida qoladi — tanlaganda ekran miltillamaydi.
+// Javobga beriladigan animatsiyalar (to'g'ri/xato, yangi nishon, liga) bu ro'yxatda yo'q — ular o'ynayveradi
+const ENTRANCE_ANIMATIONS = new Set([
+  "fade-in", "card-in", "banner-rise", "ts-in", "branch-grow", "ladder-rise", "cm-line", "cm-dot", "verified-pop", "verified-draw",
+]);
+const SIDE_SCROLLERS =
+  ".subject-filter, .res-filter, .info-days, .pupil-children, .pupil-tabs, .class-chips, .tt-scroll, .results-table-wrap, " +
+  ".kanban, .room-scroll, .audit-chips, .astat-subjects, .astat-matrix-wrap";
+let sideScrolls = []; // almashtirilayotgan sahifadagi lentalar: [klass, tartibi, surilgani]
+
+function rememberSideScrolls(page) {
+  sideScrolls = [];
+  const seen = {};
+  page?.querySelectorAll?.(SIDE_SCROLLERS).forEach((strip) => {
+    const index = (seen[strip.className] = (seen[strip.className] ?? -1) + 1);
+    if (strip.scrollLeft) sideScrolls.push([strip.className, index, strip.scrollLeft]);
+  });
+}
+
+function settleRedrawnPage(page) {
+  page.getAnimations?.({ subtree: true }).forEach((animation) => {
+    if (ENTRANCE_ANIMATIONS.has(animation.animationName)) animation.finish();
+  });
+  sideScrolls.forEach(([name, index, left]) => {
+    const strip = [...page.querySelectorAll(SIDE_SCROLLERS)].filter((item) => item.className === name)[index];
+    if (strip) strip.scrollLeft = left;
+  });
+}
+
 function animatePageEntrance(page) {
   const heading = page.querySelector("h1, h2");
   const signature = heading ? heading.textContent.trim() : page.textContent.trim().slice(0, 60);
   const isNewPage = signature !== lastPageSignature;
   lastPageSignature = signature;
+  if (!isNewPage) settleRedrawnPage(page);
   if (!isNewPage || reducedMotion()) return;
 
   page.classList.add("page-enter");
@@ -594,6 +625,7 @@ function showPage(html, { exitRoot = false } = {}) {
   setExitProtection(false);
   // Ochiq matematik klaviatura yangi sahifa ustida qolib ketmasin
   if (activeMathField || window.mathVirtualKeyboard?.visible) closeMathKeyboard();
+  rememberSideScrolls(appElement.firstElementChild);
   appElement.innerHTML = `<div class="page">${html}</div>`;
   // Suzuvchi "+" tugmasi (.fab) animatsiyali sahifa blokidan tashqariga chiqariladi: kirish
   // animatsiyasi (transform) paytida u blokka nisbatan joylashib, chapda chiqib keyin sakrardi
@@ -19060,7 +19092,7 @@ function drawAiAdvisor(data) {
       </button>`;
   }).join("");
 
-  const mode = ADVISOR_MODES.find((item) => item.id === advisorDraft.mode) || ADVISOR_MODES[0];
+  const currentMode = () => ADVISOR_MODES.find((item) => item.id === advisorDraft.mode) || ADVISOR_MODES[0];
   const step = (number, label, forId) => `
     <label class="adv-step" for="${forId}"><span>${number}</span>${label}</label>`;
   const counter = (id, text, hint, min = 0, max = 0) => `
@@ -19073,40 +19105,57 @@ function drawAiAdvisor(data) {
     ${step(1, label, "adv-task")}
     <textarea class="input" id="adv-task" rows="${rows}" maxlength="3000" placeholder="${placeholder}">${escapeHtml(advisorDraft.task)}</textarea>`;
 
-  let form = "";
-  if (mode.id === "ona_tili_esse") {
-    form = `
-      ${taskField("Esse topshirig'i — vaziyat va ikki qarash", "Topshiriqdagi vaziyat matnini shu yerga yozing", 3)}
-      ${workField(2, workOf("O'quvchining essesi", "Essengiz"), "Esse matnini shu yerga yozing yoki rasmidan o'qiting", "kamida 100 so'z", 100)}`;
-  } else if (mode.id === "english_writing") {
-    form = `
-      ${taskField("Topshiriq — berilgan xat va Part 2 mavzusi", "Masalan: sayohat klubidan kelgan xat va blog post mavzusi", 4)}
-      ${ADVISOR_ENGLISH_PARTS.map(([label, hint, min, max], index) => `
-        ${step(index + 2, label, `adv-part-${index}`)}
-        <textarea class="input adv-field" id="adv-part-${index}" data-part="${index}" rows="${index ? 8 : 4}" maxlength="${Math.floor(data.text_max / 2)}" placeholder="Javob matni (bo'sh qoldirilsa — tekshirilmaydi)">${escapeHtml(advisorDraft.parts[index])}</textarea>
-        ${counter(`adv-part-${index}`, advisorDraft.parts[index], hint, min, max)}`).join("")}`;
-  } else if (mode.id === "general") {
-    form = `
-      <div class="adv-row">
-        <label><span class="field-label">Fan</span>
-          <select class="input" id="adv-subject">
-            ${SUBJECTS.map((name) => `<option ${name === advisorDraft.subject ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
-          </select>
-        </label>
-        <label><span class="field-label">Maksimal ball</span>
-          <select class="input" id="adv-max">
-            ${[5, 10, 24, 100].map((value) => `<option ${value === advisorDraft.maxScore ? "selected" : ""}>${value}</option>`).join("")}
-          </select>
-        </label>
+  // Tanlangan ish turining formasi. Tur almashganda faqat shu karta yangilanadi (sahifa qayta chizilmaydi)
+  const cardHtml = () => {
+    const mode = currentMode();
+    let form = "";
+    if (mode.id === "ona_tili_esse") {
+      form = `
+        ${taskField("Esse topshirig'i — vaziyat va ikki qarash", "Topshiriqdagi vaziyat matnini shu yerga yozing", 3)}
+        ${workField(2, workOf("O'quvchining essesi", "Essengiz"), "Esse matnini shu yerga yozing yoki rasmidan o'qiting", "kamida 100 so'z", 100)}`;
+    } else if (mode.id === "english_writing") {
+      form = `
+        ${taskField("Topshiriq — berilgan xat va Part 2 mavzusi", "Masalan: sayohat klubidan kelgan xat va blog post mavzusi", 4)}
+        ${ADVISOR_ENGLISH_PARTS.map(([label, hint, min, max], index) => `
+          ${step(index + 2, label, `adv-part-${index}`)}
+          <textarea class="input adv-field" id="adv-part-${index}" data-part="${index}" rows="${index ? 8 : 4}" maxlength="${Math.floor(data.text_max / 2)}" placeholder="Javob matni (bo'sh qoldirilsa — tekshirilmaydi)">${escapeHtml(advisorDraft.parts[index])}</textarea>
+          ${counter(`adv-part-${index}`, advisorDraft.parts[index], hint, min, max)}`).join("")}`;
+    } else if (mode.id === "general") {
+      form = `
+        <div class="adv-row">
+          <label><span class="field-label">Fan</span>
+            <select class="input" id="adv-subject">
+              ${SUBJECTS.map((name) => `<option ${name === advisorDraft.subject ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
+            </select>
+          </label>
+          <label><span class="field-label">Maksimal ball</span>
+            <select class="input" id="adv-max">
+              ${[5, 10, 24, 100].map((value) => `<option ${value === advisorDraft.maxScore ? "selected" : ""}>${value}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+        ${step(1, "Mavzu yoki topshiriq sharti", "adv-task")}
+        <input class="input" id="adv-task" maxlength="3000" placeholder="Masalan: Ona yurt" value="${escapeHtml(advisorDraft.task)}">
+        ${workField(2, workOf("O'quvchining ishi", "Ishingiz"), "Matnni shu yerga yozing yoki rasmidan o'qiting", "")}`;
+    } else {
+      form = `
+        ${taskField("Topshiriq sharti — bandlari bilan", "Masalaning to'liq sharti va bandlari (1, 2, 3 …). Har gal bitta topshiriq", 5)}
+        ${workField(2, workOf("O'quvchining yechimi", "Yechimingiz"), "Yechimni bosqichma-bosqich yozing yoki rasmidan o'qiting", "")}`;
+    }
+
+    return `
+      <div class="adv-card-head">
+        <span class="adv-icon">${mode.icon}</span>
+        <div><b>${mode.title}</b><small>${mode.rules}</small></div>
       </div>
-      ${step(1, "Mavzu yoki topshiriq sharti", "adv-task")}
-      <input class="input" id="adv-task" maxlength="3000" placeholder="Masalan: Ona yurt" value="${escapeHtml(advisorDraft.task)}">
-      ${workField(2, workOf("O'quvchining ishi", "Ishingiz"), "Matnni shu yerga yozing yoki rasmidan o'qiting", "")}`;
-  } else {
-    form = `
-      ${taskField("Topshiriq sharti — bandlari bilan", "Masalaning to'liq sharti va bandlari (1, 2, 3 …). Har gal bitta topshiriq", 5)}
-      ${workField(2, workOf("O'quvchining yechimi", "Yechimingiz"), "Yechimni bosqichma-bosqich yozing yoki rasmidan o'qiting", "")}`;
-  }
+      ${mode.chips.length ? `<div class="adv-chips">${mode.chips.map((chip) => `<span>${chip}</span>`).join("")}</div>` : ""}
+      ${form}
+      <label class="adv-photo">
+        <span class="adv-photo-icon">📷</span>
+        <span><b id="adv-photo-label">Qo'lyozma rasmidan o'qish</b><small>Rasmdagi matn tanlangan maydonga qo'shiladi</small></span>
+        <input type="file" id="adv-photo" accept="image/*" hidden>
+      </label>`;
+  };
 
   showPage(`
     ${pageHeader("AI ustoz")}
@@ -19144,24 +19193,12 @@ function drawAiAdvisor(data) {
       <p class="section-label">NIMANI TEKSHIRAMIZ?</p>
       <div class="adv-modes" role="tablist">
         ${ADVISOR_MODES.map((item) => `
-          <button type="button" role="tab" aria-selected="${item.id === mode.id}" class="adv-mode tone-${item.tone} ${item.id === mode.id ? "active" : ""}" data-mode="${item.id}">
+          <button type="button" role="tab" aria-selected="${item.id === currentMode().id}" class="adv-mode tone-${item.tone} ${item.id === currentMode().id ? "active" : ""}" data-mode="${item.id}">
             <span class="adv-icon">${item.icon}</span>
             <span class="adv-mode-text"><b>${item.title}</b><small>${item.hint}</small></span>
           </button>`).join("")}
       </div>
-      <div class="adv-card tone-${mode.tone}">
-        <div class="adv-card-head">
-          <span class="adv-icon">${mode.icon}</span>
-          <div><b>${mode.title}</b><small>${mode.rules}</small></div>
-        </div>
-        ${mode.chips.length ? `<div class="adv-chips">${mode.chips.map((chip) => `<span>${chip}</span>`).join("")}</div>` : ""}
-        ${form}
-        <label class="adv-photo">
-          <span class="adv-photo-icon">📷</span>
-          <span><b id="adv-photo-label">Qo'lyozma rasmidan o'qish</b><small>Rasmdagi matn tanlangan maydonga qo'shiladi</small></span>
-          <input type="file" id="adv-photo" accept="image/*" hidden>
-        </label>
-      </div>
+      <div class="adv-card tone-${currentMode().tone}">${cardHtml()}</div>
       <button type="button" class="btn adv-submit" id="adv-check">
         ${ROLE_ICONS.advisor}<span>Tekshirish · ${data.checks ? "paketdan" : `${formatNumber(data.price)} so'm`}</span>
       </button>
@@ -19245,17 +19282,20 @@ function drawAiAdvisor(data) {
       }))
     );
   };
-  document.querySelector(".adv-photo").addEventListener("click", (event) => {
-    if (!lock) return;
-    event.preventDefault();
-    askTopUp();
-  });
 
   document.querySelectorAll("[data-mode]").forEach((button) =>
     button.addEventListener("click", () => {
       if (button.dataset.mode === advisorDraft.mode) return;
       advisorDraft.mode = button.dataset.mode;
-      drawAiAdvisor(data);
+      document.querySelectorAll("[data-mode]").forEach((item) => {
+        item.classList.toggle("active", item === button);
+        item.setAttribute("aria-selected", String(item === button));
+      });
+      // Kartaning o'zi joyida qoladi, ichi almashadi — aks holda kirish animatsiyasi qaytadan o'ynardi
+      const card = document.querySelector(".adv-card");
+      card.className = `adv-card tone-${currentMode().tone}`;
+      card.innerHTML = cardHtml();
+      wireCard();
     })
   );
 
@@ -19270,54 +19310,63 @@ function drawAiAdvisor(data) {
     if (textField) advisorDraft.text = textField.value;
     document.querySelectorAll("[data-part]").forEach((field) => { advisorDraft.parts[Number(field.dataset.part)] = field.value; });
   };
-  const fields = [...document.querySelectorAll(".adv-field")];
-  // So'z hisoblagichi: talab etilgan hajmga yetganda yashil, yetmasa — sariq
-  const updateCount = (field) => {
-    const count = document.getElementById(`${field.id}-count`);
-    if (!count) return;
-    const words = advisorWords(field.value);
-    const min = Number(count.dataset.min);
-    const max = Number(count.dataset.max);
-    count.textContent = `${words} so'z${count.dataset.hint ? ` · ${count.dataset.hint}` : ""}`;
-    count.classList.toggle("is-ok", Boolean(min) && words >= min && (!max || words <= max));
-    count.classList.toggle("is-low", Boolean(min) && words > 0 && (words < min || (max && words > max)));
-  };
-  fields.forEach(updateCount);
-  document.querySelectorAll("#adv-subject, #adv-max, #adv-task, .adv-field").forEach((field) =>
-    field.addEventListener("input", () => {
-      remember();
-      if (field.classList.contains("adv-field")) updateCount(field);
-    })
-  );
+  const wireCard = () => {
+    const fields = [...document.querySelectorAll(".adv-field")];
+    // So'z hisoblagichi: talab etilgan hajmga yetganda yashil, yetmasa — sariq
+    const updateCount = (field) => {
+      const count = document.getElementById(`${field.id}-count`);
+      if (!count) return;
+      const words = advisorWords(field.value);
+      const min = Number(count.dataset.min);
+      const max = Number(count.dataset.max);
+      count.textContent = `${words} so'z${count.dataset.hint ? ` · ${count.dataset.hint}` : ""}`;
+      count.classList.toggle("is-ok", Boolean(min) && words >= min && (!max || words <= max));
+      count.classList.toggle("is-low", Boolean(min) && words > 0 && (words < min || (max && words > max)));
+    };
+    fields.forEach(updateCount);
+    document.querySelectorAll("#adv-subject, #adv-max, #adv-task, .adv-field").forEach((field) =>
+      field.addEventListener("input", () => {
+        remember();
+        if (field.classList.contains("adv-field")) updateCount(field);
+      })
+    );
 
-  // Rasmdan o'qilgan matn oxirgi tanlangan maydonga (Ingliz tilida — birinchi bo'sh qismga) qo'shiladi
-  let photoTarget = fields.find((field) => !field.value.trim()) || fields[fields.length - 1];
-  fields.forEach((field) => field.addEventListener("focus", () => { photoTarget = field; }));
+    // Rasmdan o'qilgan matn oxirgi tanlangan maydonga (Ingliz tilida — birinchi bo'sh qismga) qo'shiladi
+    let photoTarget = fields.find((field) => !field.value.trim()) || fields[fields.length - 1];
+    fields.forEach((field) => field.addEventListener("focus", () => { photoTarget = field; }));
 
-  document.getElementById("adv-photo").addEventListener("change", guarded(async (event) => {
-    const input = event.target;
-    const file = input.files[0];
-    if (!file) return;
-    const label = document.getElementById("adv-photo-label");
-    label.textContent = "Rasm o'qilyapti…";
-    input.disabled = true;
-    try {
-      const result = await api("/api/ai-advisor/photo", { method: "POST", body: { image: await compressImage(file) } });
-      if (!photoTarget.isConnected) return;
-      if (!result.text) {
-        showToast("Rasmda qo'lyozma matn topilmadi");
-        return;
+    document.getElementById("adv-photo").addEventListener("change", guarded(async (event) => {
+      const input = event.target;
+      const file = input.files[0];
+      if (!file) return;
+      const label = document.getElementById("adv-photo-label");
+      label.textContent = "Rasm o'qilyapti…";
+      input.disabled = true;
+      try {
+        const result = await api("/api/ai-advisor/photo", { method: "POST", body: { image: await compressImage(file) } });
+        if (!photoTarget.isConnected) return;
+        if (!result.text) {
+          showToast("Rasmda qo'lyozma matn topilmadi");
+          return;
+        }
+        photoTarget.value = [photoTarget.value.trim(), result.text].filter(Boolean).join("\n\n").slice(0, photoTarget.maxLength);
+        remember();
+        updateCount(photoTarget);
+        showToast("Matn o'qildi — tekshirib ko'ring");
+      } finally {
+        label.textContent = "Qo'lyozma rasmidan o'qish";
+        input.disabled = false;
+        input.value = "";
       }
-      photoTarget.value = [photoTarget.value.trim(), result.text].filter(Boolean).join("\n\n").slice(0, photoTarget.maxLength);
-      remember();
-      updateCount(photoTarget);
-      showToast("Matn o'qildi — tekshirib ko'ring");
-    } finally {
-      label.textContent = "Qo'lyozma rasmidan o'qish";
-      input.disabled = false;
-      input.value = "";
-    }
-  }));
+    }));
+
+    document.querySelector(".adv-photo").addEventListener("click", (event) => {
+      if (!lock) return;
+      event.preventDefault();
+      askTopUp();
+    });
+  };
+  wireCard();
 
   document.getElementById("adv-check").addEventListener("click", guarded(async (event) => {
     const button = event.currentTarget;
@@ -19326,7 +19375,8 @@ function drawAiAdvisor(data) {
       askTopUp();
       return;
     }
-    const english = advisorDraft.mode === "english_writing";
+    const sentMode = advisorDraft.mode;
+    const english = sentMode === "english_writing";
     const work = english ? advisorDraft.parts.join("") : advisorDraft.text;
     if (work.trim().length < 20) {
       showToast("Ish matni juda qisqa — kamida 20 belgi yozing");
@@ -19346,8 +19396,8 @@ function drawAiAdvisor(data) {
       });
       if (english) advisorDraft.parts = ["", "", ""];
       else advisorDraft.text = "";
-      // Boshqa sahifaga o'tib ketgan bo'lsa — natija tarixda turadi
-      if (button.isConnected) renderAiReview(review);
+      // Boshqa sahifaga yoki boshqa ish turiga o'tib ketgan bo'lsa — natija tarixda turadi
+      if (button.isConnected && advisorDraft.mode === sentMode) renderAiReview(review);
       else showToast("AI tekshiruvi tayyor — «AI ustoz» bo'limida");
     } finally {
       label.textContent = title;
@@ -21381,7 +21431,8 @@ function drawPupilSurvey() {
       <p class="subtitle">Testlar va tavsiyalarni darajangizga moslaymiz.</p>
       <div class="ts-chips">
         ${PUPIL_SURVEY.grade.map(([key, label]) => surveyChipHtml(key, label, state.grade === key)).join("")}
-      </div>`;
+      </div>
+      ${next()}`;
   } else if (step === 3) {
     body = `
       <h2 class="ts-title">Nimaga tayyorlanyapsiz?</h2>
@@ -21437,16 +21488,11 @@ function drawPupilSurvey() {
     button.addEventListener("click", () => {
       const key = button.dataset.pick;
       const toggle = (list) => (list.includes(key) ? list.filter((item) => item !== key) : [...list, key]);
-      if (step === 2) {
-        // Bitta tanlov — bosilishi bilan keyingi savolga o'tadi
-        state.grade = key;
-        go(3);
-        return;
-      }
-      if (step === 3) state.goals = toggle(state.goals);
+      if (step === 2) state.grade = key; // faqat belgilanadi, keyingi savolga «Davom etish» o'tkazadi
+      else if (step === 3) state.goals = toggle(state.goals);
       else if (step === 4) state.subjects = toggle(state.subjects);
       else if (step === 5) state.heardFrom = state.heardFrom === key ? null : key;
-      markSurveyPicks({ 3: state.goals, 4: state.subjects, 5: [state.heardFrom] }[step]);
+      markSurveyPicks({ 2: [state.grade], 3: state.goals, 4: state.subjects, 5: [state.heardFrom] }[step]);
       if (step === 4 && key === OTHER_SUBJECT) document.getElementById("ts-other-subject")?.focus();
     })
   );
@@ -21456,6 +21502,7 @@ function drawPupilSurvey() {
       keepInputs();
       const missing =
         (step === 1 && (state.firstName.length < 2 || state.lastName.length < 2) && "Ism va familiyani to'liq yozing") ||
+        (step === 2 && !state.grade && "Bittasini tanlang") ||
         (step === 3 && !state.goals.length && "Kamida bittasini tanlang") ||
         (step === 4 && !surveySubjects(state).length && "Kamida bitta fanni tanlang") ||
         (step === 5 && !state.heardFrom && "Bittasini tanlang");
