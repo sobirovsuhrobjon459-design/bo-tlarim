@@ -19399,6 +19399,7 @@ function drawAiAdvisor(data) {
     const title = label.textContent;
     label.textContent = "AI tekshiryapti… (1 daqiqagacha)";
     button.classList.add("is-busy");
+    const stopWait = showAiWait(button);
     try {
       const review = await api("/api/ai-advisor", {
         method: "POST",
@@ -19415,8 +19416,43 @@ function drawAiAdvisor(data) {
     } finally {
       label.textContent = title;
       button.classList.remove("is-busy");
+      stopWait();
     }
   }));
+}
+
+// AI javobini kutish kartasi: sakrovchi nuqtalar va almashib turadigan yozuv. Tugma ostida chiqadi;
+// qaytgan funksiya uni olib tashlaydi
+const AI_WAIT_STEPS = [
+  "Ish AI ustozga yuborildi",
+  "Mezonlar bo'yicha tekshirilyapti",
+  "Baho va maslahatlar tayyorlanyapti",
+  "Yana biroz kuting — uzun ishlar 1 daqiqagacha tekshiriladi",
+];
+const AI_WAIT_STEP_MS = 7000;
+
+function showAiWait(button) {
+  const card = document.createElement("div");
+  card.className = "ai-wait";
+  card.setAttribute("role", "status");
+  card.innerHTML = `<span class="ai-wait-dots" aria-hidden="true"><i></i><i></i><i></i></span><p>${AI_WAIT_STEPS[0]}</p>`;
+  button.after(card);
+  card.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  let step = 0;
+  const timer = setInterval(() => {
+    step += 1;
+    if (step >= AI_WAIT_STEPS.length || !card.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    const text = document.createElement("p"); // yangi element — paydo bo'lish animatsiyasi qayta o'ynaydi
+    text.textContent = AI_WAIT_STEPS[step];
+    card.querySelector("p").replaceWith(text);
+  }, AI_WAIT_STEP_MS);
+  return () => {
+    clearInterval(timer);
+    card.remove();
+  };
 }
 
 function renderAiReview(review) {
@@ -26180,6 +26216,17 @@ function drawScanGuide(draw, width, height, corners) {
   });
 }
 
+// Varaq o'qildi — ekran cheti bir marta yashil yonadi. Sahifa almashsa ham davom etadi va hech narsani
+// kutdirmaydi: ketma-ket skanerlash sekinlashmaydi
+function flashScanDone() {
+  if (reducedMotion()) return;
+  document.querySelector(".scan-flash")?.remove();
+  const flash = document.createElement("div");
+  flash.className = "scan-flash";
+  flash.addEventListener("animationend", () => flash.remove());
+  document.body.appendChild(flash);
+}
+
 async function startLiveScan(testId, test, page = 1, collected = null) {
   stopLiveScan();
   liveWorker = createScanWorker();
@@ -26211,6 +26258,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
     <div class="live-scan">
       <video id="live-video" playsinline muted autoplay></video>
       <canvas id="live-overlay"></canvas>
+      <div class="scan-laser" aria-hidden="true"></div>
     </div>
     <p class="live-status" id="live-status">📷 Kamera ochilmoqda…</p>
     ${liveSession?.count ? `<p class="subtitle" style="text-align:center;margin:0 0 8px">✅ Skanerlandi: <b>${liveSession.count}</b> ta varaq</p>` : ""}
@@ -26221,6 +26269,10 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
   const status = document.getElementById("live-status");
   const video = document.getElementById("live-video");
   const overlay = document.getElementById("live-overlay");
+  // Lazer chizig'i (css/motion.css): search — varaq qidirilyapti, read — o'qilyapti, idle — keyingi varaq kutilyapti
+  const setScene = (scene) => {
+    if (video.parentElement.dataset.scene !== scene) video.parentElement.dataset.scene = scene;
+  };
   const leave = () => {
     stopLiveScan();
     liveSession = null;
@@ -26269,6 +26321,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
   video.srcObject = liveStream;
   await video.play().catch(() => {});
   status.textContent = "Varaqning 4 ta qora burchagini ekrandagi kvadratlarga tushiring";
+  setScene("search");
 
   let previous = null;
   let steady = 0;
@@ -26321,6 +26374,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
       return;
     }
     status.textContent = "✅ O'qildi";
+    flashScanDone();
     const scan = {
       ...result,
       positions: undefined,
@@ -26362,6 +26416,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
       const raw = await api(`/api/teacher/tests/${testId}/scan`, { method: "POST", body: { image_base64: image, page } });
       const { merged: scan, complete, label } = collectScanPage(testId, raw, collected);
       if (!complete) {
+        flashScanDone();
         keepCollecting(scan, label);
         return;
       }
@@ -26376,6 +26431,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
         return;
       }
       stopLiveScan();
+      flashScanDone();
       liveSession = liveSession || { count: 0 };
       scan.live = true;
       renderScanReview(testId, test, scan);
@@ -26457,6 +26513,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
 
   const handle = ({ width, height, corners, read, wrongTest }) => {
     if (wrongTest) {
+      setScene("idle");
       status.textContent = "⚠️ Bu varaq boshqa testning titulidan (shtrix-kodi mos emas) — chetga oling";
       return;
     }
@@ -26471,6 +26528,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
     const offsetY = (overlay.height - height * scale) / 2;
     const shown = corners && corners.map((corner) => ({ x: corner.x * scale + offsetX, y: corner.y * scale + offsetY }));
     drawScanGuide(draw, overlay.width, overlay.height, waitForNewSheet ? null : shown);
+    setScene(!corners ? "search" : waitForNewSheet ? "idle" : "read");
     if (!corners) {
       previous = null;
       steady = 0;
