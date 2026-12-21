@@ -580,16 +580,27 @@ function animatePageEntrance(page) {
   const heading = page.querySelector("h1, h2");
   const signature = heading ? heading.textContent.trim() : page.textContent.trim().slice(0, 60);
   const isNewPage = signature !== lastPageSignature;
+  const wasOpen = Boolean(lastPageSignature);
   lastPageSignature = signature;
   if (!isNewPage) settleRedrawnPage(page);
   if (!isNewPage || reducedMotion()) return;
 
   page.classList.add("page-enter");
+  // Yo'nalish (css/motion.css): "←" yoki bosh sahifaga qaytish — chapdan, ichkariga kirish — o'ngdan,
+  // bo'lim almashishi — pastdan
+  const isBack = navReplaying || (wasOpen && navIntent?.name === "loadHome");
+  page.dataset.enter = isBack ? "back" : navIntent && !navReplace && navHistory.length ? "forward" : "rise";
   Array.from(page.children).forEach((child, index) => child.style.setProperty("--i", Math.min(index, 8)));
-  // Statistika raqamlari 0 dan sanab chiqadi (12, 43.7%, 8)
-  page.querySelectorAll(".hero-stat b, .stat-value").forEach((element) => {
-    const match = element.textContent.trim().match(/^(\d+(?:\.\d+)?)(%?)$/);
-    if (!match || element.children.length) return;
+  countUpStats(page);
+}
+
+// Statistika raqamlari 0 dan sanab chiqadi (12, 43.7%, 8)
+function countUpStats(root) {
+  if (!root || reducedMotion()) return;
+  root.querySelectorAll(".hero-stat b, .stat-value, .school-hero-value").forEach((element) => {
+    const number = element.firstChild; // yonida kichik yozuv bo'lishi mumkin: 93<small>%</small>
+    const match = number?.nodeType === 3 && number.textContent.trim().match(/^(\d+(?:\.\d+)?)(%?)$/);
+    if (!match) return;
     const target = Number(match[1]);
     const decimals = (match[1].split(".")[1] || "").length;
     const suffix = match[2];
@@ -598,10 +609,10 @@ function animatePageEntrance(page) {
     const step = (now) => {
       const progress = Math.min(1, (now - started) / 800);
       const eased = 1 - Math.pow(1 - progress, 3);
-      element.textContent = `${(target * eased).toFixed(decimals)}${suffix}`;
+      number.textContent = `${(target * eased).toFixed(decimals)}${suffix}`;
       if (progress < 1 && element.isConnected) requestAnimationFrame(step);
     };
-    element.textContent = `${(0).toFixed(decimals)}${suffix}`;
+    number.textContent = `${(0).toFixed(decimals)}${suffix}`;
     requestAnimationFrame(step);
   });
 }
@@ -13646,7 +13657,9 @@ async function loadSchoolOverview() {
       const node = document.getElementById(id);
       if (node) node.innerHTML = html;
     };
+    const firstStats = document.querySelector("#school-stats .school-hero-value")?.textContent.includes("…");
     fill("school-stats", schoolStatsHtml(overview));
+    if (firstStats) countUpStats(document.getElementById("school-stats"));
     fill("school-quick-actions", schoolQuickActionsHtml(currentSchool, overview));
     fill("school-attention", schoolAttentionHtml(currentSchool, overview));
     fill("school-announcements", schoolAnnouncementsHtml(overview));

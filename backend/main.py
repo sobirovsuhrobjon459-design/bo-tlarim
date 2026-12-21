@@ -28044,7 +28044,7 @@ def admin_broadcast(body: AdminBroadcastIn, admin: User = Depends(get_current_ad
 # Barcha boshqa manzillarni frontend papkasidan beradi (index.html, css, js)
 # index.html'dagi versiyali fayllar (havolasiga "?v=..." qo'shiladi; qarang: StaticCacheHeaders)
 VERSIONED_ASSETS = ("/js/app.js", "/js/icons.js", "/css/style.css", "/css/theme-pastel.css", "/css/theme-chittak.css",
-                    "/css/theme-web.css")
+                    "/css/theme-web.css", "/js/motion.js", "/css/motion.css")
 
 
 def _asset_version() -> str:
