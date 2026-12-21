@@ -98,6 +98,7 @@ def test_kirish_oynasi_va_kech_kirgan_vaqti():
 def test_jonli_test_eslatmasi(monkeypatch):
     reset_database()
     register_teacher()
+    monkeypatch.setattr(main, "WEBAPP_URL", "https://example.com")  # «Testni ochish» tugmasi .env'siz ham chiqsin
     monkeypatch.setattr(main, "_pupil_dispatch", lambda messages: None)
     created = _live_test(start_in=timedelta(hours=3))
     client.post(f"/api/tests/{created['code']}/live", headers=as_user(901))

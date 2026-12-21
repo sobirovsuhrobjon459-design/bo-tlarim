@@ -9,7 +9,11 @@ APP_JS = Path(__file__).resolve().parent.parent / "frontend" / "js" / "app.js"
 STUBS = r"""
 var window = globalThis; window.scrollY = 0; window.scrollTo = () => {};
 var requestAnimationFrame = () => {}; var exitRootPage = false;
-class Element { constructor(kind) { this.kind = kind; } closest(s) { return s.split(", ").includes(this.kind) ? this : null; } }
+class Element {
+  constructor(kind, attributes = []) { this.kind = kind; this.attributes = attributes; }
+  closest(s) { return s.split(", ").includes(this.kind) ? this : null; }
+  hasAttribute(name) { return this.attributes.includes(name); }
+}
 var appElement = { contains: () => true, firstElementChild: {} };
 var listener; var document = { addEventListener: (type, handler) => { listener = handler; } };
 var showToast = () => {}; var confirmLeave = async () => true; var screen = "";
@@ -107,3 +111,32 @@ def test_oyinlardan_chiqish_oldingi_panelga_qaytaradi():
     context = MiniRacer()
     context.eval(STUBS + nav + GAMES_SCENARIO)
     assert json.loads(context.eval("result")) == ["games", "classes", "home"]
+
+
+OWN_BACK_SCENARIO = r"""
+installNavHistory();
+async function click(attributes) {
+  let stopped = false;
+  listener({ target: new Element(".back-button", attributes), preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+  for (let i = 0; i < 30; i += 1) await null;
+  return [stopped, screen];
+}
+async function run() {
+  await loadHome();
+  navFresh = true;
+  renderSchoolClasses({});
+  return [await click(["data-own-back"]), await click([])];
+}
+var result = "";
+run().then((seen) => { result = JSON.stringify(seen); }, (error) => { result = JSON.stringify(String(error.stack)); });
+"""
+
+
+def test_ozi_boshqaradigan_orqaga_tugmasi_ushlanmaydi():
+    """data-own-back (so'rovnoma qadamlari): umumiy tarix aralashmaydi; oddiy "←" esa bir qadam ortga qaytaradi."""
+    MiniRacer = pytest.importorskip("py_mini_racer").MiniRacer
+    source = APP_JS.read_text(encoding="utf-8")
+    nav = source[source.index("const NAV_DISPATCHERS = ["):source.index("const TOAST_VISIBLE_MS")]
+    context = MiniRacer()
+    context.eval(STUBS + nav + OWN_BACK_SCENARIO)
+    assert json.loads(context.eval("result")) == [[False, "classes"], [True, "home"]]
