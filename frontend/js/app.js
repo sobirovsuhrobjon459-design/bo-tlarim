@@ -21112,6 +21112,18 @@ function surveyChipHtml(key, label, selected) {
   return `<button type="button" class="ts-chip${selected ? " is-on" : ""}" data-pick="${escapeHtml(key)}">${escapeHtml(label)}</button>`;
 }
 
+// Tanlov joyida belgilanadi: sahifa qayta chizilmaydi (aks holda har bosishda animatsiya bilan miltillardi)
+function markSurveyPicks(selected) {
+  document.querySelectorAll("[data-pick]").forEach((button) => {
+    const on = selected.includes(button.dataset.pick);
+    button.classList.toggle("is-on", on);
+    const check = button.querySelector(".ts-check");
+    if (check) check.textContent = on ? "✓" : "";
+  });
+  const other = document.getElementById("ts-other-subject");
+  if (other) other.hidden = !selected.includes(OTHER_SUBJECT);
+}
+
 function drawTeacherSurvey() {
   const state = teacherSurvey;
   const step = state.step;
@@ -21194,7 +21206,6 @@ function drawTeacherSurvey() {
   document.querySelectorAll("[data-pick]").forEach((button) =>
     button.addEventListener("click", () => {
       const key = button.dataset.pick;
-      keepInputs();
       if (step === 2) {
         state.subjects = state.subjects.includes(key) ? state.subjects.filter((item) => item !== key) : [...state.subjects, key];
       } else if (step === 3) {
@@ -21205,7 +21216,7 @@ function drawTeacherSurvey() {
       } else if (step === 5) {
         state.heardFrom = state.heardFrom === key ? null : key;
       }
-      drawTeacherSurvey();
+      markSurveyPicks({ 2: state.subjects, 3: [state.workplace], 4: state.goals, 5: [state.heardFrom] }[step]);
       if (step === 2 && key === OTHER_SUBJECT) document.getElementById("ts-other-subject")?.focus();
     })
   );
@@ -21426,15 +21437,16 @@ function drawPupilSurvey() {
     button.addEventListener("click", () => {
       const key = button.dataset.pick;
       const toggle = (list) => (list.includes(key) ? list.filter((item) => item !== key) : [...list, key]);
-      keepInputs();
       if (step === 2) {
         // Bitta tanlov — bosilishi bilan keyingi savolga o'tadi
         state.grade = key;
-        state.step = 3;
-      } else if (step === 3) state.goals = toggle(state.goals);
+        go(3);
+        return;
+      }
+      if (step === 3) state.goals = toggle(state.goals);
       else if (step === 4) state.subjects = toggle(state.subjects);
       else if (step === 5) state.heardFrom = state.heardFrom === key ? null : key;
-      drawPupilSurvey();
+      markSurveyPicks({ 3: state.goals, 4: state.subjects, 5: [state.heardFrom] }[step]);
       if (step === 4 && key === OTHER_SUBJECT) document.getElementById("ts-other-subject")?.focus();
     })
   );
