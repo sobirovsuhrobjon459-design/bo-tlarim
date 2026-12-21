@@ -2650,41 +2650,126 @@ button.tt-cell {
   font-weight: 700;
 }
 
-/* Voronka: qatorlar ostida o'tish foizi ingichka chiziq bilan */
-.admin-step {
-  position: relative;
+/* Ro'yxatdan o'tish kartalari: qisqa xulosa, qadamlar va ular orasida tushib qolganlar */
+[data-admin-page] .admin-cols .card h3 {
+  color: var(--ink);
+  font-size: 17px;
+  letter-spacing: -0.015em;
 }
 
-.admin-step .admin-fact {
-  border-bottom: 0;
-  padding-bottom: 6px;
+.card .admin-lead {
+  margin: 0 0 14px;
 }
 
-.admin-step-bar {
+.admin-lead b,
+.admin-flow-head b,
+.admin-flow-result b,
+.admin-flow-lost b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-bar {
   display: block;
-  height: 4px;
-  margin-bottom: 4px;
+  height: 8px;
+  overflow: hidden;
   border-radius: 99px;
-  background: linear-gradient(90deg, var(--green) var(--pct), var(--admin-soft) var(--pct));
+  background: var(--admin-soft);
 }
 
-.admin-step + .admin-step,
-.admin-subhead + .admin-step {
-  border-top: 1px solid var(--color-border);
+.admin-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--green);
+}
+
+.admin-flow-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.admin-flow-head > b {
+  font-size: 17px;
+}
+
+.card .admin-flow-lost {
+  margin: 8px 0 10px;
+  color: #b45309;
+  font-size: 13.5px;
+}
+
+.admin-flow-lost b {
+  color: inherit;
+}
+
+.card .admin-flow-result {
+  margin: 6px 0 0;
+}
+
+.admin-flow-step + .admin-flow-step {
+  margin-top: 20px;
+}
+
+.card .admin-note {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+/* So'rovnoma: har savol alohida blok, javob — nom, ustun va son bitta qatorda */
+.admin-survey-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px 32px;
+}
+
+@container (min-width: 720px) {
+  .admin-survey-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.admin-question h4 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.admin-question h4 small {
+  margin-left: 4px;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.admin-answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(20px, auto);
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+.admin-answer > span:first-child {
+  color: var(--color-text-muted);
+  line-height: 1.3;
+}
+
+.admin-answer > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-fact:last-child {
   border-bottom: 0;
-}
-
-.card .admin-subhead,
-.admin-subhead {
-  margin: 18px 0 2px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 /* AI kalitlari: yoniq — yashil nuqta, yo'q — kulrang */
@@ -5094,8 +5179,7 @@ body {
 /* Bo'lim yorlig'i — kichik, tinch, sarlavhadan oldin havo */
 .section-label,
 .admin-cols h3,
-.page.page-enter > h3,
-.admin-subhead {
+.page.page-enter > h3 {
   margin: 26px 2px 10px;
   color: var(--color-text-muted);
   font-size: var(--t-micro);

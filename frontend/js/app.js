@@ -17167,7 +17167,7 @@ const PURCHASE_STATUS = {
 
 const PURCHASE_METHOD = { payme: "Payme", click: "Click", card: "Karta" };
 
-const adminState = { tab: "home", period: "week", userQuery: "", userFilter: "all", schoolQuery: "", paymentStatus: "all", audience: "teachers" };
+const adminState = { tab: "home", period: "week", userQuery: "", userFilter: "all", schoolQuery: "", paymentStatus: "all", audience: "teachers", surveyAudience: "teachers" };
 
 function adminHint(text) {
   return `<p class="subtitle admin-hint">${text}</p>`;
@@ -17276,80 +17276,137 @@ function adminPeriodTiles(stats) {
     ${adminSignupFunnel(stats.signup_funnel?.[period])}`;
 }
 
-// 🪜 Ro'yxatdan o'tish voronkasi: har qadamda nechta odam qoldi (oldingi qadamga nisbatan %)
+// 🪜 Ro'yxatdan o'tish: uch karta, har biri bitta savolga javob beradi —
+// kirishda qayerda to'xtab qolishyapti, yangilar nima qildi, so'rovnomada nima deyishdi
 function adminSignupFunnel(funnel) {
   if (!funnel) return "";
-  const share = (part, whole) => (whole ? Math.round((part / whole) * 100) : null);
-  // Qadam: nom, son va oldingi qadamdan necha foiz o'tgani — ingichka chiziq bilan ham ko'rinadi
-  const row = (label, count, base) => {
-    const pct = base === undefined ? null : share(count, base);
-    return `
-      <div class="admin-step">
-        <div class="admin-fact">
-          <span>${label}</span>
-          <b>${formatNumber(count)}${base === undefined ? "" : ` <small>${pct === null ? "—" : `${pct}%`}</small>`}</b>
-        </div>
-        ${pct === null ? "" : `<i class="admin-step-bar" style="--pct:${Math.min(100, pct)}%"></i>`}
-      </div>`;
-  };
+  return `
+    <div class="admin-cols">
+      ${adminLoginStepsCard(funnel)}
+      ${adminNewcomersCard(funnel)}
+    </div>
+    <div data-admin-survey>${adminSurveyCard(funnel)}</div>`;
+}
+
+// Ustun: butundan qancha qismi (0 bo'lsa — bo'sh yo'lak)
+function adminBar(part, whole) {
+  const pct = whole ? Math.min(100, Math.round((part / whole) * 100)) : 0;
+  return `<span class="admin-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`;
+}
+
+// Uchala ustun ham birinchi qadamga nisbatan — uzunligi qolgan odamlar soniga teng, orada nechtasi tushib qolgani
+function adminLoginStepsCard({ login_started: started, login_confirmed: confirmed, login_finished: finished }) {
+  const step = (label, count) => `
+    <div class="admin-flow-step">
+      <div class="admin-flow-head"><span>${label}</span><b>${formatNumber(count)}</b></div>
+      ${adminBar(count, started)}
+    </div>`;
+  const lost = (count, text) => (count > 0 ? `<p class="admin-flow-lost">↓ <b>${formatNumber(count)}</b> tasi ${text}</p>` : "");
+  const body = started
+    ? `<p class="admin-lead"><b>${formatNumber(started)}</b> marta kirish boshlangan, <b>${formatNumber(finished)}</b> tasi oxiriga yetgan.</p>
+       ${step("«Telegram orqali kirish»ni bosdi", started)}
+       ${lost(started - confirmed, "botda tasdiqlamadi")}
+       ${step("Botda «Tasdiqlash»ni bosdi", confirmed)}
+       ${lost(confirmed - finished, "tasdiqladi, lekin kirishni yakunlamadi")}
+       ${step("Kirdi", finished)}
+       <p class="admin-note">Odam emas, urinish sanaladi: eski foydalanuvchining qayta kirishi ham shu yerda.</p>`
+    : `<p class="admin-lead">Bu davrda sayt va ilovaga bot orqali hech kim kirmagan.</p>`;
   return `
     <div class="card" style="cursor:default">
       <div class="card-body" style="width:100%">
-        <h3>🪜 Ro'yxatdan o'tish voronkasi</h3>
-        ${row("Yangi foydalanuvchi (bot, ilova, sayt)", funnel.new_users)}
-        <p class="admin-subhead">Sayt va ilovaga bot orqali kirish</p>
-        ${row("1. «Telegram orqali kirish» bosildi", funnel.login_started)}
-        ${row("2. Botda «Tasdiqlash» bosildi", funnel.login_confirmed, funnel.login_started)}
-        ${row("3. Kirish yakunlandi", funnel.login_finished, funnel.login_confirmed)}
-        <p class="admin-subhead">Keyingi qadamlar</p>
-        ${row("O'qituvchi bo'ldi", funnel.new_teachers)}
-        ${row("Shulardan test yaratdi", funnel.teachers_with_test, funnel.new_teachers)}
-        ${row("Yangi foydalanuvchidan test ishladi", funnel.users_with_attempt, funnel.new_users)}
-        ${adminTeacherSurveyHtml(funnel.survey, funnel.new_teachers)}
-        ${adminPupilSurveyHtml(funnel.pupil_survey)}
+        <h3>Sayt va ilovaga kirish</h3>
+        ${body}
       </div>
     </div>`;
 }
 
-// Birinchi kirishda «O'quvchiman» deganlar so'rovnomasi
-function adminPupilSurveyHtml(survey) {
-  if (!survey || !survey.answered) return "";
-  const names = (list, index) => Object.fromEntries(list.map((item) => [item[0], item[index]]));
-  return adminSurveyGroupsHtml(`So'rovnomaga javob bergan o'quvchi: ${formatNumber(survey.answered)}`, survey.answered, [
-    ["Sinf", survey.grade, names(PUPIL_SURVEY.grade, 1)],
-    ["Nimaga tayyorlanyapti", survey.goals, names(PUPIL_SURVEY.goals, 2)],
-    ["Qayerdan bildi", survey.heard_from, names(TEACHER_SURVEY.heard_from, 1)],
-    ["Fanlar", survey.subjects, {}],
-  ]);
+function adminNewcomersCard(funnel) {
+  const line = (total, who, done, text) => `
+    <div class="admin-flow-step">
+      <div class="admin-flow-head"><span><b>${formatNumber(total)}</b> ta ${who}</span></div>
+      ${
+        total
+          ? `${adminBar(done, total)}
+             <p class="admin-flow-result">${done ? `<b>${formatNumber(done)}</b> tasi ${text[0]}` : `Hali hech biri ${text[1]}`}</p>`
+          : ""
+      }
+    </div>`;
+  return `
+    <div class="card" style="cursor:default">
+      <div class="card-body" style="width:100%">
+        <h3>Yangi kelganlar nima qildi</h3>
+        ${line(funnel.new_users, "yangi foydalanuvchi", funnel.users_with_attempt, ["test ishladi", "test ishlamagan"])}
+        ${line(funnel.new_teachers, "yangi o'qituvchi", funnel.teachers_with_test, ["test yaratdi", "test yaratmagan"])}
+      </div>
+    </div>`;
 }
 
-function adminSurveyGroupsHtml(title, total, groups) {
-  const group = ([name, counts, labels]) => {
-    const items = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
-    if (!items.length) return "";
-    return `
-      <p class="admin-subhead">${name}</p>
-      ${items
-        .map(([key, count]) => `
-          <div class="admin-step">
-            <div class="admin-fact"><span>${escapeHtml(labels[key] || key)}</span><b>${formatNumber(count)}</b></div>
-            <i class="admin-step-bar" style="--pct:${Math.min(100, Math.round((count / (total || count)) * 100))}%"></i>
-          </div>`)
-        .join("")}`;
+// So'rovnoma: o'qituvchi va o'quvchi javoblari aralashmaydi — bittasi ko'rinadi, tepada almashtiriladi
+function adminSurveyCard(funnel) {
+  const labels = (list, index) => Object.fromEntries(list.map((item) => [item[0], item[index]]));
+  const teachers = funnel.survey || {};
+  const pupils = funnel.pupil_survey || {};
+  const audiences = {
+    teachers: {
+      name: "O'qituvchilar",
+      who: "o'qituvchi",
+      answered: teachers.answered || 0,
+      questions: [
+        ["Qayerda dars beradi?", teachers.workplace, labels(TEACHER_SURVEY.workplace, 2)],
+        ["Chittak'ni qayerdan bildi?", teachers.heard_from, labels(TEACHER_SURVEY.heard_from, 1)],
+        ["Nima qilmoqchi?", teachers.goals, labels(TEACHER_SURVEY.goals, 2), true],
+        ["Qaysi fandan?", teachers.subjects, {}, true],
+      ],
+    },
+    pupils: {
+      name: "O'quvchilar",
+      who: "o'quvchi",
+      answered: pupils.answered || 0,
+      questions: [
+        ["Nechanchi sinf?", pupils.grade, labels(PUPIL_SURVEY.grade, 1)],
+        ["Chittak'ni qayerdan bildi?", pupils.heard_from, labels(TEACHER_SURVEY.heard_from, 1)],
+        ["Nimaga tayyorlanyapti?", pupils.goals, labels(PUPIL_SURVEY.goals, 2), true],
+        ["Qaysi fanlar?", pupils.subjects, {}, true],
+      ],
+    },
   };
-  return `<p class="admin-subhead">${title}</p>${groups.map(group).join("")}`;
+  if (!audiences.teachers.answered && !audiences.pupils.answered) return "";
+  const active = audiences[adminState.surveyAudience];
+  const chips = Object.entries(audiences).map(([id, item]) => ({ id, label: `${item.name}: ${formatNumber(item.answered)}` }));
+  return `
+    <div class="card" style="cursor:default">
+      <div class="card-body" style="width:100%">
+        <h3>So'rovnoma javoblari</h3>
+        ${adminChips(chips, adminState.surveyAudience, "admin-survey-audience")}
+        ${
+          active.answered
+            ? `<p class="admin-lead"><b>${formatNumber(active.answered)}</b> ta yangi ${active.who} javob bergan. Raqam — shulardan nechtasi tanlagani.</p>
+               <div class="admin-survey-grid">
+                 ${active.questions.map((question) => adminSurveyQuestion(active.answered, ...question)).join("")}
+               </div>`
+            : `<p class="admin-lead">Bu davrda yangi ${active.who}lardan hech kim javob bermagan.</p>`
+        }
+      </div>
+    </div>`;
 }
 
-// Yangi o'qituvchilar so'rovnomasi: ish joyi, maqsad, manba, fanlar (har biri — necha kishi tanlagan)
-function adminTeacherSurveyHtml(survey, total) {
-  if (!survey || !survey.answered) return "";
-  const labels = (key) => Object.fromEntries(TEACHER_SURVEY[key].map((item) => [item[0], item[key === "heard_from" ? 1 : 2]]));
-  return adminSurveyGroupsHtml(`So'rovnomaga javob bergan o'qituvchi: ${formatNumber(survey.answered)}`, total, [
-    ["Qayerda dars beradi", survey.workplace, labels("workplace")],
-    ["Nima qilmoqchi", survey.goals, labels("goals")],
-    ["Qayerdan bildi", survey.heard_from, labels("heard_from")],
-    ["Fanlar", survey.subjects, {}],
-  ]);
+function adminSurveyQuestion(answered, title, counts, labels, isMultiple = false) {
+  const items = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  if (!items.length) return "";
+  return `
+    <section class="admin-question">
+      <h4>${title}${isMultiple ? " <small>bir nechta tanlash mumkin</small>" : ""}</h4>
+      ${items
+        .map(
+          ([key, count]) => `
+            <div class="admin-answer">
+              <span>${escapeHtml(labels[key] || key)}</span>
+              ${adminBar(count, answered)}
+              <b>${formatNumber(count)}</b>
+            </div>`
+        )
+        .join("")}
+    </section>`;
 }
 
 // 🤖 AI holati: esseni Claude tekshiradi, titul yozma javoblarini Gemini o'qiydi; xato bormi
@@ -17374,9 +17431,10 @@ function adminAiCard(ai) {
     : "";
   const graded = ai.essays_graded || {};
   return `
-    <div class="card" style="cursor:default">
+    <section>
+      <h3>🤖 AI holati</h3>
+      <div class="card" style="cursor:default">
       <div class="card-body" style="width:100%">
-        <h3>🤖 AI holati</h3>
         ${status}
         <div class="admin-keys">
           ${keyLine("Gemini", ai.keys?.gemini)}${keyLine("Claude", ai.keys?.anthropic)}
@@ -17389,7 +17447,8 @@ function adminAiCard(ai) {
         ${line("Baholanishini kutayotgan esselar", formatNumber(ai.essays_waiting || 0))}
         ${error}
       </div>
-    </div>`;
+      </div>
+    </section>`;
 }
 
 async function adminHomeView(stats) {
@@ -17443,58 +17502,55 @@ async function adminHomeView(stats) {
     })
   );
 
+  // Tartib: pul (qayerdan va kimdan) → o'sish va yangilar → o'quvchilar reytingi va AI holati
   return {
     html: `
       ${hero}
+
+      <div class="admin-cols">
+        <section>
+          <h3>💰 Daromad qayerdan</h3>
+          <div class="card" style="cursor:default">
+            <div class="card-body" style="width:100%">
+              <div class="admin-fact">
+                <span>Token va obuna sotuvi <small>(${formatNumber(stats.credits_sold)} token)</small></span>
+                <b>${formatNumber(stats.credits_revenue)} so'm</b>
+              </div>
+              <div class="admin-fact">
+                <span>Pullik testlardan ulush <small>(umumiy ${stats.commission_percent}%)</small></span>
+                <b>${formatNumber(stats.tests_commission)} so'm</b>
+              </div>
+              <div class="admin-fact is-total">
+                <span>Jami</span>
+                <b>${formatNumber(stats.revenue)} so'm</b>
+              </div>
+              ${
+                stats.teachers_owed
+                  ? `<p class="subtitle" style="margin:10px 0 0">
+                       ⚠️ O'qituvchilar balansida ${formatNumber(stats.teachers_owed)} so'm turibdi —
+                       bu ular yechib olishi mumkin bo'lgan pul, sizniki emas.
+                     </p>`
+                  : ""
+              }
+            </div>
+          </div>
+        </section>
+        <section>
+          <h3>🧑‍🏫 Eng ko'p to'lagan o'qituvchilar</h3>
+          ${adminList(topTeachers, "Hali hech bir o'qituvchi to'lov qilmagan.")}
+        </section>
+      </div>
 
       <h3>📈 O'sish</h3>
       ${adminChips(ADMIN_PERIODS, adminState.period, "admin-period")}
       <div data-admin-period-body>${adminPeriodTiles(stats)}</div>
 
       <div class="admin-cols">
-      <div class="card" style="cursor:default">
-        <div class="card-body" style="width:100%">
-          <h3>💰 Daromad qayerdan</h3>
-          <div class="admin-fact">
-            <span>Token va obuna sotuvi <small>(${formatNumber(stats.credits_sold)} token)</small></span>
-            <b>${formatNumber(stats.credits_revenue)} so'm</b>
-          </div>
-          <div class="admin-fact">
-            <span>Pullik testlardan ulush <small>(umumiy ${stats.commission_percent}%)</small></span>
-            <b>${formatNumber(stats.tests_commission)} so'm</b>
-          </div>
-          <div class="admin-fact is-total">
-            <span>Jami</span>
-            <b>${formatNumber(stats.revenue)} so'm</b>
-          </div>
-          ${
-            stats.teachers_owed
-              ? `<p class="subtitle" style="margin:10px 0 0">
-                   ⚠️ O'qituvchilar balansida ${formatNumber(stats.teachers_owed)} so'm turibdi —
-                   bu ular yechib olishi mumkin bo'lgan pul, sizniki emas.
-                 </p>`
-              : ""
-          }
-        </div>
-      </div>
-
-      ${adminAiCard(stats.ai)}
-      </div>
-
-      <div class="admin-cols">
-        ${
-          topTeachers.length
-            ? `<section>
-                 <h3>🧑‍🏫 Eng ko'p to'lagan o'qituvchilar</h3>
-                 ${adminList(topTeachers)}
-               </section>`
-            : ""
-        }
         <section>
-          <h3>🏆 Eng yaxshi o'quvchilar</h3>
-          ${adminHint("Barcha testlar bo'yicha o'rtacha natija.")}
+          <h3>🏆 Eng yaxshi o'quvchilar (o'rtacha natija)</h3>
           ${adminList(topRows, "Hali hech kim test yechmagan.")}
         </section>
+        ${adminAiCard(stats.ai)}
       </div>
     `,
     wire() {
@@ -17509,6 +17565,13 @@ async function adminHomeView(stats) {
           document.querySelector("[data-admin-period-body]").innerHTML = adminPeriodTiles(stats);
         })
       );
+      // So'rovnoma: o'qituvchi / o'quvchi — faqat shu karta almashadi (davr almashsa ham ishlayveradi)
+      document.querySelector("[data-admin-period-body]").addEventListener("click", (event) => {
+        const chip = event.target.closest("[data-admin-survey-audience]");
+        if (!chip) return;
+        adminState.surveyAudience = chip.dataset.adminSurveyAudience;
+        document.querySelector("[data-admin-survey]").innerHTML = adminSurveyCard(stats.signup_funnel[adminState.period]);
+      });
     },
   };
 }
