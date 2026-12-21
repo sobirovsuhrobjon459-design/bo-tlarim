@@ -6067,9 +6067,14 @@ function todayIsoDate() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+// Muddat har doim yoziladi: yo'q bo'lsa — «muddatsiz», bor bo'lsa — sanasi va necha kun qolgani
 function assignmentDueText(item) {
-  if (!item.due_on) return "";
-  return item.due_on < todayIsoDate() ? `muddati o'tgan (${plainDate(item.due_on)})` : `muddat: ${plainDate(item.due_on)}`;
+  if (!item.due_on) return "muddatsiz";
+  const today = todayIsoDate();
+  if (item.due_on < today) return `muddati o'tgan (${plainDate(item.due_on)})`;
+  if (item.due_on === today) return `muddat: bugun (${plainDate(item.due_on)})`;
+  const days = Math.round((new Date(`${item.due_on}T00:00:00`) - new Date(`${today}T00:00:00`)) / 86400000);
+  return `muddat: ${plainDate(item.due_on)} (${days} kun qoldi)`;
 }
 
 async function renderClassTasksTab(schoolClass) {
@@ -6805,6 +6810,8 @@ async function renderAssignmentStats(schoolClass, subject = "") {
   );
 }
 
+const QUESTIONS_PREVIEW = 3; // topshiriq sahifasidagi «Savollar bo'yicha» grafigida dastlab ko'rinadigan savollar
+
 async function renderAssignmentDetail(schoolClass, assignmentId) {
   const data = await api(`/api/assignments/${assignmentId}`);
   const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
@@ -6815,68 +6822,268 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
   const avgScore = scored.length && data.points
     ? Math.round((scored.reduce((total, item) => total + item.score, 0) * 100) / (scored.length * data.points))
     : null;
-  const donePercent = data.students.length ? Math.round((submitted * 100) / data.students.length) : null;
-  const summary = data.students.length
-    ? `<div class="panel" style="padding:12px 14px;margin-bottom:10px">
-         <div class="row-between" style="margin:0 0 6px"><b>${donePercent}% bajardi</b>
-           <small class="subtitle" style="margin:0">${[
-             avgScore !== null ? `o'rtacha ball ${avgScore}%` : "",
-             late ? `${late} kechikkan` : "",
-           ].filter(Boolean).join(" · ")}</small></div>
-         ${percentBar(donePercent)}
-         ${
-           missing.length
-             ? `<p class="subtitle" style="margin:8px 0 0"><b>Topshirmagan (${missing.length}):</b> ${missing.map((item) => escapeHtml(item.name)).join(", ")}</p>`
-             : `<p class="subtitle" style="margin:8px 0 0">🎉 Hamma topshirdi</p>`
-         }
-       </div>`
-    : "";
-  const rows = data.students
-    .map((item) => {
-      let state;
-      if (!item.submitted) state = `<span class="subtitle" style="margin:0">—</span>`;
-      else if (item.score === null) state = `<span class="result-score"><b>⏳</b><small>baholang</small></span>`;
-      else state = `<span class="result-score"><b>${formatNumber(item.score)}/${data.points}</b>${item.late ? "<small>kechikkan</small>" : ""}</span>`;
-      // ⏱ Video/audio: qancha ko'rgani (topshirmagan bo'lsa ham)
-      const watched = item.watch
-        ? !item.watch.seconds
-          ? "⏱ ochdi, ko'rmadi"
-          : `⏱ ${item.watch.seconds < 60 ? `${item.watch.seconds} son` : `${Math.round(item.watch.seconds / 60)} daq`} ko'rdi${item.watch.percent !== null ? ` (${item.watch.percent}%)` : ""}`
-        : ["video", "listening"].includes(data.kind) ? "ochmagan" : "";
-      return `
-        <button type="button" class="att-row" data-submission="${item.student_id}" ${item.submitted ? "" : "disabled"}
-                style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
-          <span class="att-name">${escapeHtml(item.name)}
-            <small class="subtitle" style="display:block;margin:0">${[
-              item.submitted ? `${dayLabel(item.submitted_at)} · ${timeLabel(item.submitted_at)}${item.tries > 1 ? ` · ${item.tries} marta` : ""}` : "topshirmagan",
-              watched,
-            ].filter(Boolean).join(" · ")}</small>
-          </span>
-          ${state}
-        </button>`;
-    })
+  const total = data.students.length;
+  const donePercent = total ? Math.round((submitted * 100) / total) : 0;
+  const isMedia = ["video", "listening"].includes(data.kind);
+  const scorePercent = (item) => (data.points ? Math.min(100, Math.round((item.score * 100) / data.points)) : null);
+  const tone = (percent) => (percent === null ? "" : percent >= 70 ? "is-good" : percent >= 50 ? "is-mid" : "is-low");
+  const watchLabel = (watch) =>
+    !watch
+      ? "ochmagan"
+      : !watch.seconds
+        ? "ochdi, ko'rmadi"
+        : `${watch.seconds < 60 ? `${watch.seconds} son` : `${Math.round(watch.seconds / 60)} daq`} ko'rdi`;
+  const watched = data.students.filter((item) => item.watch?.percent !== null && item.watch?.percent !== undefined);
+  const avgWatch = isMedia && watched.length ? Math.round(watched.reduce((sum, item) => sum + item.watch.percent, 0) / watched.length) : null;
+
+  // 1) Hero: halqa — necha foizi topshirdi, yonida asosiy ko'rsatkichlar
+  const ring = `
+    <span class="tpq-ring" title="${submitted} / ${total} topshirdi">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="15.9155" class="tpq-ring-bg"></circle>
+        <circle cx="18" cy="18" r="15.9155" class="tpq-ring-fg" stroke-dasharray="${donePercent} 100"></circle>
+      </svg>
+      <span class="tpq-ring-text"><b>${donePercent}%</b><small>bajardi</small></span>
+    </span>`;
+  const kpis = [
+    { value: `${submitted}/${total}`, label: "topshirdi" },
+    avgScore !== null ? { value: `${avgScore}%`, label: "o'rtacha ball" } : null,
+    avgWatch !== null ? { value: `${avgWatch}%`, label: "o'rtacha ko'rish" } : null,
+    late ? { value: late, label: "kechikkan" } : null,
+  ]
+    .filter(Boolean)
+    .map((item) => `<span class="tpq-kpi"><b>${item.value}</b><small>${item.label}</small></span>`)
     .join("");
+  const hero = `
+    <div class="tpq-hero">
+      <div class="tpq-hero-top">
+        <span class="tpq-hero-icon">${kind.icon}</span>
+        <span class="tpq-hero-meta">${escapeHtml(kind.label)} · ${escapeHtml(data.subject)} · ${escapeHtml(data.class_name)}</span>
+      </div>
+      <h2 class="tpq-hero-title">${escapeHtml(data.title)}</h2>
+      <div class="tpq-hero-chips">
+        <span>👤 ${escapeHtml(data.teacher_name)}</span>
+        ${data.created_at ? `<span>📅 berildi: ${escapeHtml(dayLabel(data.created_at))}</span>` : ""}
+        <span>⏰ ${escapeHtml(assignmentDueText(data))}</span>
+        ${data.kind !== "task" ? `<span>${data.kind === "vocab" ? `🔤 ${data.words.length} ta so'z` : data.questions.length ? `❓ ${data.questions.length} ta savol` : "Savolsiz"}</span>` : ""}
+      </div>
+      ${total ? `<div class="tpq-hero-stats">${ring}<div class="tpq-kpis">${kpis}</div></div>` : ""}
+    </div>`;
+
+  // 2) Topshiriq mazmuni: YouTube — muqova rasmi va «o'ynatish» tugmasi
+  const videoId = data.video_url ? youtubeId(data.video_url) : "";
   const preview =
     data.kind === "vocab"
-      ? `${data.words.length} ta so'z: ${data.words.slice(0, 6).map((item) => escapeHtml(item.word)).join(", ")}${data.words.length > 6 ? " ..." : ""}`
-      : data.kind === "task"
-      ? escapeHtml(data.body)
-      : `${data.video_url ? `🎬 <a href="#" id="assignment-video-link">${escapeHtml(data.video_url)}</a><br>` : ""}${
-          data.media ? `${assignmentMediaHtml(data.media)}<small class="subtitle">${escapeHtml(data.media.name)} · ${fileSizeLabel(data.media.size)}</small><br>` : ""
-        }${data.questions.length ? `${data.questions.length} ta savol` : "Savolsiz"}`;
+      ? `<div class="tpq-words">${data.words.slice(0, 12).map((item) => `<span>${escapeHtml(item.word)}</span>`).join("")}${data.words.length > 12 ? `<span>+${data.words.length - 12}</span>` : ""}</div>`
+      : data.kind === "task" || (data.body && !data.video_url && !data.media)
+        ? `<div class="tpq-body">${escapeHtml(data.body)}</div>`
+        : `${
+            videoId
+              ? `<button type="button" class="tpq-thumb" id="assignment-video-link" aria-label="Videoni ochish">
+                   <img src="https://i.ytimg.com/vi/${videoId}/hqdefault.jpg" alt="" loading="lazy" />
+                   <span class="tpq-thumb-play">▶</span>
+                 </button>`
+              : data.video_url
+                ? `<a href="#" class="tpq-link" id="assignment-video-link">🎬 ${escapeHtml(data.video_url)}</a>`
+                : ""
+          }${data.media ? `${assignmentMediaHtml(data.media)}<small class="subtitle">${escapeHtml(data.media.name)} · ${fileSizeLabel(data.media.size)}</small>` : ""}${
+            data.body ? `<div class="tpq-body" style="margin-top:10px">${escapeHtml(data.body)}</div>` : ""
+          }`;
+
+  // 3) Grafiklar
+  const chartCard = (title, note, body) => `
+    <div class="tpq-card">
+      <div class="tpq-card-head"><b>${title}</b>${note ? `<small>${note}</small>` : ""}</div>
+      ${body}
+    </div>`;
+  // Ustunli diagramma: har ustun — o'quvchilar soni; eng balandiga nisbatan
+  const columns = (buckets) => {
+    const max = Math.max(1, ...buckets.map((bucket) => bucket.count));
+    return `<div class="tpq-cols">${buckets
+      .map(
+        (bucket) => `
+          <div class="tpq-col" title="${escapeHtml(bucket.label)}: ${bucket.count} ta o'quvchi">
+            <small class="tpq-col-value">${bucket.count}</small>
+            <span class="tpq-col-track"><i class="${bucket.tone || ""}" style="height:${bucket.count ? Math.max(6, Math.round((bucket.count * 100) / max)) : 0}%"></i></span>
+            <small class="tpq-col-label">${escapeHtml(bucket.label)}</small>
+          </div>`
+      )
+      .join("")}</div>`;
+  };
+  const charts = [];
+  if (total) {
+    // Holatlar: bitta ajratilgan chiziq + izoh (rang yolg'iz emas — nomi va soni bilan)
+    const ungraded = data.students.filter((item) => item.submitted && item.score === null).length;
+    const parts = [
+      { label: "Vaqtida", count: data.students.filter((item) => item.submitted && !item.late && item.score !== null).length, tone: "is-good" },
+      { label: "Kechikib", count: data.students.filter((item) => item.submitted && item.late && item.score !== null).length, tone: "is-mid" },
+      { label: "Baholanmagan", count: ungraded, tone: "is-wait" },
+      { label: "Topshirmagan", count: missing.length, tone: "is-none" },
+    ].filter((part) => part.count);
+    charts.push(
+      chartCard(
+        "Holat",
+        `${total} ta o'quvchi`,
+        `<div class="tpq-stack">${parts
+          .map((part) => `<i class="${part.tone}" style="flex:${part.count}" title="${part.label}: ${part.count}"></i>`)
+          .join("")}</div>
+         <div class="tpq-legend">${parts
+           .map((part) => `<span><i class="${part.tone}"></i>${part.label} <b>${part.count}</b></span>`)
+           .join("")}</div>`
+      )
+    );
+  }
+  if (scored.length && data.points) {
+    const ranges = [
+      { label: "0–49%", min: 0, max: 49, tone: "is-low" },
+      { label: "50–69%", min: 50, max: 69, tone: "is-mid" },
+      { label: "70–89%", min: 70, max: 89, tone: "is-good" },
+      { label: "90–100%", min: 90, max: 100, tone: "is-good" },
+    ];
+    charts.push(
+      chartCard(
+        "Ballar taqsimoti",
+        `o'rtacha ${avgScore}%`,
+        columns(ranges.map((range) => ({ ...range, count: scored.filter((item) => scorePercent(item) >= range.min && scorePercent(item) <= range.max).length })))
+      )
+    );
+  }
+  if (isMedia && total) {
+    const watchBuckets = [
+      { label: "Ochmagan", test: (item) => !item.watch, tone: "is-none" },
+      { label: "0–24%", test: (item) => item.watch && (item.watch.percent ?? 0) < 25, tone: "is-low" },
+      { label: "25–79%", test: (item) => item.watch?.percent >= 25 && item.watch.percent < 80, tone: "is-mid" },
+      { label: "80–100%", test: (item) => item.watch?.percent >= 80, tone: "is-good" },
+    ];
+    // Halqa diagramma: har bo'lak — shu guruhdagi o'quvchilar ulushi, o'rtada o'rtacha ko'rish foizi
+    const slices = watchBuckets.map((bucket) => ({ ...bucket, count: data.students.filter(bucket.test).length }));
+    const gap = slices.filter((slice) => slice.count).length > 1 ? 1.2 : 0;
+    let offset = 0;
+    const arcs = slices
+      .filter((slice) => slice.count)
+      .map((slice) => {
+        const length = (slice.count * 100) / total;
+        const arc = `<circle cx="18" cy="18" r="15.9155" class="tpq-donut-seg ${slice.tone}" stroke-dasharray="${Math.max(length - gap, 0.5)} ${100 - Math.max(length - gap, 0.5)}"
+                       stroke-dashoffset="${-offset}"><title>${escapeHtml(slice.label)}: ${slice.count} ta o'quvchi</title></circle>`;
+        offset += length;
+        return arc;
+      })
+      .join("");
+    charts.push(
+      chartCard(
+        data.kind === "listening" ? "Tinglash" : "Ko'rish",
+        `${total} ta o'quvchi`,
+        `<div class="tpq-donut-wrap">
+           <span class="tpq-donut">
+             <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.9155" class="tpq-donut-bg"></circle>${arcs}</svg>
+             <span class="tpq-donut-text"><b>${avgWatch ?? 0}%</b><small>o'rtacha</small></span>
+           </span>
+           <div class="tpq-donut-legend">${slices
+             .map(
+               (slice) => `
+                 <span class="${slice.count ? "" : "is-empty"}"><i class="${slice.tone}"></i>${escapeHtml(slice.label)}<b>${slice.count}</b></span>`
+             )
+             .join("")}</div>
+         </div>`
+      )
+    );
+  }
+  const answeredMarks = data.students.filter((item) => item.submitted && item.marks?.length).map((item) => item.marks);
+  if (answeredMarks.length && data.kind !== "vocab" && data.questions.length) {
+    const rows = data.questions.map((question, index) => {
+      const right = answeredMarks.filter((marks) => marks[index]).length;
+      return { text: question.text, percent: Math.round((right * 100) / answeredMarks.length) };
+    });
+    const hardest = Math.min(...rows.map((row) => row.percent));
+    charts.push(
+      chartCard(
+        "Savollar bo'yicha",
+        "to'g'ri javob foizi",
+        // Savol ko'p bo'lsa — dastlab QUESTIONS_PREVIEW tasi, qolgani «Batafsil» bosilganda
+        `<div class="tpq-bars" id="tpq-question-bars">${rows
+          .map(
+            (row, index) => `
+              <div class="tpq-bar" title="${escapeHtml(row.text)}" ${index >= QUESTIONS_PREVIEW ? "hidden" : ""}>
+                <span class="tpq-bar-name">${index + 1}-savol${row.percent === hardest && rows.length > 1 && hardest < 70 ? " ⚠️" : ""}</span>
+                <span class="tpq-bar-track"><i class="${tone(row.percent)}" style="width:${Math.max(row.percent, 2)}%"></i></span>
+                <b>${row.percent}%</b>
+              </div>`
+          )
+          .join("")}</div>${
+          rows.length > QUESTIONS_PREVIEW
+            ? `<button type="button" class="tpq-more" id="tpq-question-more" data-more="${rows.length - QUESTIONS_PREVIEW}">Batafsil — yana ${rows.length - QUESTIONS_PREVIEW} ta savol</button>`
+            : ""
+        }`
+      )
+    );
+  }
+
+  // 4) O'quvchilar ro'yxati: bosh harflar, holat, ball (rangli), video/audio — ko'rish chizig'i
+  const rowHtml = (item) => {
+    let state;
+    if (!item.submitted) state = `<span class="tpq-score is-none">—</span>`;
+    else if (item.score === null) state = `<span class="tpq-score is-wait">⏳ baholang</span>`;
+    else if (!data.points) state = `<span class="tpq-score is-good">✓ bajardi</span>`;
+    else state = `<span class="tpq-score ${tone(scorePercent(item))}">${formatNumber(item.score)}/${data.points}</span>`;
+    const sub = [
+      item.submitted ? `${dayLabel(item.submitted_at)} · ${timeLabel(item.submitted_at)}${item.tries > 1 ? ` · ${item.tries} marta` : ""}` : "topshirmagan",
+      item.late ? "kechikkan" : "",
+      isMedia ? `⏱ ${watchLabel(item.watch)}` : "",
+    ].filter(Boolean).join(" · ");
+    const watchPercent = item.watch?.percent;
+    return `
+      <button type="button" class="tpq-row ${item.submitted ? "" : "is-missing"}" data-submission="${item.student_id}" data-done="${item.submitted ? 1 : 0}" ${item.submitted ? "" : "disabled"}>
+        <span class="tpq-avatar">${escapeHtml(initialsOf(item.name))}</span>
+        <span class="tpq-row-main">
+          <b>${escapeHtml(item.name)}</b>
+          <small>${sub}</small>
+          ${
+            isMedia && item.watch?.seconds && watchPercent !== null && watchPercent !== undefined
+              ? `<span class="tpq-row-watch" title="${watchPercent}% ko'rildi"><i class="${watchPercent >= 80 ? "is-good" : watchPercent >= 25 ? "is-mid" : "is-low"}" style="width:${Math.max(watchPercent, 2)}%"></i></span>`
+              : ""
+          }
+        </span>
+        ${state}
+      </button>`;
+  };
+  const filters = total
+    ? `<div class="subj-filter tpq-filter" id="tpq-filter">
+         <button type="button" class="active" data-tpq-filter="all">Hammasi ${total}</button>
+         <button type="button" data-tpq-filter="done">Topshirgan ${submitted}</button>
+         <button type="button" data-tpq-filter="missing">Topshirmagan ${missing.length}</button>
+       </div>`
+    : "";
 
   showPage(`
-    ${schoolPageHeader(data.title, "back-tasks")}
-    <p class="subtitle" style="margin:0 0 10px">${kind.icon} ${escapeHtml(kind.label)} · ${escapeHtml(data.subject)} · ${escapeHtml(data.class_name)}${
-      data.due_on ? ` · ${escapeHtml(assignmentDueText(data))}` : ""
-    }<br>Bergan: ${escapeHtml(data.teacher_name)}</p>
-    <div class="card" style="cursor:default;display:block;white-space:pre-wrap">${preview}</div>
-    <p class="section-label" style="margin-top:14px">O'QUVCHILAR (${submitted}/${data.students.length} topshirdi)</p>
-    ${summary}
-    <div class="panel" style="padding:4px 0">${rows || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
-    <button class="btn btn-ghost" id="assignment-copy" style="margin-top:16px">📋 Boshqa sinfga ham berish</button>
-    ${data.can_edit ? `<button class="btn btn-ghost danger-text" id="assignment-delete" style="margin-top:8px">🗑 Topshiriqni o'chirish</button>` : ""}
+    ${schoolPageHeader("Topshiriq", "back-tasks")}
+    ${hero}
+    ${preview ? `<div class="tpq-card tpq-preview">${preview}</div>` : ""}
+    ${charts.length ? `<p class="section-label" style="margin:18px 2px 8px">TAHLIL</p><div class="tpq-charts">${charts.join("")}</div>` : ""}
+    <p class="section-label" style="margin:18px 2px 8px">O'QUVCHILAR</p>
+    ${filters}
+    <div class="tpq-list" id="tpq-list">${data.students.map(rowHtml).join("") || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
+    <div class="tpq-actions">
+      <button class="btn btn-ghost" id="assignment-copy" style="margin:0">📋 Boshqa sinfga ham berish</button>
+      ${data.can_edit ? `<button class="btn btn-ghost danger-text" id="assignment-delete" style="margin:0">🗑 O'chirish</button>` : ""}
+    </div>
   `);
+  document.getElementById("tpq-question-more")?.addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    const open = button.classList.toggle("is-open");
+    document.querySelectorAll("#tpq-question-bars .tpq-bar").forEach((bar, index) => {
+      bar.hidden = !open && index >= QUESTIONS_PREVIEW;
+    });
+    button.textContent = open ? "Yig'ish" : `Batafsil — yana ${button.dataset.more} ta savol`;
+  });
+  document.querySelectorAll("[data-tpq-filter]").forEach((button) =>
+    button.addEventListener("click", () => {
+      document.querySelectorAll("[data-tpq-filter]").forEach((item) => item.classList.toggle("active", item === button));
+      const mode = button.dataset.tpqFilter;
+      document.querySelectorAll("#tpq-list .tpq-row").forEach((row) => {
+        row.hidden = mode === "done" ? row.dataset.done !== "1" : mode === "missing" ? row.dataset.done === "1" : false;
+      });
+    })
+  );
   document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
   document.getElementById("assignment-copy").addEventListener(
     "click",
@@ -10722,7 +10929,8 @@ async function renderPupilHome() {
 
   // Muddat yorlig'i: o'tgan / bugun — qizil, ertaga va 3 kungacha — sariq, keyin sana
   const dueChip = (item) => {
-    if (!item.due_on || item.done) return "";
+    if (!item.due_on) return `<span class="subj-due">muddatsiz</span>`;
+    if (item.done) return `<span class="subj-due">muddat: ${plainDate(item.due_on)}</span>`;
     const days = daysUntil(item.due_on);
     if (days < 0) return `<span class="subj-due is-late">${-days} kun kechikdi</span>`;
     if (days === 0) return `<span class="subj-due is-late">bugun</span>`;
@@ -11868,7 +12076,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   const daysLeft = data.due_on ? Math.round((Date.parse(String(data.due_on).slice(0, 10)) - Date.parse(todayIsoDate())) / 86400000) : null;
   const dueChip =
     daysLeft === null
-      ? ""
+      ? `<span class="asg-chip">📅 muddatsiz</span>`
       : daysLeft < 0
         ? `<span class="asg-chip is-late">⏰ muddati o'tgan (${plainDate(data.due_on)})</span>`
         : daysLeft === 0
