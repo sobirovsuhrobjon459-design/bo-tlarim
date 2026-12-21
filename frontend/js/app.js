@@ -4056,11 +4056,14 @@ function renderSchoolFolder() {
 
   // Papkaning o'zida uch tur yonma-yon turadi — atamalar moslanmaydi
   setInstKind("school");
+  // Birinchi kirishda «Maktab»ni adashib bosganlar uchun; roli bor odamda «←» bosh sahifaga olib boradi, eslatma kerak emas
+  const choosingRole = shouldShowFirstSurvey(homeSnapshot);
   showPage(`
     <div class="page-header">
       <button class="back-button" type="button" data-action="home" style="margin:0">←</button>
       <h2 style="margin:0;flex:1">Ta'lim muassasalari</h2>
     </div>
+    ${choosingRole ? `<div class="ts-note"><span>ℹ️</span><span>Bu bo'lim muassasa rahbarlari uchun. O'qituvchi yoki o'quvchi bo'lsangiz, ortga qaytib, o'z rolingizni tanlang.</span></div>` : ""}
     <p class="subtitle fade-up">Bo'limni tanlang</p>
 
     ${sections.map(([action, icon, title, description]) => roleCard(action, icon, title, description)).join("")}
@@ -21141,7 +21144,8 @@ function drawTeacherSurvey() {
     body = `
       <h2 class="ts-title">Qayerda dars berasiz?</h2>
       <p class="subtitle">Shunga qarab kerakli bo'limlarni ko'rsatamiz.</p>
-      ${TEACHER_SURVEY.workplace.map((item) => surveyOptionHtml(item, state.workplace === item[0])).join("")}`;
+      ${TEACHER_SURVEY.workplace.map((item) => surveyOptionHtml(item, state.workplace === item[0])).join("")}
+      <div class="ts-actions">${next()}</div>`;
   } else if (step === 4) {
     body = `
       <h2 class="ts-title">Chittak'da nimani qilmoqchisiz?</h2>
@@ -21194,9 +21198,8 @@ function drawTeacherSurvey() {
       if (step === 2) {
         state.subjects = state.subjects.includes(key) ? state.subjects.filter((item) => item !== key) : [...state.subjects, key];
       } else if (step === 3) {
-        // Bitta tanlov — bosilishi bilan keyingi savolga o'tadi
+        // Bitta tanlov — faqat belgilanadi, keyingi savolga «Davom etish» o'tkazadi
         state.workplace = key;
-        state.step = 4;
       } else if (step === 4) {
         state.goals = state.goals.includes(key) ? state.goals.filter((item) => item !== key) : [...state.goals, key];
       } else if (step === 5) {
@@ -21222,6 +21225,7 @@ function drawTeacherSurvey() {
       // Har bir savolga javob majburiy
       const missing =
         (step === 2 && !surveySubjects(state).length && "Kamida bitta fanni tanlang") ||
+        (step === 3 && !state.workplace && "Bittasini tanlang") ||
         (step === 4 && !state.goals.length && "Kamida bittasini tanlang") ||
         (step === 5 && !state.heardFrom && "Bittasini tanlang");
       if (missing) {
@@ -21314,8 +21318,8 @@ function renderFirstSurvey() {
       <h2 class="ts-title">Salom${name ? `, ${escapeHtml(name)}` : ""}! Chittak'ga xush kelibsiz</h2>
       <p class="subtitle">Bir necha savol bilan ilovani sizga moslaymiz. Bu bir daqiqa oladi.</p>
       <p class="section-label">CHITTAK'DAN KIM SIFATIDA FOYDALANASIZ?</p>
-      ${surveyOptionHtml(["teacher", phIcon("chalkboard-teacher"), "O'qituvchiman", "titulni tekshiraman, test yarataman"], false)}
       ${surveyOptionHtml(["pupil", phIcon("student"), "O'quvchiman", "test ishlayman, imtihonga tayyorlanaman"], false)}
+      ${surveyOptionHtml(["teacher", phIcon("chalkboard-teacher"), "O'qituvchiman", "titulni tekshiraman, test yarataman"], false)}
       ${surveyOptionHtml(["school", ROLE_ICONS.school, "Maktab yoki o'quv markazi", "muassasa ochaman: sinflar, o'qituvchilar, davomat"], false)}
     </div>
   `);
