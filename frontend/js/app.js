@@ -17025,10 +17025,8 @@ function showPendingPaymentsPrompt(count) {
 
 async function loadHome() {
   setInstKind("school");
-  if (homeSnapshot && shouldShowFirstSurvey(homeSnapshot)) {
-    renderFirstSurvey();
-    return;
-  }
+  // Rol hali tanlanmagan — eslangan ma'lumotga ishonmaymiz: shu orada maktab ochgan yoki qo'shilgan bo'lishi mumkin
+  if (homeSnapshot && shouldShowFirstSurvey(homeSnapshot)) homeSnapshot = null;
   if (homeSnapshot) {
     renderHome(homeSnapshot.full_name || null, true);
     refreshHomeInBackground();
@@ -21300,17 +21298,10 @@ const PUPIL_SURVEY_STEPS = 5;
 let pupilSurvey = null;
 
 // Havola (test, taklif) bilan kelgan foydalanuvchiga so'rovnoma chiqmaydi — u darhol kerakli joyga o'tadi
-// «Maktab / o'quv markazi» tanlagan rahbar so'rovnomani to'ldirmaydi — server buni bilmaydi,
-// shuning uchun tanlov shu qurilmada eslab qolinadi (so'rovnoma har kirishda qayta chiqmasin)
-const SURVEY_SCHOOL_KEY = "chittak-survey-school";
-
+// «Maktab / o'quv markazi» tanlagan rahbar so'rovnomani to'ldirmaydi: maktab ochsa yoki qo'shilsa, server uni
+// o'qituvchi deb biladi (is_teacher). Hech narsa qilmay qaytsa — rol tanlash yana chiqadi
 function shouldShowFirstSurvey(me) {
   if (!me?.needs_survey || me.is_teacher) return false;
-  try {
-    if (localStorage.getItem(SURVEY_SCHOOL_KEY)) return false;
-  } catch (_) {
-    /* xotira yopiq */
-  }
   const params = new URLSearchParams(window.location.search);
   return !["test_code", "invite", "school_code", "duel", "open"].some((key) => params.has(key));
 }
@@ -21331,14 +21322,8 @@ function renderFirstSurvey() {
   document.querySelectorAll("[data-pick]").forEach((button) =>
     button.addEventListener("click", () => {
       if (button.dataset.pick === "teacher") renderTeacherRegister({ fromWelcome: true });
-      else if (button.dataset.pick === "school") {
-        try {
-          localStorage.setItem(SURVEY_SCHOOL_KEY, "1");
-        } catch (_) {
-          /* xotira yopiq */
-        }
-        guarded(() => withChannelGate(renderSchoolFolder))();
-      } else renderPupilSurvey();
+      else if (button.dataset.pick === "school") guarded(() => withChannelGate(renderSchoolFolder))();
+      else renderPupilSurvey();
     })
   );
 }

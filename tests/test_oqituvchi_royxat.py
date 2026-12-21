@@ -75,3 +75,20 @@ def test_birinchi_kirish_sorovnomasi():
     stats = client.get("/api/admin/stats", headers=as_user(4242)).json()
     pupil = next(iter(stats["signup_funnel"].values()))["pupil_survey"]
     assert pupil["answered"] == 1 and pupil["grade"] == {"11": 1}
+
+
+def test_maktab_ochgan_rahbarga_rol_tanlash_qayta_chiqmaydi():
+    """«Maktab» tanlab hech narsa ochmagan odamga rol tanlash chiqaveradi; maktab ochsa — server uni yopadi."""
+    reset_database()
+    assert client.get("/api/me", headers=as_user(3203)).json()["needs_survey"] is True
+    assert client.get("/api/schools/me", headers=as_user(3203)).status_code == 200
+    assert client.get("/api/me", headers=as_user(3203)).json()["needs_survey"] is True
+
+    client.post("/api/me/name", headers=as_user(3203), json={"first_name": "Ali", "last_name": "Valiyev"})
+    opened = client.post("/api/schools", headers=as_user(3203), json={
+        "name": "Ilm maktabi", "region": "Samarqand viloyati", "district": "Urgut tumani", "subjects": [],
+        "phone": "+998901234567", "birth_date": "1980-01-01",
+    })
+    assert opened.status_code == 200, opened.text
+    me = client.get("/api/me", headers=as_user(3203)).json()
+    assert me["is_teacher"] is True and me["needs_survey"] is False
