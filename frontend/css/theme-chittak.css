@@ -8611,128 +8611,141 @@ html:root .solver-code .btn {
   }
 }
 
-/* ---------- O'qituvchi bosh sahifasi: «Yangi test yaratish» kartasi ----------
-   Test kodi kartasi o'rnida, o'sha siyoh fonda. Pastda test turlari — bir bosishda shu turdagi forma. */
+/* ---------- O'qituvchi bosh sahifasi: titulni tekshirish va yangi test ----------
+   Siyoh fonli karta. Tepada — bitta katta yashil tugma (asosiy amal), ostida test turlari ro'yxati.
+   Keng ekranda ikki ustun: chapda tugma, o'ngda ro'yxat. */
 
 .teacher-create {
+  container-type: inline-size;
   margin: 0 0 16px;
-  padding: 18px 16px 16px;
+  padding: 14px;
   color: #ffffff;
   background: var(--cm-ink);
   border-radius: 26px;
 }
 
-.teacher-create-top {
+.tc-grid {
+  display: grid;
+  gap: 18px;
+}
+
+.tc-scan {
   display: flex;
   align-items: center;
   gap: 14px;
+  width: 100%;
+  min-height: 84px;
+  padding: 14px 16px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: var(--cm-student);
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: transform 0.28s var(--motion-spring, ease), filter 0.2s ease;
 }
 
-.teacher-create-icon {
+.tc-scan:hover {
+  filter: brightness(1.04);
+}
+
+.tc-scan:active {
+  transform: scale(0.98);
+  transition-duration: 0.08s;
+}
+
+.tc-scan:focus-visible,
+.create-way:focus-visible {
+  outline: 3px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.tc-scan-icon {
   flex: none;
   display: grid;
   place-items: center;
   width: 52px;
   height: 52px;
-  color: var(--cm-ink);
-  background: var(--cm-student);
+  color: var(--cm-student);
+  background: var(--cm-ink);
   border-radius: 16px;
 }
 
-.teacher-create-icon svg {
+.tc-scan-icon .ph,
+.tc-scan-icon svg {
   width: 28px;
   height: 28px;
 }
 
-.teacher-create-text {
+.tc-scan-text {
   flex: 1;
   min-width: 0;
 }
 
-.teacher-create-text h3 {
-  margin: 0;
-  font-size: 20px;
+.tc-scan-text b {
+  display: block;
+  font-size: 19px;
   font-weight: 800;
-  letter-spacing: -0.01em;
-  color: #ffffff;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
 }
 
-.teacher-create-text p {
-  margin: 3px 0 0;
+.tc-scan-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(11, 31, 42, 0.68);
+}
+
+.tc-scan-go .ph,
+.tc-scan-go svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tc-new {
+  padding: 0 2px;
+}
+
+.teacher-create .tc-new-title {
+  margin: 0 0 10px 4px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-html:root .teacher-create .teacher-create-btn {
-  flex: none;
-  width: auto;
-  height: 50px;
-  margin: 0;
-  padding: 0 20px;
-  font-weight: 800;
-  color: var(--cm-ink);
-  background: var(--cm-student);
-  border-radius: 16px;
-}
-
-.teacher-create-icon .ph,
-.teacher-create-icon svg.ph {
-  width: 28px;
-  height: 28px;
-}
-
-/* Ikkinchi qator — «Yangi test yaratish»: ingichka chiziq bilan ajratilgan, shaffof tugma */
-.teacher-new-row {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.teacher-new-row .teacher-create-text h3 {
-  font-size: 16px;
-}
-
-html:root .teacher-create .teacher-new-btn {
-  flex: none;
-  width: auto;
-  height: 44px;
-  margin: 0;
-  padding: 0 16px;
   font-weight: 700;
-  color: #ffffff;
-  background: transparent;
-  border: 0;
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.3);
-  border-radius: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
 }
 
+/* Test turlari: bitta panel ichida chiziq bilan ajratilgan qatorlar — nomi, izohi va strelka */
 .create-ways {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
 }
 
 .create-way {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 11px 12px;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
   font: inherit;
   text-align: left;
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 16px;
+  background: transparent;
+  border: 0;
   cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease;
 }
 
-.create-way:hover,
-.create-way:focus-visible {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(127, 209, 59, 0.45);
+.create-way + .create-way {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.create-way:hover {
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .create-way-icon {
@@ -8746,51 +8759,77 @@ html:root .teacher-create .teacher-new-btn {
   border-radius: 11px;
 }
 
+.create-way-icon .ph,
 .create-way-icon svg {
   width: 20px;
   height: 20px;
 }
 
 .create-way-body {
+  flex: 1;
   min-width: 0;
 }
 
 .create-way-body b {
   display: block;
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .create-way-body small {
   display: block;
-  font-size: 12px;
+  margin-top: 1px;
+  font-size: 12.5px;
   color: rgba(255, 255, 255, 0.55);
 }
 
-/* Telefonda: tugma pastga, butun kenglikda; test turlari — faqat nomi */
-@media (max-width: 560px) {
-  .teacher-create-top {
-    flex-wrap: wrap;
+.create-way-go {
+  flex: none;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.create-way-go .ph,
+.create-way-go svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Ro'yxat qatori ko'tarilmaydi (umumiy hover-animatsiya kartochkalar uchun) */
+@media (hover: hover) and (pointer: fine) {
+  .create-ways .create-way:hover:not(:active) {
+    transform: none;
+  }
+}
+
+@container (min-width: 600px) {
+  .tc-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 20px;
   }
 
-  html:root .teacher-create .teacher-create-btn,
-  html:root .teacher-create .teacher-new-btn {
-    width: 100%;
-  }
-
-  .create-way {
+  .tc-scan {
     flex-direction: column;
-    gap: 6px;
-    padding: 10px 6px;
-    text-align: center;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 20px;
   }
 
-  .create-way-body small {
+  .tc-scan-text b {
+    font-size: 24px;
+  }
+
+  .tc-scan-go {
     display: none;
+  }
+
+  .tc-new {
+    padding: 2px 0 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .create-way {
+  .tc-scan {
     transition: none;
   }
 }

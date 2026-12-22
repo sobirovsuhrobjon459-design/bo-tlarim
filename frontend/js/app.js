@@ -3624,38 +3624,33 @@ function solverCodeHtml() {
 }
 
 /*
-  O'qituvchi bosh sahifasining tepasi: test kodi o'rniga katta karta — avval «Titulni tekshirish»
-  (eng ko'p ishlatiladigan amal), ostida «Yangi test yaratish». O'qituvchi test kodini kam kiritadi.
-  Pastdagi uchta tugma — test turlari: to'g'ridan-to'g'ri shu tur bilan forma ochiladi.
+  O'qituvchi bosh sahifasining tepasi: avval «Titulni tekshirish» — eng ko'p ishlatiladigan amal, butun yuzasi
+  bitta katta tugma. Ostida «Yangi test yaratish»: test turlari ro'yxati, bosilsa shu tur bilan forma ochiladi.
+  Alohida «Test yaratish» tugmasi yo'q — u ham shu turlardan birini ochardi, ikki marta turardi.
 */
 function teacherCreateHtml() {
   const way = (type, icon, title, note) => `
     <button type="button" class="create-way" data-new-test-type="${type}">
       <span class="create-way-icon">${icon}</span>
       <span class="create-way-body"><b>${title}</b><small>${note}</small></span>
+      <span class="create-way-go" aria-hidden="true">${phIcon("caret-right")}</span>
     </button>`;
-  // Tepada — titulni tekshirish (eng ko'p ishlatiladigan amal), ostida ikkinchi darajada — yangi test
   return `
     <section class="teacher-create" id="home-new-test">
-      <div class="teacher-create-top teacher-scan-top" id="home-scan-titul">
-        <span class="teacher-create-icon">${phIcon("camera")}</span>
-        <span class="teacher-create-text">
-          <h3>Titulni tekshirish</h3>
-          <p>Titulni rasmga ol — natijani bir daqiqada ol</p>
-        </span>
-        <button type="button" class="btn teacher-create-btn" data-action="scan-titul">Skanerlash</button>
+      <div class="tc-grid">
+      <button type="button" class="tc-scan" id="home-scan-titul" data-action="scan-titul">
+        <span class="tc-scan-icon">${phIcon("camera")}</span>
+        <span class="tc-scan-text"><b>Titulni tekshirish</b><small>Rasmga oling — natija bir daqiqada</small></span>
+        <span class="tc-scan-go" aria-hidden="true">${phIcon("caret-right")}</span>
+      </button>
+      <div class="tc-new">
+        <h3 class="tc-new-title">Yangi test yaratish</h3>
+        <div class="create-ways">
+          ${way("rash", phIcon("list-checks"), "Rash test", "35 variantli + 10 yozma, Rasch bali")}
+          ${way("boshlangich", phIcon("check-circle"), "Oddiy test", "Faqat variantli, natija foizda")}
+          ${way("dtm", phIcon("file-text"), "DTM test", "90 savol, DTM bali")}
+        </div>
       </div>
-      <div class="teacher-create-top teacher-new-row">
-        <span class="teacher-create-text">
-          <h3>Yangi test yaratish</h3>
-          <p>Kalit kiriting, titul chop eting, o'quvchilarga kod yuboring</p>
-        </span>
-        <button type="button" class="btn btn-ghost teacher-new-btn" data-action="new-test">＋ Test yaratish</button>
-      </div>
-      <div class="create-ways">
-        ${way("rash", phIcon("list-checks"), "Rash test", "35 variantli + 10 yozma")}
-        ${way("boshlangich", phIcon("check-circle"), "Oddiy test", "Faqat variantli, foizda")}
-        ${way("dtm", phIcon("file-text"), "DTM test", "90 savol, DTM bali")}
       </div>
     </section>`;
 }
@@ -29795,7 +29790,7 @@ const GUIDES = {
     { hello: true, title: "Salom! Men Chittak", text: "Ilova bilan tanishtirib qo'yaman. Har bo'limga birinchi kirganingizda o'sha bo'limni ham ko'rsataman." },
     { el: "#home-code-form", title: "Test ishlash", text: "O'qituvchi bergan kodni shu yerga yozing — test darhol ochiladi." },
     { el: "#home-scan-titul", title: "Titulni tekshirish", text: "O'quvchi bo'yagan titulni kameraga tuting — natija bir daqiqada tayyor." },
-    { el: "#home-new-test .teacher-new-row", title: "Yangi test", text: "Kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi. Pastdagi tugmalar test turini darhol tanlaydi." },
+    { el: "#home-new-test .tc-new", title: "Yangi test", text: "Test turini tanlang va kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi." },
     { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
     { el: '.home-quick [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
     { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
