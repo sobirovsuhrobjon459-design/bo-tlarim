@@ -225,6 +225,7 @@ from .database import (
     TestBundleIn,
     TestBundleItem,
     AssignmentIn,
+    ASSIGNMENT_MANUAL_KINDS,
     AssignmentAnswerIn,
     AssignmentGradeIn,
     WorkloadIn,
@@ -23002,12 +23003,14 @@ def _pupil_quarter_grades(db: Session, student_ids: list[int]) -> dict:
 
 # ---------- Online topshiriqlar: o'qituvchi beradi, o'quvchi kabinetida bajaradi ----------
 # Turlari: task — oddiy vazifa (o'qituvchi baholaydi), vocab — so'zlar (kartochka + avtomatik savollar),
-# reading — matn va savollar, video — video havolasi va (ixtiyoriy) savollar. Ruxsat davomatdagidek:
+# reading — matn va savollar, video — video havolasi va (ixtiyoriy) savollar, test / truefalse / gaps / order —
+# faqat savollar, essay — esse (task kabi qo'lda baholanadi). Ruxsat davomatdagidek:
 # rahbariyat va sinf kuratori — har qanday fan, fan o'qituvchisi — faqat o'z fani (profilidagi fanlar).
 # Avtomatik va qo'yilgan ballar o'quvchi natijalariga («Natijalar», fan o'rtachasi) qo'shiladi.
 
-ASSIGNMENT_KIND_LABELS = {"task": "Topshiriq", "vocab": "Vocabulary", "reading": "Reading", "listening": "Listening",
-                          "video": "Video"}
+ASSIGNMENT_KIND_LABELS = {"task": "Topshiriq", "test": "Test", "vocab": "Vocabulary", "reading": "Reading",
+                          "listening": "Listening", "video": "Video", "truefalse": "To'g'ri yoki noto'g'ri",
+                          "gaps": "Bo'sh joyni to'ldirish", "order": "Ketma-ketlik", "essay": "Esse"}
 
 # ---- Topshiriq fayllari (audio, video) — Telegram kanalida ----
 # O'qituvchi faylni serverga yuklaydi → bot uni MEDIA_CHAT_ID kanaliga yuboradi → bazada faqat file_id.
@@ -23026,7 +23029,8 @@ MEDIA_TYPES = {
     "pdf": {".pdf": "application/pdf"},
 }
 # Topshiriq turi → qaysi fayl turlari biriktiriladi
-ASSIGNMENT_MEDIA_KINDS = {"listening": ("audio",), "video": ("video",), "reading": ("image", "pdf")}
+ASSIGNMENT_MEDIA_KINDS = {"listening": ("audio",), "video": ("video",), "reading": ("image", "pdf"),
+                          "task": ("image", "pdf"), "test": ("image", "pdf"), "essay": ("image", "pdf")}
 MEDIA_PDF_MAX_PAGES = 40
 MEDIA_CACHE_DIR = Path(tempfile.gettempdir()) / "chittak-media"
 MEDIA_CACHE_LIMIT = 400 * 1024 * 1024  # disk keshi shundan oshsa — eng eskisi o'chadi
@@ -23255,7 +23259,7 @@ def _assignment_content(assignment: Assignment) -> dict:
 def _assignment_points(assignment: Assignment, content: dict | None = None) -> int:
     """Topshiriqning eng yuqori bali: task — o'qituvchi belgilagan; vocab — so'zlar; reading/video — savollar soni."""
     content = _assignment_content(assignment) if content is None else content
-    if assignment.kind == "task":
+    if assignment.kind in ASSIGNMENT_MANUAL_KINDS:
         return assignment.max_score
     if assignment.kind == "vocab":
         return len(content.get("words") or [])
@@ -23308,6 +23312,7 @@ def _assignment_view(db: Session, assignment: Assignment, for_teacher: bool = Fa
         "due_on": assignment.due_on,
         "points": _assignment_points(assignment, content),
         "max_score": assignment.max_score,
+        "min_words": content.get("min_words"),
         "teacher_name": teacher.full_name if teacher else "",
         "teacher_user_id": assignment.teacher_user_id,
         "created_at": assignment.created_at,
@@ -23404,7 +23409,7 @@ def _review_queue_rows(db: Session, user: User, member: SchoolMember, class_id: 
         .join(Assignment, Assignment.id == AssignmentSubmission.assignment_id)
         .join(ClassStudent, ClassStudent.id == AssignmentSubmission.student_id)
         .join(SchoolClass, SchoolClass.id == Assignment.class_id)
-        .where(Assignment.school_id == member.school_id, Assignment.kind == "task", Assignment.deleted_at.is_(None),
+        .where(Assignment.school_id == member.school_id, Assignment.kind.in_(ASSIGNMENT_MANUAL_KINDS), Assignment.deleted_at.is_(None),
                AssignmentSubmission.score.is_(None), ClassStudent.removed_at.is_(None),
                ClassStudent.class_id == Assignment.class_id, SchoolClass.deleted_at.is_(None))
         .order_by(AssignmentSubmission.submitted_at)
@@ -23612,7 +23617,7 @@ def assignment_ai_suggest(assignment_id: int, student_id: int, user: User = Depe
     from .ai_reader import AIReadError, suggest_task_grade
 
     assignment, _school_class_, _member = _teacher_assignment(db, user, assignment_id, edit=True)
-    if assignment.kind != "task":
+    if assignment.kind not in ASSIGNMENT_MANUAL_KINDS:
         raise HTTPException(status_code=400, detail="Bu topshiriq avtomatik tekshiriladi")
     submission = db.scalar(select(AssignmentSubmission).where(
         AssignmentSubmission.assignment_id == assignment.id, AssignmentSubmission.student_id == student_id))
@@ -23740,7 +23745,7 @@ def class_assignment_stats(class_id: int, subject: str = "", user: User = Depend
             return {"state": "missed" if overdue else "open", "percent": None, "late": False}
         value = percent(submission, assignment)
         late = _is_late(assignment, submission.submitted_at)
-        if value is None and assignment.kind == "task":
+        if value is None and assignment.kind in ASSIGNMENT_MANUAL_KINDS:
             state = "wait"
         else:
             state = "late" if late else "done"
@@ -23831,9 +23836,11 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
         "words": [item.model_dump() for item in body.words],
         "questions": [item.model_dump() for item in body.questions],
     }
+    if body.min_words:
+        content["min_words"] = body.min_words
     media = _read_media_token(body.media_token, user.id) if body.media_token else None
     if media and media["kind"] not in ASSIGNMENT_MEDIA_KINDS.get(body.kind, ()):
-        raise HTTPException(status_code=422, detail="Listening'ga audio, Video'ga video, Reading'ga PDF yoki rasm yuklang")
+        raise HTTPException(status_code=422, detail="Bu topshiriq turiga bunday fayl biriktirilmaydi")
     if media and media.get("pages"):
         content["media_pages"] = media["pages"]
     assignment = Assignment(
@@ -23846,7 +23853,7 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
     )
     db.add(assignment)
     db.commit()
-    if assignment.kind == "reading":
+    if _reading_translates(assignment):
         _queue_reading_glossary(assignment.id)  # so'zlar tarjimasi bir marta, o'quvchilar ochishidan oldin
     _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
@@ -23961,7 +23968,7 @@ def _quarter_rows(db: Session, school_class: SchoolClass, subject: str, year: in
         task_values = []
         for assignment in assignments:
             submission = submissions.get((student.id, assignment.id))
-            points = _assignment_points(assignment) if assignment.kind != "task" else assignment.max_score
+            points = _assignment_points(assignment)
             if submission and submission.score is not None and points:
                 task_values.append(min(submission.score / points * 100, 100))
             elif not submission and assignment.due_on and assignment.due_on < today and assignment.created_at >= student.created_at:
@@ -24159,7 +24166,7 @@ def copy_assignment(assignment_id: int, body: AssignmentCopyIn, user: User = Dep
     )
     db.add(assignment)
     db.commit()
-    if assignment.kind == "reading" and assignment.glossary is None:
+    if _reading_translates(assignment) and assignment.glossary is None:
         _queue_reading_glossary(assignment.id)  # so'zlar tarjimasi bir marta, o'quvchilar ochishidan oldin
     _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
@@ -24194,7 +24201,7 @@ def assignment_detail(assignment_id: int, user: User = Depends(get_current_user)
             "late": _is_late(assignment, item.submitted_at) if item else False,
             "answer_text": item.answer_text if item else "",
             "comment": item.teacher_comment if item else "",
-            "marks": _grade_assignment(assignment, content, answers)[1] if item and assignment.kind != "task" else [],
+            "marks": _grade_assignment(assignment, content, answers)[1] if item and assignment.kind not in ASSIGNMENT_MANUAL_KINDS else [],
             "watch": _watch_view(watches.get(student.id)),
         })
     return {
@@ -24219,7 +24226,7 @@ def grade_assignment(assignment_id: int, student_id: int, body: AssignmentGradeI
     """O'qituvchi oddiy topshiriqni baholaydi (ball va izoh)."""
 
     assignment, _school_class_, _member = _teacher_assignment(db, user, assignment_id, edit=True)
-    if assignment.kind != "task":
+    if assignment.kind not in ASSIGNMENT_MANUAL_KINDS:
         raise HTTPException(status_code=400, detail="Bu topshiriq avtomatik tekshiriladi")
     if body.score > assignment.max_score:
         raise HTTPException(status_code=422, detail=f"Ball {assignment.max_score} dan oshmasin")
@@ -24303,13 +24310,14 @@ def _pupil_assignment_view(db: Session, assignment: Assignment, record: ClassStu
             "score": submission.score, "tries": submission.tries, "text": submission.answer_text,
             "answers": answers, "comment": submission.teacher_comment, "submitted_at": submission.submitted_at,
             "late": _is_late(assignment, submission.submitted_at),
-            "marks": _grade_assignment(assignment, _assignment_content(assignment), answers)[1] if assignment.kind != "task" else [],
+            "marks": [] if assignment.kind in ASSIGNMENT_MANUAL_KINDS
+            else _grade_assignment(assignment, _assignment_content(assignment), answers)[1],
         }
     watch = db.scalar(select(AssignmentWatch).where(
         AssignmentWatch.assignment_id == assignment.id, AssignmentWatch.student_id == record.id))
     view = {**_assignment_view(db, assignment), "mine": mine, "watch": _watch_view(watch),
             "watch_required": WATCH_REQUIRED_PERCENT}
-    if assignment.kind == "reading":
+    if _reading_translates(assignment):  # lug'at kelmasa, ilova matnni oddiy ko'rsatadi
         view["glossary"] = _assignment_glossary(db, assignment)
     return view
 
@@ -24329,9 +24337,12 @@ def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=
     text = body.text.strip()
     answers = [item[:300] if isinstance(item, str) else item for item in body.answers]
     score = None
-    if assignment.kind == "task":
+    if assignment.kind in ASSIGNMENT_MANUAL_KINDS:
         if not text:
             raise HTTPException(status_code=422, detail="Javobni yozing")
+        min_words, written = _assignment_content(assignment).get("min_words") or 0, len(text.split())
+        if written < min_words:
+            raise HTTPException(status_code=422, detail=f"Kamida {min_words} ta so'z yozing — hozir {written} ta")
     else:
         content = _assignment_content(assignment)
         if not content.get("questions") and assignment.kind in ("video", "listening"):
@@ -24348,10 +24359,10 @@ def pupil_submit_assignment(assignment_id: int, body: AssignmentAnswerIn, pupil=
     if submission is None:
         submission = AssignmentSubmission(assignment_id=assignment.id, student_id=record.id, tries=0)
         db.add(submission)
-    elif assignment.kind == "task" and submission.graded_at is not None:
+    elif assignment.kind in ASSIGNMENT_MANUAL_KINDS and submission.graded_at is not None:
         raise HTTPException(status_code=409, detail="Topshiriq baholangan — endi o'zgartirib bo'lmaydi")
     submission.tries = (submission.tries or 0) + 1
-    if assignment.kind == "task" and submission.answer_text != text:
+    if assignment.kind in ASSIGNMENT_MANUAL_KINDS and submission.answer_text != text:
         submission.ai_score = submission.ai_comment = None  # yangi javob — eski AI tavsiyasi yaroqsiz
         submission.ai_paid = False
     submission.answer_text = text
@@ -24511,6 +24522,21 @@ def _build_assignment_glossary(assignment_id: int, db: Session | None = None) ->
         db.commit()
         _glossary_failed_at.pop(assignment_id, None)
         return stored
+
+
+# Matn so'zining tarjimasi (lug'at inglizcha) faqat chet tili matnida kerak: Tarix, Biologiya kabi fanlarda matn
+# o'zbekcha. Fan nomi erkin yoziladi («Grammar», «SAT»), shuning uchun aniq boshqa fan bo'lsagina o'chadi.
+_FOREIGN_SUBJECT_RE = re.compile(
+    r"ingliz|english|ielts|toefl|cefr|multilevel|rus tili|nemis|fransuz|arab|turk tili|koreys|xitoy|yapon|ispan|chet til", re.I)
+_OTHER_SUBJECT_RE = re.compile(
+    r"tarix|matem|algebra|geometr|fizik|kimyo|biolog|geograf|informat|astronom|iqtisod|huquq|tarbiya|falsafa|psixolog|"
+    r"tabi|botanik|zoolog|anatom|ona til|bek til|qoraqalpoq til|adabiyot|chizma|texnolog|musiqa|san.at|jismoniy|ijodiy|mantiq", re.I)
+
+
+def _reading_translates(assignment: Assignment) -> bool:
+    """Bu topshiriq matnida so'z tarjimasi va so'z banki ishlaydimi."""
+    subject = assignment.subject or ""
+    return assignment.kind == "reading" and bool(_FOREIGN_SUBJECT_RE.search(subject) or not _OTHER_SUBJECT_RE.search(subject))
 
 
 def _queue_reading_glossary(assignment_id: int) -> None:

@@ -6082,14 +6082,75 @@ async function renderUnassigned(school) {
    (matn + savollar), Video (havola + savollar). O'quvchi uni kabinetida («Fanlarim») bajaradi: avtomatik
    turlarda ball darhol chiqadi, oddiy vazifani o'qituvchi baholaydi. Ballar o'quvchi natijalariga tushadi. */
 
+// manual — o'qituvchi baholaydi; unit / meaning — so'z kartochkalaridagi atamalar (fanga qarab almashadi)
 const ASSIGNMENT_KINDS = [
-  { id: "task", icon: "📝", ph: "note-pencil", label: "Topshiriq", hint: "Matnli vazifa, o'quvchi javobini yozadi.", check: "Siz baholaysiz" },
-  { id: "vocab", icon: "🔤", ph: "text-aa", label: "Vocabulary", hint: "So'zlar va tarjimasi: avval yodlaydi, keyin savollarga javob beradi.", check: "Avtomatik" },
-  { id: "reading", icon: "📖", ph: "book-open", label: "Reading", hint: "Matn, PDF yoki rasm va unga savollar.", check: "Avtomatik" },
-  { id: "listening", icon: "🎧", ph: "headphones", label: "Listening", hint: "Audio fayl (MP3, M4A) va unga savollar.", check: "Avtomatik" },
-  { id: "video", icon: "🎬", ph: "play-circle", label: "Video", hint: "YouTube havolasi yoki video fayl. Savol qo'shish ixtiyoriy.", check: "Avtomatik" },
+  { id: "task", icon: "📝", ph: "note-pencil", label: "Topshiriq", hint: "Matnli vazifa, rasm yoki PDF. O'quvchi javobini yozadi.", manual: true },
+  { id: "test", icon: "📋", ph: "list-checks", label: "Test", hint: "Variantli yoki qisqa javobli savollar. Rasm yoki PDF qo'shsa bo'ladi." },
+  { id: "vocab", icon: "🔤", ph: "text-aa", label: "Vocabulary", hint: "So'zlar va tarjimasi: avval yodlaydi, keyin savollarga javob beradi.", unit: "so'z", meaning: "tarjimasi", sample: "apple — olma\nbook — kitob\nfamily — oila" },
+  { id: "reading", icon: "📖", ph: "book-open", label: "Reading", hint: "Matn, PDF yoki rasm va unga savollar." },
+  { id: "listening", icon: "🎧", ph: "headphones", label: "Listening", hint: "Audio fayl (MP3, M4A) va unga savollar." },
+  { id: "video", icon: "🎬", ph: "play-circle", label: "Video", hint: "YouTube havolasi yoki video fayl. Savol qo'shish ixtiyoriy." },
+  { id: "truefalse", icon: "✅", ph: "check-circle", label: "To'g'ri yoki noto'g'ri", hint: "Fikrlar beriladi, o'quvchi to'g'ri yoki noto'g'riligini belgilaydi." },
+  { id: "gaps", icon: "🧩", ph: "puzzle-piece", label: "Bo'sh joyni to'ldirish", hint: "Gapda tushib qolgan so'z yoki sonni yozadi.", sample: "Water boils at [100] degrees.\nShe [goes; walks] to school every day." },
+  { id: "order", icon: "🔢", ph: "stack", label: "Ketma-ketlik", hint: "Aralash berilgan 3–6 ta qatorni to'g'ri tartibga qo'yadi.", sample: "Birinchi qadam\nIkkinchi qadam\nUchinchi qadam" },
+  { id: "essay", icon: "✏️", ph: "pencil-simple", label: "Esse", hint: "Mavzu bo'yicha erkin matn, eng kam so'z soni bilan.", manual: true },
 ];
 const ASSIGNMENT_KIND_BY_ID = Object.fromEntries(ASSIGNMENT_KINDS.map((kind) => [kind.id, kind]));
+
+// Fanga qarab: qaysi turlar birinchi turadi (main) va ularning nomi, izohi (names). Birinchi mos kelgani olinadi
+const TERM_KIND = { label: "Atamalar", hint: "Atama va izohi: avval yodlaydi, keyin savollarga javob beradi.", unit: "atama", meaning: "izohi", sample: "Fotosintez — yorug'likda organik modda hosil bo'lishi\nXlorofill — barglardagi yashil pigment" };
+const PLAIN_KIND_NAMES = {
+  vocab: TERM_KIND,
+  reading: { label: "Matn bilan ishlash" },
+  listening: { label: "Audio va savollar" },
+  gaps: { sample: "O'zbekiston poytaxti — [Toshkent].\nBir yilda [12; o'n ikki] oy bor." },
+};
+const ASSIGNMENT_SUBJECT_GROUPS = [
+  {
+    match: /tarix/i,
+    main: ["test", "vocab", "order", "truefalse", "reading", "essay"],
+    names: {
+      ...PLAIN_KIND_NAMES,
+      vocab: { ...TERM_KIND, label: "Sana va atamalar", hint: "Sana va voqea, atama va izohi: avval yodlaydi, keyin javob beradi.", sample: "1336 — Amir Temur tug'ilgan yil\n1370 — Amir Temur taxtga o'tirgan yil" },
+      reading: { label: "Manba bilan ishlash", hint: "Tarixiy matn, xarita yoki hujjat (PDF, rasm) va unga savollar." },
+      order: { label: "Voqealar ketma-ketligi", hint: "3–6 ta voqeani vaqti bo'yicha tartiblaydi.", sample: "Amir Temur taxtga o'tirdi\nAnqara jangi\nUlug'bek rasadxonasi qurildi" },
+      gaps: { sample: "Amir Temur [1336] yilda tug'ilgan.\nAnqara jangi [1402] yilda bo'lgan." },
+    },
+  },
+  {
+    match: /ingliz|english|ielts|cefr|multilevel|rus tili|nemis|fransuz|arab|turk|koreys|xitoy|yapon|ispan/i,
+    main: ["vocab", "reading", "listening", "gaps", "test", "essay"],
+    names: { essay: { label: "Writing", hint: "Mavzu bo'yicha insho yoki xat, eng kam so'z soni bilan." } },
+  },
+  {
+    match: /matem|algebra|geometr|fizik|kimyo|informat|astronom/i,
+    main: ["test", "gaps", "vocab", "task", "video", "order"],
+    names: {
+      ...PLAIN_KIND_NAMES,
+      gaps: { label: "Misol va masalalar", hint: "Har qatorda bitta misol, o'quvchi javobini yozadi.", sample: "12 × 5 = [60]\n2x + 3 = 7 bo'lsa, x = [2]" },
+      vocab: { ...TERM_KIND, label: "Formula va atamalar", hint: "Formula yoki atama va izohi: avval yodlaydi, keyin javob beradi.", sample: "S = a · b — to'g'ri to'rtburchak yuzi\nP = 4a — kvadrat perimetri" },
+      order: { label: "Yechish bosqichlari", hint: "3–6 ta bosqichni to'g'ri tartibga qo'yadi." },
+    },
+  },
+  {
+    match: /tili|adabiyot/i,
+    main: ["test", "reading", "essay", "gaps", "vocab", "truefalse"],
+    names: {
+      ...PLAIN_KIND_NAMES,
+      essay: { label: "Insho", hint: "Mavzu bo'yicha insho yoki esse, eng kam so'z soni bilan." },
+      vocab: { ...TERM_KIND, label: "So'z va ma'nosi", hint: "So'z, ibora yoki atama va ma'nosi: avval yodlaydi, keyin javob beradi.", unit: "so'z", meaning: "ma'nosi", sample: "Mumtoz — klassik, eng yaxshi\nTashbeh — o'xshatish san'ati" },
+    },
+  },
+  { match: /./, main: ["test", "vocab", "truefalse", "gaps", "reading", "task"], names: PLAIN_KIND_NAMES },
+];
+
+const assignmentSubjectGroup = (subject) => ASSIGNMENT_SUBJECT_GROUPS.find((group) => group.match.test(subject || ""));
+
+// Topshiriq turi — shu fandagi nomi bilan (Tarixda «Vocabulary» — «Sana va atamalar»). Fan noma'lum bo'lsa — umumiy nomi
+function assignmentKindOf(kindId, subject = "") {
+  const kind = ASSIGNMENT_KIND_BY_ID[kindId] || ASSIGNMENT_KINDS[0];
+  return { ...kind, ...assignmentSubjectGroup(subject)?.names[kind.id] };
+}
 
 // Topshiriq turi belgisi: har turning o'z foni bor, ro'yxatda ko'z bilan ajratiladi
 function assignmentKindIcon(kind) {
@@ -6103,8 +6164,10 @@ const ASSIGNMENT_MEDIA_ACCEPT = {
   video: ".mp4,.m4v,.mov,.webm,video/*",
   document: ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp",
 };
-// Topshiriq turi → qaysi fayl turlari biriktiriladi (Reading'da PDF yoki rasm — fayl nomiga qarab)
-const ASSIGNMENT_MEDIA_KINDS = { listening: ["audio"], video: ["video"], reading: ["image", "pdf"] };
+// Topshiriq turi → qaysi fayl turlari biriktiriladi (PDF yoki rasm — fayl nomiga qarab)
+const ASSIGNMENT_MEDIA_KINDS = {
+  listening: ["audio"], video: ["video"], reading: ["image", "pdf"], task: ["image", "pdf"], test: ["image", "pdf"], essay: ["image", "pdf"],
+};
 const MEDIA_ICONS = { audio: "🎧", video: "🎬", pdf: "📄", image: "🖼" };
 
 function fileSizeLabel(bytes) {
@@ -6184,7 +6247,7 @@ function assignmentDueChip(item) {
 }
 
 function assignmentRowHtml(item) {
-  const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+  const kind = assignmentKindOf(item.kind, item.subject);
   const due = assignmentDueChip(item);
   const percent = item.students ? Math.round((item.submitted * 100) / item.students) : 0;
   // Muddati tugamagan bo'lsa, kam topshirilgani hali yomon emas — qizil/sariq faqat tugaganlarda
@@ -6282,9 +6345,9 @@ function subjectTasksHtml(card, items) {
       items.length
         ? assignmentGroupsHtml(items)
         : `<div class="tpq-empty">
-             <span class="tpq-empty-kinds">${ASSIGNMENT_KINDS.map(assignmentKindIcon).join("")}</span>
+             <span class="tpq-empty-kinds">${assignmentSubjectGroup(card?.subject || "-").main.map((id) => assignmentKindIcon(ASSIGNMENT_KIND_BY_ID[id])).join("")}</span>
              <b>Hali topshiriq berilmagan</b>
-             <p>O'quvchilar topshiriqni o'z kabinetida bajaradi: so'z yodlaydi, matn o'qiydi yoki video ko'radi.
+             <p>O'quvchilar topshiriqni o'z kabinetida bajaradi: test yechadi, matn o'qiydi yoki video ko'radi.
                Savolli topshiriqlarda ball avtomatik chiqadi.</p>
            </div>`
     }
@@ -6421,9 +6484,39 @@ function parseVocabularyLines(text) {
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const match = line.match(/^(.+?)(?:\t+|\s+[-—–=:]\s+|\s*[—–=]\s*)(.+)$/);
+      const match = line.match(/^(.+?)(?:\t+|\s+[-—–]\s+)(.+)$/) || line.match(/^(.+?)(?:\t+|\s+[-—–=:]\s+|\s*[—–=]\s*)(.+)$/);
       return match ? { word: match[1].trim(), translation: match[2].trim() } : { word: line, translation: "" };
     });
+}
+
+// Bo'sh joylar: har qatorda bitta [javob] — o'quvchiga o'rnida chiziq chiqadi. Bir nechta to'g'ri javob — ; bilan
+function parseGapLines(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const found = [...line.matchAll(/\[([^[\]]*)\]/g)];
+      const accept = found.length === 1 ? found[0][1].split(";").map((item) => item.trim()).filter(Boolean) : [];
+      return { line, text: accept.length ? line.replace(found[0][0], () => "_____") : "", accept };
+    });
+}
+
+const textLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+function assignmentStatementHtml() {
+  return `
+    <div class="tpq-card tpq-question" data-statement>
+      <div class="tpq-card-head">
+        <b></b>
+        <button type="button" class="tpq-remove" data-statement-remove>O'chirish</button>
+      </div>
+      <textarea class="input" data-statement-text rows="2" maxlength="1000" placeholder="Fikr (tasdiq gap)" aria-label="Fikr"></textarea>
+      <div class="tpq-seg" role="group" aria-label="To'g'ri javob">
+        <button type="button" class="active" data-statement-answer="0" aria-pressed="true">To'g'ri</button>
+        <button type="button" data-statement-answer="1" aria-pressed="false">Noto'g'ri</button>
+      </div>
+    </div>`;
 }
 
 function assignmentQuestionHtml(index) {
@@ -6469,11 +6562,26 @@ function dueDateWords(value) {
   return Number.isNaN(date.getTime()) ? "" : `${date.getDate()}-${DUE_MONTHS[date.getMonth()]}, ${DUE_WEEKDAYS[date.getDay()]}`;
 }
 
+const GAPS_HINT = "Bir nechta to'g'ri javob bo'lsa, qavs ichida ; bilan ajrating.";
+
 // Vazifa berish — 4 qadam: turi → mazmuni → kimga, qachon → tasdiqlash. onDone — berilgach qaytiladigan joy
 function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
   let kind = "task";
   let kindPicked = false; // tur tanlanmaguncha «Keyingi» ko'rinmaydi: turni bosishning o'zi keyingi qadamga o'tkazadi
   const fixedSubject = schoolClass.is_group ? schoolClass.subject : subjects.length === 1 ? subjects[0] : "";
+  const group = assignmentSubjectGroup(fixedSubject || "-");
+  const kindInfo = (id) => assignmentKindOf(id, fixedSubject || "-");
+  const kindButtons = (ids) =>
+    `<div class="wizard-kinds">${ids
+      .map(kindInfo)
+      .map(
+        (item) => `<button type="button" class="wizard-kind" data-kind="${item.id}">
+                     ${assignmentKindIcon(item)}
+                     <b>${item.label}<em class="${item.manual ? "is-manual" : ""}">${item.manual ? "Siz baholaysiz" : "Avtomatik"}</em></b>
+                     <small>${item.hint}</small>
+                   </button>`
+      )
+      .join("")}</div>`;
   const subjectField = fixedSubject
     ? ""
     : `<div>
@@ -6491,14 +6599,11 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       ${["Turi", "Mazmuni", "Kimga, qachon", "Tasdiqlash"].map((label, index) => `<li data-step-dot="${index + 1}"><i>${index + 1}</i><span>${label}</span></li>`).join("")}
     </ol>
     <section data-step="1" class="wizard-step">
-      <div class="wizard-kinds" id="assignment-kinds">
-        ${ASSIGNMENT_KINDS.map(
-          (item) => `<button type="button" class="wizard-kind" data-kind="${item.id}">
-                       ${assignmentKindIcon(item)}
-                       <b>${item.label}<em class="${item.id === "task" ? "is-manual" : ""}">${item.check}</em></b>
-                       <small>${item.hint}</small>
-                     </button>`
-        ).join("")}
+      <div id="assignment-kinds">
+        ${fixedSubject ? `<p class="section-label tpq-group" style="margin-top:0">${escapeHtml(fixedSubject.toUpperCase())} UCHUN MOS</p>` : ""}
+        ${kindButtons(group.main)}
+        <p class="section-label tpq-group">BOSHQA TURLAR</p>
+        ${kindButtons(ASSIGNMENT_KINDS.map((item) => item.id).filter((id) => !group.main.includes(id)))}
       </div>
       <p class="subtitle" id="assignment-kind-hint" hidden></p>
     </section>
@@ -6514,7 +6619,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
         <label class="field-label" for="assignment-title">Nomi</label>
         <input class="input" id="assignment-title" maxlength="200" placeholder="Masalan: 3-mavzu, 12-mashq" />
       </div>
-      <div data-for="listening video reading" hidden>
+      <div data-for="listening video reading task test essay" hidden>
         <label class="field-label" id="assignment-media-label">Audio fayl</label>
         <input type="file" id="assignment-media-input" hidden />
         <button type="button" class="tpq-drop" id="assignment-media-pick">📎 Fayl tanlash (20 MB gacha)</button>
@@ -6524,21 +6629,40 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
         <label class="field-label" for="assignment-video">Yoki video havolasi (YouTube)</label>
         <input class="input" id="assignment-video" type="url" maxlength="500" placeholder="https://youtu.be/..." />
       </div>
-      <div data-for="task reading listening video">
+      <div data-for="task test reading listening video truefalse gaps order essay">
         <label class="field-label" for="assignment-body" id="assignment-body-label">Topshiriq matni</label>
         <textarea class="input" id="assignment-body" rows="5" maxlength="20000"></textarea>
       </div>
       <div data-for="vocab" hidden>
-        <label class="field-label" for="assignment-words">So'zlar — har qatorda «so'z — tarjima»</label>
-        <textarea class="input" id="assignment-words" rows="8" placeholder="apple — olma&#10;book — kitob&#10;family — oila"></textarea>
+        <label class="field-label" for="assignment-words">Har qatorda «${kindInfo("vocab").unit} — ${kindInfo("vocab").meaning}»</label>
+        <textarea class="input" id="assignment-words" rows="8" placeholder="${escapeHtml(kindInfo("vocab").sample)}"></textarea>
         <p class="subtitle" id="assignment-words-count" style="margin:4px 0 0">Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.</p>
       </div>
-      <div data-for="task" class="tpq-inline">
+      <div data-for="gaps" hidden>
+        <label class="field-label" for="assignment-gaps">Har qatorda bitta savol, javobi [qavsda]</label>
+        <textarea class="input" id="assignment-gaps" rows="8" placeholder="${escapeHtml(kindInfo("gaps").sample)}"></textarea>
+        <p class="tpq-hint" id="assignment-gaps-count" aria-live="polite">${GAPS_HINT}</p>
+      </div>
+      <div data-for="order" hidden>
+        <label class="field-label" for="assignment-order">To'g'ri tartibda, har qatorda bittadan</label>
+        <textarea class="input" id="assignment-order" rows="6" placeholder="${escapeHtml(kindInfo("order").sample)}"></textarea>
+        <p class="tpq-hint">3 tadan 6 tagacha qator. O'quvchiga aralashtirib beriladi.</p>
+      </div>
+      <div data-for="essay" class="tpq-inline" hidden>
+        <label class="field-label" for="assignment-min-words">Kamida necha so'z</label>
+        <input class="input" id="assignment-min-words" type="number" inputmode="numeric" min="0" max="600" value="100" />
+      </div>
+      <div data-for="task essay" class="tpq-inline">
         <label class="field-label" for="assignment-max">Eng yuqori ball</label>
         <input class="input" id="assignment-max" type="number" inputmode="numeric" min="1" max="100" value="5" />
       </div>
       </div>
-      <div data-for="reading listening video" hidden>
+      <div data-for="truefalse" hidden>
+        <p class="section-label tpq-group">FIKRLAR</p>
+        <div id="assignment-statements" class="tpq-questions"></div>
+        <button type="button" class="tpq-drop" id="add-statement-button">＋ Fikr qo'shish</button>
+      </div>
+      <div data-for="test reading listening video" hidden>
         <p class="section-label tpq-group">SAVOLLAR</p>
         <div id="assignment-questions" class="tpq-questions"></div>
         <button type="button" class="tpq-drop" id="add-question-button">＋ Savol qo'shish</button>
@@ -6605,19 +6729,52 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
   });
   document.getElementById("add-question-button").addEventListener("click", addQuestion);
 
+  // To'g'ri yoki noto'g'ri: fikrlar ro'yxati
+  const statements = document.getElementById("assignment-statements");
+  const renumberStatements = () =>
+    statements.querySelectorAll("[data-statement]").forEach((block, index) => (block.querySelector("b").textContent = `${index + 1}-fikr`));
+  const addStatement = () => {
+    statements.insertAdjacentHTML("beforeend", assignmentStatementHtml());
+    renumberStatements();
+  };
+  statements.addEventListener("click", (event) => {
+    const block = event.target.closest("[data-statement]");
+    if (event.target.closest("[data-statement-remove]")) {
+      block.remove();
+      renumberStatements();
+      return;
+    }
+    const answer = event.target.closest("[data-statement-answer]");
+    if (!answer) return;
+    block.querySelectorAll("[data-statement-answer]").forEach((button) => {
+      button.classList.toggle("active", button === answer);
+      button.setAttribute("aria-pressed", String(button === answer));
+    });
+  });
+  document.getElementById("add-statement-button").addEventListener("click", addStatement);
+
+  const gaps = document.getElementById("assignment-gaps");
+  gaps.addEventListener("input", () => {
+    const parsed = parseGapLines(gaps.value);
+    const broken = parsed.filter((item) => !item.accept.length).length;
+    document.getElementById("assignment-gaps-count").textContent = parsed.length
+      ? `${parsed.length} ta savol${broken ? ` · ${broken} tasida [javob] yo'q yoki bittadan ko'p` : ""}`
+      : GAPS_HINT;
+  });
+
   const words = document.getElementById("assignment-words");
   words.addEventListener("input", () => {
     const parsed = parseVocabularyLines(words.value);
     const broken = parsed.filter((item) => !item.translation).length;
     document.getElementById("assignment-words-count").textContent = parsed.length
-      ? `${parsed.length} ta so'z${broken ? ` · ${broken} tasida tarjima yo'q` : ""}`
+      ? `${parsed.length} ta ${kindInfo("vocab").unit}${broken ? ` · ${broken} tasida ${kindInfo("vocab").meaning} yo'q` : ""}`
       : "Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.";
   });
 
   // 🎧/🎬 Fayl: tanlanishi bilan yuklanadi (progress bilan), javobdagi token topshiriq bilan yuboriladi
   let media = null;
   let uploading = false;
-  // Yuklanadigan fayl turi: Listening — audio, Video — video, Reading — PDF yoki rasm (fayl nomiga qarab)
+  // Yuklanadigan fayl turi: Listening — audio, Video — video, qolganlari — PDF yoki rasm (fayl nomiga qarab)
   const mediaKind = (file) =>
     kind === "listening" ? "audio" : kind === "video" ? "video" : /\.pdf$/i.test(file?.name || "") || file?.type === "application/pdf" ? "pdf" : "image";
   const mediaFits = (item) => Boolean(item && ASSIGNMENT_MEDIA_KINDS[kind]?.includes(item.kind));
@@ -6644,7 +6801,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
     mediaPick.textContent = media ? "🔁 Boshqa fayl tanlash" : "📎 Fayl tanlash (20 MB gacha)";
   };
   mediaPick.addEventListener("click", () => {
-    mediaInput.accept = ASSIGNMENT_MEDIA_ACCEPT[kind === "reading" ? "document" : mediaKind()];
+    mediaInput.accept = ASSIGNMENT_MEDIA_ACCEPT[["audio", "video"].includes(mediaKind()) ? mediaKind() : "document"];
     mediaInput.value = "";
     mediaInput.click();
   });
@@ -6658,9 +6815,9 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
           `Fayl ${fileSizeLabel(file.size)} — 20 MB gacha bo'lsin.` +
             (kind === "video"
               ? " Uzun videoni YouTube'ga yuklab, havolasini qo'ying."
-              : kind === "reading"
-              ? " PDF'ni siqib yoki rasmni kichikroq qilib yuklang."
-              : " Audioni MP3 qilib siqib ko'ring.")
+              : kind === "listening"
+              ? " Audioni MP3 qilib siqib ko'ring."
+              : " PDF'ni siqib yoki rasmni kichikroq qilib yuklang.")
         );
       }
       uploading = true;
@@ -6678,23 +6835,27 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
 
   const applyKind = () => {
     document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) => button.classList.toggle("active", kindPicked && button.dataset.kind === kind));
-    document.getElementById("assignment-chosen-icon").innerHTML = assignmentKindIcon(ASSIGNMENT_KIND_BY_ID[kind]);
-    document.getElementById("assignment-chosen-label").textContent = ASSIGNMENT_KIND_BY_ID[kind].label;
-    document.getElementById("assignment-kind-hint").textContent = ASSIGNMENT_KIND_BY_ID[kind].hint;
+    document.getElementById("assignment-chosen-icon").innerHTML = assignmentKindIcon(kindInfo(kind));
+    document.getElementById("assignment-chosen-label").textContent = kindInfo(kind).label;
+    document.getElementById("assignment-kind-hint").textContent = kindInfo(kind).hint;
     document.querySelectorAll("[data-for]").forEach((block) => (block.hidden = !block.dataset.for.split(" ").includes(kind)));
     document.getElementById("assignment-body-label").textContent =
       kind === "reading"
         ? "O'qish uchun matn (PDF yoki rasm yuklasangiz — ixtiyoriy)"
-        : kind === "video" || kind === "listening"
-        ? "Ko'rsatma (ixtiyoriy)"
-        : "Topshiriq matni";
+        : kind === "essay"
+        ? "Mavzu va talablar"
+        : kind === "task"
+        ? "Topshiriq matni"
+        : "Ko'rsatma (ixtiyoriy)";
+    document.getElementById("assignment-body").rows = ["task", "reading", "essay"].includes(kind) ? 5 : 2;
     document.getElementById("assignment-media-label").textContent =
       kind === "listening" ? "Audio fayl" : kind === "video" ? "Video fayl" : "PDF yoki rasm (ixtiyoriy)";
     if (media && !mediaFits(media) && !uploading) {
       media = null; // turi almashdi — boshqa turdagi fayl yaramaydi
       drawMedia();
     }
-    if ((kind === "reading" || kind === "listening") && !questions.children.length) addQuestion();
+    if (["test", "reading", "listening"].includes(kind) && !questions.children.length) addQuestion();
+    if (kind === "truefalse" && !statements.children.length) addStatement();
   };
   document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) =>
     button.addEventListener("click", () => {
@@ -6716,6 +6877,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
         media_token: mediaFits(media) ? media.token : null,
         due_on: document.getElementById("assignment-due").value || null,
         max_score: Number(document.getElementById("assignment-max").value) || 5,
+        min_words: kind === "essay" ? Number(document.getElementById("assignment-min-words").value) || null : null,
         words: [],
         questions: [],
       };
@@ -6727,10 +6889,33 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       if (kind === "vocab") {
         const parsed = parseVocabularyLines(words.value);
         const broken = parsed.find((item) => !item.translation);
-        if (broken) throw new Error(`«${broken.word}» so'zining tarjimasi yo'q — «so'z — tarjima» ko'rinishida yozing`);
+        if (broken) throw new Error(`«${broken.word}» qatorida ${kindInfo("vocab").meaning} yo'q — «${kindInfo("vocab").unit} — ${kindInfo("vocab").meaning}» ko'rinishida yozing`);
+        if (parsed.length < 2) throw new Error("Kamida 2 ta qator yozing");
         body.words = parsed;
       }
-      if (kind === "reading" || kind === "listening" || kind === "video") {
+      if (kindInfo(kind).manual && !body.body.trim()) throw new Error(kind === "essay" ? "Esse mavzusini yozing" : "Topshiriq matnini yozing");
+      if (kind === "gaps") {
+        const parsed = parseGapLines(gaps.value);
+        if (!parsed.length) throw new Error("Kamida bitta savol yozing");
+        const broken = parsed.findIndex((item) => !item.accept.length);
+        if (broken >= 0) throw new Error(`${broken + 1}-qatorda bitta javob [qavs ichida] bo'lsin: «${parsed[broken].line.slice(0, 40)}»`);
+        body.questions = parsed.map(({ text, accept }) => ({ text, accept }));
+      }
+      if (kind === "order") {
+        const lines = textLines(document.getElementById("assignment-order").value);
+        if (lines.length < 3 || lines.length > 6) throw new Error("3 tadan 6 tagacha qator yozing");
+        // Har qator — «nechanchi o'rinda?» savoli: variantlari 1..n, tekshiruv boshqa savollardagidek
+        body.questions = shuffled(lines.map((text, answer) => ({ text, answer, options: lines.map((_, index) => String(index + 1)) })));
+      }
+      if (kind === "truefalse") {
+        body.questions = [...statements.querySelectorAll("[data-statement]")].map((block, index) => {
+          const text = block.querySelector("[data-statement-text]").value.trim();
+          if (!text) throw new Error(`${index + 1}-fikrni yozing`);
+          return { text, options: ["To'g'ri", "Noto'g'ri"], answer: Number(block.querySelector("[data-statement-answer].active").dataset.statementAnswer) };
+        });
+        if (!body.questions.length) throw new Error("Kamida bitta fikr qo'shing");
+      }
+      if (["test", "reading", "listening", "video"].includes(kind)) {
         body.questions = [...questions.querySelectorAll("[data-question]")].map((block, index) => {
           const text = block.querySelector("[data-question-text]").value.trim();
           if (!text) throw new Error(`${index + 1}-savol matnini yozing`);
@@ -6747,6 +6932,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
           if (!accept.length) throw new Error(`${index + 1}-savolning to'g'ri javobini yozing`);
           return { text, accept };
         });
+        if (kind !== "video" && !body.questions.length) throw new Error("Kamida bitta savol qo'shing");
       }
       return body;
   };
@@ -6801,13 +6987,13 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
   });
 
   const summaryHtml = (body) => {
-    const info = ASSIGNMENT_KIND_BY_ID[kind];
+    const info = kindInfo(kind);
     const content = body.words.length
-      ? `${body.words.length} ta so'z`
+      ? `${body.words.length} ta ${info.unit}`
       : body.questions.length
       ? `${body.questions.length} ta savol`
-      : kind === "task"
-      ? `${body.max_score} ballik vazifa`
+      : info.manual
+      ? `${body.max_score} ballik vazifa${body.min_words ? `, kamida ${body.min_words} ta so'z` : ""}`
       : "—";
     const classes = [schoolClass.name, ...extraClasses.values()];
     return `
@@ -6880,7 +7066,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
    O'qituvchining o'zi bergan topshiriqlari (barcha sinflar, o'tgan yillar) — bittasini tanlab shu sinfga
    yangi muddat bilan beradi. Topshiriq sahifasida esa «Boshqa sinfga ham berish». */
 function openAssignmentCopySheet(assignment, schoolClass, onDone) {
-  const kind = ASSIGNMENT_KIND_BY_ID[assignment.kind] || ASSIGNMENT_KINDS[0];
+  const kind = assignmentKindOf(assignment.kind, assignment.subject);
   const { sheet, close } = openSheet(`
     <h3 style="margin:0 0 6px">${kind.icon} ${escapeHtml(assignment.title)}</h3>
     <p class="subtitle" style="margin:0 0 12px">${escapeHtml(schoolClass.name)} sinfiga beriladi — o'quvchilarga xabar boradi.</p>
@@ -6906,7 +7092,7 @@ async function openAssignmentLibrary(schoolClass, subject = "") {
   // Fan ichidan ochilsa — faqat shu fandan berganlari (nusxa ham shu fanga tushadi)
   const items = subject ? library.items.filter((item) => taskSubjectKey(item.subject) === taskSubjectKey(subject)) : library.items;
   const row = (item) => {
-    const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+    const kind = assignmentKindOf(item.kind, item.subject);
     return `
       <button type="button" class="lib-row" data-library="${item.id}">
         <span class="lib-icon">${kind.icon}</span>
@@ -7116,7 +7302,7 @@ const QUESTIONS_PREVIEW = 3; // topshiriq sahifasidagi «Savollar bo'yicha» gra
 
 async function renderAssignmentDetail(schoolClass, assignmentId) {
   const data = await api(`/api/assignments/${assignmentId}`);
-  const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
+  const kind = assignmentKindOf(data.kind, data.subject);
   const submitted = data.students.filter((item) => item.submitted).length;
   const missing = data.students.filter((item) => !item.submitted);
   const late = data.students.filter((item) => item.late).length;
@@ -7167,7 +7353,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
         <span>👤 ${escapeHtml(data.teacher_name)}</span>
         ${data.created_at ? `<span>📅 berildi: ${escapeHtml(dayLabel(data.created_at))}</span>` : ""}
         <span>⏰ ${escapeHtml(assignmentDueText(data))}</span>
-        ${data.kind !== "task" ? `<span>${data.kind === "vocab" ? `🔤 ${data.words.length} ta so'z` : data.questions.length ? `❓ ${data.questions.length} ta savol` : "Savolsiz"}</span>` : ""}
+        ${!kind.manual ? `<span>${data.kind === "vocab" ? `🔤 ${data.words.length} ta ${kind.unit}` : data.questions.length ? `❓ ${data.questions.length} ta savol` : "Savolsiz"}</span>` : ""}
       </div>
       ${total ? `<div class="tpq-hero-stats">${ring}<div class="tpq-kpis">${kpis}</div></div>` : ""}
     </div>`;
@@ -7177,7 +7363,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
   const preview =
     data.kind === "vocab"
       ? `<div class="tpq-words">${data.words.slice(0, 12).map((item) => `<span>${escapeHtml(item.word)}</span>`).join("")}${data.words.length > 12 ? `<span>+${data.words.length - 12}</span>` : ""}</div>`
-      : data.kind === "task" || (data.body && !data.video_url && !data.media)
+      : data.body && !data.video_url && !data.media
         ? `<div class="tpq-body">${escapeHtml(data.body)}</div>`
         : `${
             videoId
@@ -7395,7 +7581,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
         attendanceClassChoices().then((choices) => choices.filter((choice) => choice.id !== schoolClass.id)),
         async (classId) => {
           const target = await api(`/api/classes/${classId}`);
-          openAssignmentCopySheet({ id: assignmentId, kind: data.kind, title: data.title }, target);
+          openAssignmentCopySheet({ id: assignmentId, kind: data.kind, subject: data.subject, title: data.title }, target);
         }
       )
     )
@@ -7774,11 +7960,12 @@ function openSubmissionSheet(schoolClass, data, item) {
         )
         .join("")}</div>`
     : "";
-  const canGrade = data.kind === "task" && data.can_edit;
+  const manual = ASSIGNMENT_KIND_BY_ID[data.kind]?.manual;
+  const canGrade = manual && data.can_edit;
   const { sheet, close } = openSheet(`
     <h3 style="margin:0 0 6px">${escapeHtml(item.name)}</h3>
     ${
-      data.kind === "task"
+      manual
         ? `<div class="card" style="cursor:default;display:block;white-space:pre-wrap;margin:0 0 10px">${escapeHtml(item.answer_text)}</div>`
         : `<p class="subtitle" style="margin:0 0 8px">Eng yaxshi natija: <b>${formatNumber(item.score ?? 0)}/${data.points}</b>${
             item.tries > 1 ? ` · ${item.tries} marta urindi (ro'yxatda oxirgisi)` : ""
@@ -11406,7 +11593,7 @@ async function renderPupilHome() {
              ? `<button type="button" class="subj-next subj-c${upNextSubject ? upNextSubject.color : 0}" data-pupil-assignment="${upNext.id}">
                   <span class="subj-next-kicker">KEYINGI QADAM</span>
                   <span class="subj-next-row">
-                    <span class="subj-task-icon kind-${escapeHtml(upNext.kind)}">${(ASSIGNMENT_KIND_BY_ID[upNext.kind] || ASSIGNMENT_KINDS[0]).icon}</span>
+                    <span class="subj-task-icon kind-${escapeHtml(upNext.kind)}">${assignmentKindOf(upNext.kind).icon}</span>
                     <span class="subj-task-text">
                       <b>${escapeHtml(upNext.title)}</b>
                       <small>${escapeHtml(upNext.subject || "Boshqa")} ${dueChip(upNext)}</small>
@@ -11489,7 +11676,7 @@ async function renderPupilHome() {
 
   // 4) Tanlangan fan
   const subjectTaskHtml = (item) => {
-    const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+    const kind = assignmentKindOf(item.kind, item.subject);
     const percent = item.done && item.score !== null && item.points ? (item.score / item.points) * 100 : null;
     const state = item.done
       ? item.score === null
@@ -11538,8 +11725,11 @@ async function renderPupilHome() {
     ];
 
     // Turlar bo'yicha
-    const kinds = ASSIGNMENT_KINDS.map((kind) => {
-      const items = tasks.filter((item) => item.kind === kind.id);
+    const kinds = ASSIGNMENT_KINDS.map((base) => {
+      const items = tasks.filter((item) => item.kind === base.id);
+      // Hammasi bir xil nomlansa (masalan faqat Tarix) — shu nom, aralash fanlarda — umumiy nomi
+      const labels = new Set(items.map((item) => assignmentKindOf(item.kind, item.subject).label));
+      const kind = labels.size === 1 ? { ...base, label: [...labels][0] } : base;
       const kindDone = items.filter((item) => item.done);
       return { kind, total: items.length, done: kindDone.length, avg: avgOf(kindDone.filter((item) => pct(item) !== null)) };
     }).filter((row) => row.total);
@@ -12491,10 +12681,10 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     throw error;
   }
   pupilProfileTab = "subjects";
-  const kind = ASSIGNMENT_KIND_BY_ID[data.kind] || ASSIGNMENT_KINDS[0];
+  const kind = assignmentKindOf(data.kind, data.subject);
   const mine = data.mine;
   const marks = mine?.marks || [];
-  const graded = data.kind === "task" && mine && mine.score !== null;
+  const graded = kind.manual && mine && mine.score !== null;
   const color = pupilSubjectColors.get(String(data.subject || "").trim().toLowerCase() || "_boshqa") ?? 0;
   const LETTERS = "ABCDEFGH";
 
@@ -12522,7 +12712,8 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       <div class="asg-chips">
         ${dueChip}
         ${data.points ? `<span class="asg-chip">⭐ ${data.points} ball</span>` : ""}
-        ${count ? `<span class="asg-chip">${data.kind === "vocab" ? `🔤 ${count} ta so'z` : `❓ ${count} ta savol`}</span>` : ""}
+        ${count ? `<span class="asg-chip">${data.kind === "vocab" ? `🔤 ${count} ta ${kind.unit}` : `❓ ${count} ta savol`}</span>` : ""}
+        ${data.min_words ? `<span class="asg-chip">✏️ kamida ${data.min_words} ta so'z</span>` : ""}
         ${mine?.tries > 1 ? `<span class="asg-chip">🔁 ${mine.tries} marta urindingiz</span>` : ""}
       </div>
     </div>`;
@@ -12533,7 +12724,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     const right = marks.filter(Boolean).length;
     const percent = mine.score !== null && data.points ? Math.round((Math.min(mine.score, data.points) / data.points) * 100) : null;
     const word = percent === null ? "" : percent >= 90 ? "A'lo natija! 🎉" : percent >= 70 ? "Yaxshi natija 👍" : percent >= 50 ? "Yomon emas — yana urinib ko'ring" : "Yana bir bor urinib ko'ring 💪";
-    const waiting = data.kind === "task" && mine.score === null;
+    const waiting = kind.manual && mine.score === null;
     resultHtml = `
       <div class="asg-result ${waiting ? "is-wait" : percent === null ? "" : percent >= 70 ? "is-good" : percent >= 50 ? "is-mid" : "is-low"}">
         ${
@@ -12552,7 +12743,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
                  <div>
                    <b>${word}</b>
                    <small>${formatNumber(mine.score)}/${data.points} ball${marks.length ? ` · ${right}/${marks.length} to'g'ri` : ""}${
-                     data.kind !== "task" && mine.tries > 1 ? " · eng yaxshi natija saqlanadi" : ""
+                     !kind.manual && mine.tries > 1 ? " · eng yaxshi natija saqlanadi" : ""
                    }</small>
                  </div>`
               : `<span class="asg-result-icon">✅</span><div><b>Bajarildi</b><small>Barakalla!</small></div>`
@@ -12563,17 +12754,19 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   }
 
   // Savollar: katta bosiladigan javob kartalari (A, B, C …); oldingi urinishdagi to'g'ri/xato belgisi
+  const translates = Boolean(data.glossary); // so'z tarjimasi — faqat chet tili matnida (server hal qiladi)
+  const isOrder = data.kind === "order"; // ketma-ketlik: har qatorga o'rin raqami tanlanadi
   const questionsHtml = data.questions
     .map((question, index) => {
       const given = mine?.answers?.[index];
       const state = marks.length ? (marks[index] ? "is-right" : "is-wrong") : "";
       const input = question.options.length
-        ? `<div class="asg-options">${question.options
+        ? `<div class="asg-options ${isOrder ? "is-order" : ""}">${question.options
             .map(
               (option, optionIndex) => `
                 <label class="asg-option">
                   <input type="radio" name="answer-${index}" value="${optionIndex}" ${String(given) === String(optionIndex) ? "checked" : ""} />
-                  <span class="asg-letter">${LETTERS[optionIndex] || optionIndex + 1}</span>
+                  ${data.kind === "truefalse" || isOrder ? "" : `<span class="asg-letter">${LETTERS[optionIndex] || optionIndex + 1}</span>`}
                   <span class="asg-option-text">${escapeHtml(option)}</span>
                 </label>`
             )
@@ -12582,7 +12775,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       return `
         <div class="asg-question ${state}" data-question="${index}">
           <div class="asg-question-head">
-            <span class="asg-no">${index + 1}</span>
+            ${isOrder ? "" : `<span class="asg-no">${index + 1}</span>`}
             <b>${escapeHtml(question.text)}</b>
             ${state ? `<span class="asg-mark">${marks[index] ? "✓ to'g'ri edi" : "✕ xato edi"}</span>` : ""}
           </div>
@@ -12602,9 +12795,10 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     </div>`;
 
   let mainHtml = "";
-  if (data.kind === "task") {
+  if (kind.manual) {
     mainHtml = `
-      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">VAZIFA</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
+      ${data.media ? `<div style="margin-top:16px">${assignmentMediaHtml(data.media)}</div>` : ""}
+      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">${data.kind === "essay" ? "MAVZU" : "VAZIFA"}</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
       <div class="row-between" style="margin:16px 2px 8px">
         <p class="section-label" style="margin:0">JAVOBINGIZ</p>
         <small class="subtitle" style="margin:0" id="task-count"></small>
@@ -12637,15 +12831,15 @@ async function renderPupilAssignment(assignmentId, mode = "") {
           ? data.kind === "reading"
             ? `<div class="row-between" style="margin:16px 2px 8px">
                  <p class="section-label" style="margin:0">MATN</p>
-                 <small class="subtitle" style="margin:0">👆 so'zga bosing — tarjimasi</small>
+                 ${translates ? `<small class="subtitle" style="margin:0">👆 so'zga bosing — tarjimasi</small>` : ""}
                </div>
-               <div class="asg-text" id="reading-text">${readingTextHtml(data.body)}</div>`
+               <div class="asg-text" id="reading-text">${translates ? readingTextHtml(data.body) : escapeHtml(data.body)}</div>`
             : `<p class="section-label" style="margin:16px 2px 8px">IZOH</p><div class="asg-text">${escapeHtml(data.body)}</div>`
           : ""
       }
       ${
         data.questions.length
-          ? `<p class="section-label" style="margin:18px 2px 8px">SAVOLLAR (${data.questions.length})${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
+          ? `<p class="section-label" style="margin:18px 2px 8px">${isOrder ? "HAR BIRIGA TARTIB RAQAMINI TANLANG" : `${data.kind === "truefalse" ? "FIKRLAR" : "SAVOLLAR"} (${data.questions.length})`}${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
           : ""
       }
       ${barHtml(data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : "✅ Ko'rdim")}`;
@@ -12655,16 +12849,16 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     <div class="page-header">
       <button class="back-button" type="button" data-action="assignment-back" style="margin:0">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(kind.label)}</h2>
-      ${data.kind === "reading" ? `<button class="back-button" type="button" id="open-word-bank" aria-label="So'z bankim" title="So'z bankim" style="margin:0">📚</button>` : ""}
+      ${translates ? `<button class="back-button" type="button" id="open-word-bank" aria-label="So'z bankim" title="So'z bankim" style="margin:0">📚</button>` : ""}
     </div>
     ${heroHtml}
     ${resultHtml}
     ${mainHtml}
   `);
   document.querySelector('[data-action="assignment-back"]').addEventListener("click", guarded(renderPupilHome));
-  if (data.kind === "reading") {
+  if (translates) {
     const backHere = () => renderPupilAssignment(data.id);
-    const glossary = data.glossary || {};
+    const glossary = data.glossary;
     document.getElementById("open-word-bank").addEventListener("click", guarded(() => renderPupilWordBank({ back: backHere })));
     document.getElementById("reading-text")?.addEventListener("click", (event) => {
       const token = event.target.closest("[data-w]");
@@ -12791,8 +12985,16 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       progressFill.style.width = `${percent}%`;
       return;
     }
-    if (data.kind === "task") {
-      const length = document.getElementById("task-answer").value.trim().length;
+    if (kind.manual) {
+      const answer = document.getElementById("task-answer").value;
+      const length = answer.trim().length;
+      if (data.min_words) {
+        const words = countWords(answer);
+        document.getElementById("task-count").textContent = `${words} ta so'z`;
+        progressText.textContent = words < data.min_words ? `${words}/${data.min_words} ta so'z` : "Yetarli yozildi";
+        progressFill.style.width = `${Math.min(100, Math.round((words * 100) / data.min_words))}%`;
+        return;
+      }
       document.getElementById("task-count").textContent = `${length}/5000`;
       progressText.textContent = length ? "Javob yozildi" : "Javob hali yozilmagan";
       progressFill.style.width = length ? "100%" : "0%";
@@ -12815,22 +13017,31 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       card.classList.toggle("is-answered", Boolean(answered));
     });
   };
+  // Ketma-ketlikda bir o'rin ikki qatorga berilmaydi: yangisi tanlansa, eskisidan olinadi
+  if (isOrder) {
+    document.querySelectorAll('[name^="answer-"]').forEach((input) =>
+      input.addEventListener("change", () =>
+        document.querySelectorAll(`[name^="answer-"][value="${input.value}"]:checked`).forEach((other) => other !== input && (other.checked = false))
+      )
+    );
+  }
   document.querySelectorAll('[name^="answer-"], [data-short-answer], #task-answer').forEach((input) => input.addEventListener("input", updateProgress));
   document.querySelectorAll('[name^="answer-"]').forEach((input) => input.addEventListener("change", updateProgress));
   updateProgress();
 
   const submit = async (body) => {
     await pupilApi(`/api/pupil/assignments/${data.id}/submit`, { method: "POST", body });
-    showToast(data.kind === "task" ? "✅ Javob yuborildi" : "✅ Topshirildi");
+    showToast(kind.manual ? "✅ Javob yuborildi" : "✅ Topshirildi");
     await renderPupilAssignment(data.id, data.kind === "vocab" ? "quiz" : "");
     window.scrollTo(0, 0);
   };
   document.getElementById("assignment-submit")?.addEventListener(
     "click",
     guarded(async () => {
-      if (data.kind === "task") {
+      if (kind.manual) {
         const text = document.getElementById("task-answer").value.trim();
         if (!text) throw new Error("Javobni yozing");
+        if (countWords(text) < (data.min_words || 0)) throw new Error(`Kamida ${data.min_words} ta so'z yozing — hozir ${countWords(text)} ta`);
         return submit({ text, answers: [] });
       }
       if (watch.on) {
@@ -12871,8 +13082,8 @@ async function renderPupilAssignment(assignmentId, mode = "") {
         <div class="asg-bar-track asg-cards-track"><i style="width:${Math.round(((index + 1) / words.length) * 100)}%"></i></div>
         <button type="button" class="asg-flip ${flipped ? "is-flipped" : ""}" id="vocab-card" aria-label="Kartochkani aylantirish">
           <span class="asg-flip-inner">
-            <span class="asg-flip-face"><b>${escapeHtml(word.word)}</b><small>bosing — tarjimasini ko'rish</small></span>
-            <span class="asg-flip-face is-back"><b>${escapeHtml(word.translation)}</b><small>tarjimasi</small></span>
+            <span class="asg-flip-face"><b>${escapeHtml(word.word)}</b><small>bosing — ${kind.meaning}ni ko'rish</small></span>
+            <span class="asg-flip-face is-back"><b>${escapeHtml(word.translation)}</b><small>${kind.meaning}</small></span>
           </span>
         </button>
         <div class="row-between" style="gap:8px;margin-top:12px">
@@ -12904,7 +13115,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     const order = shuffled(words.map((_, index) => index));
     const answers = words.map(() => null);
     area.innerHTML = `
-      <p class="subtitle" style="margin:0 2px 4px">Har bir so'zning tarjimasini tanlang.</p>
+      <p class="subtitle" style="margin:0 2px 4px">Har bir ${kind.unit}ning ${kind.meaning}ni tanlang.</p>
       ${order
         .map((wordIndex, position) => {
           const word = words[wordIndex];
@@ -12947,7 +13158,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
       "click",
       guarded(async () => {
         const empty = answers.filter((item) => item === null).length;
-        if (empty && !(await askConfirm(`${empty} ta so'zga javob bermadingiz. Shunday topshirasizmi?`))) return;
+        if (empty && !(await askConfirm(`${empty} ta ${kind.unit}ga javob bermadingiz. Shunday topshirasizmi?`))) return;
         await submit({ text: "", answers });
       })
     );

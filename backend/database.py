@@ -1727,7 +1727,9 @@ class Assignment(Base):
     """
     Online topshiriq: fan o'qituvchisi sinf yoki fan guruhiga beradi, o'quvchi kabinetida bajaradi.
     Turlari: task — oddiy vazifa (o'quvchi javob yozadi, o'qituvchi baholaydi), vocab — so'zlar
-    (kartochka + avtomatik savollar), reading — matn va savollar, video — video havolasi va savollar.
+    (kartochka + avtomatik savollar), reading — matn va savollar, video — video havolasi va savollar,
+    test — faqat savollar, truefalse — to'g'ri/noto'g'ri, gaps — bo'sh joyni to'ldirish, order — tartiblash
+    (uchalasi ham questions ko'rinishida), essay — esse (task kabi o'qituvchi baholaydi, content.min_words).
     content — JSON: {"words": [{"word", "translation"}], "questions": [{"text", "options", "answer", "accept"}]}.
     """
 
@@ -2755,7 +2757,8 @@ class SchoolCodeIn(BaseModel):
         return self
 
 
-ASSIGNMENT_KINDS = ("task", "vocab", "reading", "listening", "video")
+ASSIGNMENT_KINDS = ("task", "test", "vocab", "reading", "listening", "video", "truefalse", "gaps", "order", "essay")
+ASSIGNMENT_MANUAL_KINDS = ("task", "essay")  # matnli javob — o'qituvchi baholaydi; qolganlari avtomatik
 
 
 class AssignmentWord(BaseModel):
@@ -2794,7 +2797,7 @@ class AssignmentQuestion(BaseModel):
 class AssignmentIn(BaseModel):
     """Topshiriq yaratish: turi, fani, sarlavha, matn, muddat va turiga qarab so'zlar yoki savollar."""
 
-    kind: Literal["task", "vocab", "reading", "listening", "video"] = "task"
+    kind: Literal["task", "test", "vocab", "reading", "listening", "video", "truefalse", "gaps", "order", "essay"] = "task"
     subject: str = Field(default="", max_length=100)
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(default="", max_length=20000)
@@ -2803,6 +2806,7 @@ class AssignmentIn(BaseModel):
     media_token: str | None = Field(default=None, max_length=1000)
     due_on: date | None = None
     max_score: int = Field(default=5, ge=1, le=100)
+    min_words: int | None = Field(default=None, ge=0, le=600)  # faqat essay
     words: list[AssignmentWord] = Field(default_factory=list, max_length=300)
     questions: list[AssignmentQuestion] = Field(default_factory=list, max_length=100)
 
@@ -2816,10 +2820,22 @@ class AssignmentIn(BaseModel):
             item.word, item.translation = " ".join(item.word.split()), " ".join(item.translation.split())
         if not self.title:
             raise ValueError("Topshiriq nomini yozing")
-        if self.kind == "task":
+        if self.kind != "essay":
+            self.min_words = None
+        if self.kind in ASSIGNMENT_MANUAL_KINDS:
             if not self.body:
-                raise ValueError("Topshiriq matnini yozing")
+                raise ValueError("Esse mavzusini yozing" if self.kind == "essay" else "Topshiriq matnini yozing")
             self.words, self.questions = [], []
+        elif self.kind in ("test", "truefalse", "gaps", "order"):
+            if not self.questions:
+                raise ValueError("Kamida bitta savol qo'shing")
+            if self.kind == "order":
+                size = len(self.questions)
+                if not 3 <= size <= 6:
+                    raise ValueError("Tartiblash uchun 3 tadan 6 tagacha qator yozing")
+                if sorted(item.answer if item.answer is not None else -1 for item in self.questions) != list(range(size)):
+                    raise ValueError("Tartib raqamlari noto'g'ri")
+            self.words = []
         elif self.kind == "vocab":
             if len(self.words) < 2:
                 raise ValueError("Kamida 2 ta so'z va tarjimasini kiriting")
@@ -2844,7 +2860,7 @@ class AssignmentIn(BaseModel):
             self.words = []
         if self.kind != "video":
             self.video_url = None
-        if self.kind not in ("listening", "video", "reading"):
+        if self.kind in ("vocab", "truefalse", "gaps", "order"):
             self.media_token = None
         return self
 

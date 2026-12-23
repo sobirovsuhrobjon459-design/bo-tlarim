@@ -133,3 +133,25 @@ def test_bir_vaqtda_ochganda_ham_bir_marta():
         for thread in threads:
             thread.join()
         assert len(calls) == 1 and len(set(results)) == 1 and results[0]
+
+
+def test_chet_tili_bolmagan_fanda_tarjima_yoq():
+    cid, pupil = _setup()
+    calls = []
+    with _Patch(calls):
+        created = client.post(f"/api/classes/{cid}/assignments", headers=as_user(701), json={
+            "kind": "reading", "subject": "Tarix", "title": "Manba", "body": "Amir Temur 1336-yilda tug'ilgan.",
+            "questions": [{"text": "Qachon?", "accept": ["1336"]}]})
+        assert created.status_code == 200, created.text
+        assignment_id = created.json()["id"]
+        view = client.get(f"/api/pupil/assignments/{assignment_id}", headers=pupil).json()
+        copied = client.post(f"/api/assignments/{assignment_id}/copy", json={"class_id": cid}, headers=as_user(701))
+        assert copied.status_code == 200, copied.text
+    assert "glossary" not in view and view["body"].startswith("Amir Temur")
+    assert calls == [] and _saqlangan(assignment_id) is None  # tarjima xizmati bekorga chaqirilmaydi
+
+    def tarjima(subject):
+        return main._reading_translates(main.Assignment(kind="reading", subject=subject))
+
+    assert all(map(tarjima, ["Ingliz tili", "Rus tili va adabiyoti", "Grammar", "SAT", ""]))
+    assert not any(map(tarjima, ["Turkiya tarixi", "Ona tili va adabiyot", "O'zbek tili", "Tabiiy fanlar", "Matematika"]))

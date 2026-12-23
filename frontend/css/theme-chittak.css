@@ -12191,6 +12191,15 @@ html.web-mode .promo-title { font-size: 18px; }
 .tpq-kind.is-reading { --kind-tint: var(--tint-sand, #ffe7bd); }
 .tpq-kind.is-listening { --kind-tint: #e6e2fb; }
 .tpq-kind.is-video { --kind-tint: var(--tint-rose, #ffd9d4); }
+.tpq-kind.is-test, .tpq-kind.is-order { --kind-tint: var(--tint-sky, #dcedf1); }
+.tpq-kind.is-truefalse { --kind-tint: var(--tint-mint, #d4f3de); }
+.tpq-kind.is-gaps { --kind-tint: var(--tint-sand, #ffe7bd); }
+.tpq-kind.is-essay { --kind-tint: #e6e2fb; }
+
+/* Ketma-ketlik: o'rin raqamlari bir qatorda */
+.asg-options.is-order { display: flex; flex-wrap: wrap; }
+.asg-options.is-order .asg-option { width: 48px; justify-content: center; padding: 8px 0; font-weight: 700; }
+.asg-options.is-order .asg-option-text { flex: none; }
 .tpq-kind,
 .tpq-form .wizard-kind .tpq-kind,
 .tpq-form .wizard-summary-kind > .tpq-kind { background: var(--kind-tint); }
