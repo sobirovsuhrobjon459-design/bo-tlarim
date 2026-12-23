@@ -4174,6 +4174,7 @@ function curatorLine(item) {
 // Ro'yxatdagi kurator qatori: o'zi kurator bo'lsa — "Sizning sinfingiz"
 function classCuratorNote(item) {
   if (item.is_curator) return "⭐ Sizning sinfingiz";
+  if (item.is_teaching) return `📚 Darsga kirasiz${item.curator ? ` · Kurator: ${escapeHtml(item.curator.name)}` : ""}`;
   return item.curator ? `🎓 Kurator: ${escapeHtml(item.curator.name)}` : "⚠️ Kurator tayinlanmagan";
 }
 
@@ -4184,7 +4185,7 @@ function classCuratorNote(item) {
 function classListHtml(classes, scope = "mine") {
   if (!classes.length) {
     return `<p class="subtitle" style="margin:6px 0 0">${
-      scope === "mine" ? "Siz hali hech qaysi sinfning kuratori emassiz." : "Maktabda hali sinf yo'q."
+      scope === "mine" ? "Siz hali hech qaysi sinfning kuratori emassiz va jadvalda darsingiz yo'q." : "Maktabda hali sinf yo'q."
     }</p>`;
   }
   return `
@@ -4212,10 +4213,10 @@ function wireClassList(container) {
 }
 
 async function loadMyClassesInto(container, scope = "mine") {
-  // "Mening sinflarim" — faqat kuratorligim; "Barcha sinflar" — hammasi (o'zimniki ham, ⭐ bilan)
+  // "Mening sinflarim" — kuratorligim va darsga kiradiganlarim; "Barcha sinflar" — hammasi (o'zimniki ham, ⭐ bilan)
   const pick = (all) => {
     const classes = all.filter((item) => !item.is_group); // fan guruhlari — "Fan guruhlari" bo'limida
-    return scope === "mine" ? classes.filter((item) => item.is_curator) : classes;
+    return scope === "mine" ? classes.filter((item) => item.is_curator || item.is_teaching) : classes;
   };
   const draw = (classes) => {
     container.innerHTML = classListHtml(pick(classes), scope);
@@ -16409,7 +16410,7 @@ async function fillClassCounts() {
   const show = (all) => {
     const classes = all.filter((item) => !item.is_group);
     const groups = all.filter((item) => item.is_group);
-    const mine = classes.filter((item) => item.is_curator).length;
+    const mine = classes.filter((item) => item.is_curator || item.is_teaching).length;
     const mineNode = document.querySelector('[data-count="mine"]');
     const allNode = document.querySelector('[data-count="all"]');
     const groupsNode = document.querySelector('[data-count="groups"]');
@@ -16669,7 +16670,7 @@ function renderSchoolClasses(school, scope = "mine") {
       }
       <p class="subtitle" style="margin:0">${
         mine
-          ? "Kuratori siz bo'lgan sinflar — o'quvchilarni qo'shasiz va sinfni boshqarasiz."
+          ? "Kuratori siz bo'lgan va darsga kiradigan sinflaringiz (dars jadvalidan)."
           : "Maktabdagi barcha sinflar. ⭐ — siz kurator bo'lgan sinf."
       }</p>
       <div id="my-classes" style="margin-top:14px"><p class="subtitle" style="margin:6px 0 0">⏳ Yuklanmoqda...</p></div>
@@ -29815,7 +29816,7 @@ const GUIDES = {
     { el: ".school-hero", title: "Muassasangiz", text: "Rolingiz va asosiy ko'rsatkichlar shu yerda." },
     { el: "#student-search-input", title: "Qidiruv", text: "Istalgan o'quvchini ismi yoki ID raqami bilan toping." },
     { el: "#school-quick-actions", title: "Tezkor amallar", text: "Kundalik ishlar — bir bosishda." },
-    { el: '[data-school-menu="classes-mine"]', title: "Mening sinflarim", text: "O'zingiz kurator bo'lgan sinflar." },
+    { el: '[data-school-menu="classes-mine"]', title: "Mening sinflarim", text: "Kurator bo'lgan va darsga kiradigan sinflaringiz." },
     { el: '[data-school-menu="teachers"]', title: "Xodimlar", text: "O'qituvchilar ro'yxati va ularni qo'shish." },
     { el: '#school-nav-host [data-school-nav="profile"]', title: "Profil", text: "Fanlaringiz, telefon raqamingiz va sozlamalar." },
   ],

@@ -17684,8 +17684,20 @@ def my_classes(user: User = Depends(get_current_user), db: Session = Depends(get
         select(SchoolClass)
         .where(SchoolClass.school_id == member.school_id, SchoolClass.deleted_at.is_(None))
     ).all())
-    views = [_class_view(db, item, member=member) for item in classes]
-    views.sort(key=lambda view: (not view["is_curator"], _class_name_key(view["name"])))
+    # O'qituvchi darsga kiradigan sinflar — dars jadvali yoki o'quv rejada uning nomi turgan
+    teaching = set(db.scalars(
+        select(LessonSlot.class_id).where(
+            LessonSlot.school_id == member.school_id, LessonSlot.teacher_user_id == user.id, LessonSlot.deleted_at.is_(None)
+        )
+    ).all()) | set(db.scalars(
+        select(ClassSubjectPlan.class_id).where(
+            ClassSubjectPlan.school_id == member.school_id,
+            ClassSubjectPlan.teacher_user_id == user.id,
+            ClassSubjectPlan.deleted_at.is_(None),
+        )
+    ).all())
+    views = [_class_view(db, item, member=member) | {"is_teaching": item.id in teaching} for item in classes]
+    views.sort(key=lambda view: (not view["is_curator"], not view["is_teaching"], _class_name_key(view["name"])))
     return views
 
 
