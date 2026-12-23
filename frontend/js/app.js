@@ -730,6 +730,13 @@ function navClassId(entry) {
   return Number(target?.id ?? target) || null;
 }
 
+// Vazifalar: fanlar ro'yxati yoki bitta fan sahifasi — kaliti, aks holda ""
+function navTasksKey(entry) {
+  if (!/^renderClass(Tasks|SubjectTasks)/.test(entry.page)) return "";
+  const subject = entry.page === "renderClassSubjectTasks" ? entry.args[1] : "";
+  return `${entry.args[0]?.id ?? entry.args[0]}:${subject}`;
+}
+
 function navRecordPage() {
   const intent = navIntent;
   navIntent = null;
@@ -748,6 +755,10 @@ function navRecordPage() {
   const classId = navClassId(intent);
   const classIndex = classId ? navHistory.findIndex((entry) => navClassId(entry) === classId) : -1;
   if (classIndex >= 0) navHistory.length = classIndex;
+  // Topshiriq berilgach yoki o'chirilgach shu ro'yxatga qaytildi — ustidagi (o'chirilgan) topshiriq tarixdan chiqadi
+  const tasksKey = navTasksKey(intent);
+  const tasksIndex = tasksKey ? navHistory.findIndex((entry) => navTasksKey(entry) === tasksKey) : -1;
+  if (tasksIndex >= 0) navHistory.length = tasksIndex;
   navReplace = false;
   navHistory.push(intent);
   if (navHistory.length > NAV_MAX) navHistory.splice(1, navHistory.length - NAV_MAX);
@@ -4459,7 +4470,9 @@ function showClassNav(activeTab) {
 
     host.addEventListener("click", (event) => {
       const button = event.target.closest("[data-class-nav]");
-      if (!button || button.classList.contains("active") || !currentClass) return;
+      if (!button || !currentClass) return;
+      // Fan ichida «Vazifalar» faol ko'rinadi, lekin bosilsa — fanlar ro'yxatiga qaytaradi
+      if (button.classList.contains("active") && !document.querySelector("[data-subject-tasks]")) return;
       const tab = button.dataset.classNav;
       openClassTab(currentClass, tab);
       refreshClassInBackground(tab);
@@ -5010,7 +5023,7 @@ function initials(name) {
   📚 Sinf fanlari: o'quvchilar kabinetida «Mening fanlarim» bo'lib chiqadi. Ro'yxatdagi fanlar bosib
   tanlanadi, yo'g'i yozib qo'shiladi. Admin, direktor yoki sinf kuratori belgilaydi.
 */
-function openClassSubjectsSheet(schoolClass) {
+function openClassSubjectsSheet(schoolClass, onSaved = (updated) => openClassTab(updated, "students")) {
   const chosen = [...(schoolClass.subjects || [])];
   const options = [...chosen];
   for (const subject of schoolSubjectOptions()) {
@@ -5074,7 +5087,7 @@ function openClassSubjectsSheet(schoolClass) {
       myClassesCache = null;
       showToast("✅ Fanlar saqlandi");
       close();
-      openClassTab(updated, "students");
+      onSaved(updated);
     })
   );
   draw();
@@ -6034,18 +6047,18 @@ async function renderUnassigned(school) {
    turlarda ball darhol chiqadi, oddiy vazifani o'qituvchi baholaydi. Ballar o'quvchi natijalariga tushadi. */
 
 const ASSIGNMENT_KINDS = [
-  { id: "task", icon: "📝", label: "Topshiriq", hint: "Matnli vazifa — o'quvchi javob yozadi, siz baholaysiz." },
-  { id: "vocab", icon: "🔤", label: "Vocabulary", hint: "So'zlar va tarjimasi — o'quvchi kartochkada yodlaydi, keyin avtomatik savollarga javob beradi." },
-  { id: "reading", icon: "📖", label: "Reading", hint: "Matn yoki PDF/rasm (20 MB gacha) va unga savollar — avtomatik tekshiriladi." },
-  { id: "listening", icon: "🎧", label: "Listening", hint: "Audio fayl (MP3, M4A … 20 MB gacha) va savollar — avtomatik tekshiriladi." },
-  {
-    id: "video",
-    icon: "🎬",
-    label: "Video",
-    hint: "YouTube havolasi (uzun video uchun shu ma'qul) yoki 20 MB gacha video fayl va (ixtiyoriy) savollar.",
-  },
+  { id: "task", icon: "📝", ph: "note-pencil", label: "Topshiriq", hint: "Matnli vazifa, o'quvchi javobini yozadi.", check: "Siz baholaysiz" },
+  { id: "vocab", icon: "🔤", ph: "text-aa", label: "Vocabulary", hint: "So'zlar va tarjimasi: avval yodlaydi, keyin savollarga javob beradi.", check: "Avtomatik" },
+  { id: "reading", icon: "📖", ph: "book-open", label: "Reading", hint: "Matn, PDF yoki rasm va unga savollar.", check: "Avtomatik" },
+  { id: "listening", icon: "🎧", ph: "headphones", label: "Listening", hint: "Audio fayl (MP3, M4A) va unga savollar.", check: "Avtomatik" },
+  { id: "video", icon: "🎬", ph: "play-circle", label: "Video", hint: "YouTube havolasi yoki video fayl. Savol qo'shish ixtiyoriy.", check: "Avtomatik" },
 ];
 const ASSIGNMENT_KIND_BY_ID = Object.fromEntries(ASSIGNMENT_KINDS.map((kind) => [kind.id, kind]));
+
+// Topshiriq turi belgisi: har turning o'z foni bor, ro'yxatda ko'z bilan ajratiladi
+function assignmentKindIcon(kind) {
+  return `<span class="tpq-kind is-${kind.id}">${phIcon(kind.ph)}</span>`;
+}
 
 // Topshiriq fayllari: server Telegram kanalida saqlaydi, bot 20 MB dan kattasini ololmaydi
 const ASSIGNMENT_MEDIA_MAX = 20 * 1024 * 1024;
@@ -6119,32 +6132,101 @@ function assignmentDueText(item) {
   return `muddat: ${plainDate(item.due_on)} (${days} kun qoldi)`;
 }
 
-async function renderClassTasksTab(schoolClass) {
-  currentClass = schoolClass;
-  showPage(`
-    <div data-class-tab="tasks">
-      ${classHeader(schoolClass)}
-      <div class="row-between" style="margin:0">
-        <p class="section-label" style="margin:0">ONLINE TOPSHIRIQLAR</p>
-        <button type="button" class="link-button" id="assignment-stats-button" hidden>📊 Statistika</button>
-      </div>
-      <div id="class-assignments"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
-    </div>
-  `);
-  wireClassTab(schoolClass, "tasks");
-  let data;
-  try {
-    data = await api(`/api/classes/${schoolClass.id}/assignments`);
-  } catch (error) {
-    const box = document.getElementById("class-assignments");
-    if (box) box.innerHTML = `<p class="subtitle">${escapeHtml(error.message)}</p>`;
-    return;
+// Ro'yxatdagi muddat yorlig'i: matni qisqa, rangi — shoshilinchligiga qarab
+function assignmentDueChip(item) {
+  const today = todayIsoDate();
+  if (!item.due_on) return { text: "Muddatsiz", tone: "is-none" };
+  if (item.due_on < today) {
+    // Shu yilgi sanada yil yozilmaydi — yorliq qisqa bo'lsin
+    const date = plainDate(item.due_on);
+    return { text: `Tugagan: ${item.due_on.slice(0, 4) === today.slice(0, 4) ? date.slice(0, 5) : date}`, tone: "is-none" };
   }
-  const box = document.getElementById("class-assignments");
-  if (!box || currentClass?.id !== schoolClass.id) return;
-  box.innerHTML = `
+  const days = Math.round((new Date(`${item.due_on}T00:00:00`) - new Date(`${today}T00:00:00`)) / 86400000);
+  if (days === 0) return { text: "Bugun tugaydi", tone: "is-mid" };
+  if (days === 1) return { text: "Ertaga tugaydi", tone: "is-mid" };
+  return { text: `${days} kun qoldi`, tone: "is-good" };
+}
+
+function assignmentRowHtml(item) {
+  const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
+  const due = assignmentDueChip(item);
+  const percent = item.students ? Math.round((item.submitted * 100) / item.students) : 0;
+  // Muddati tugamagan bo'lsa, kam topshirilgani hali yomon emas — qizil/sariq faqat tugaganlarda
+  const closed = Boolean(item.due_on) && item.due_on < todayIsoDate();
+  return `
+    <button type="button" class="tpq-task" data-assignment="${item.id}">
+      ${assignmentKindIcon(kind)}
+      <span class="tpq-task-main">
+        <b>${escapeHtml(item.title)}</b>
+        <span class="tpq-task-meta">
+          <small>${escapeHtml(kind.label)}</small>
+          <span class="tpq-due ${due.tone}">${due.text}</span>
+        </span>
+        <span class="tpq-task-foot">
+          <span class="tpq-task-track"><i class="${closed ? percentTone(percent) : "is-good"}" style="width:${percent}%"></i></span>
+          <span class="tpq-task-count"><b>${item.submitted}</b>/${item.students} topshirdi</span>
+        </span>
+      </span>
+    </button>`;
+}
+
+// Davom etayotganlar tepada (muddati yaqini birinchi, muddatsizi oxirida), tugaganlar pastda
+function assignmentGroupsHtml(items) {
+  const today = todayIsoDate();
+  const isClosed = (item) => Boolean(item.due_on) && item.due_on < today;
+  const open = items.filter((item) => !isClosed(item)).sort((a, b) => (a.due_on || "9999").localeCompare(b.due_on || "9999"));
+  const closed = items.filter(isClosed).sort((a, b) => b.due_on.localeCompare(a.due_on));
+  return [
+    ["DAVOM ETYAPTI", open],
+    ["MUDDATI TUGAGAN", closed],
+  ]
+    .filter(([, group]) => group.length)
+    .map(
+      ([label, group]) => `
+        <p class="section-label tpq-group">${label} <span>${group.length}</span></p>
+        <div class="tpq-list">${group.map(assignmentRowHtml).join("")}</div>`
+    )
+    .join("");
+}
+
+/*
+  Vazifalar bo'limi ikki bosqichli: avval sinfga biriktirilgan fanlar, fan ichida esa shu fanning topshiriqlari,
+  tekshirish navbati, statistikasi va «Yangi topshiriq». Fan guruhida va sinfda bitta fani bor o'qituvchida
+  tanlaydigan narsa yo'q — topshiriqlar darhol ochiladi.
+*/
+let openedTaskSubject = null; // { classId, subject } — topshiriq sahifalaridan shu fanga qaytiladi
+
+const taskSubjectKey = (name) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+
+// Topshiriq berilgach, o'chirilgach yoki tekshirilgach — qaysi fandan kelingan bo'lsa, o'shanga
+function returnToTasks(schoolClass) {
+  if (openedTaskSubject?.classId === schoolClass.id) return renderClassSubjectTasks(schoolClass, openedTaskSubject.subject);
+  return openClassTab(schoolClass, "tasks");
+}
+
+function taskSubjectRowHtml(card, index, assignments) {
+  const today = todayIsoDate();
+  const items = assignments.filter((item) => taskSubjectKey(item.subject) === taskSubjectKey(card.subject));
+  const open = items.filter((item) => !item.due_on || item.due_on >= today).length;
+  const count = !items.length ? "Topshiriq berilmagan" : open ? `${open} ta davom etyapti` : `${items.length} ta, hammasi tugagan`;
+  return `
+    <button type="button" class="tpq-subject subj-c${index % 6}" data-task-subject="${index}">
+      <span class="subj-mark">${escapeHtml(card.subject.slice(0, 2))}</span>
+      <span class="tpq-subject-main">
+        <b>${escapeHtml(card.subject)}</b>
+        ${card.teachers.length ? `<small>${card.teachers.map(escapeHtml).join(", ")}</small>` : ""}
+        <small>${count}</small>
+      </span>
+      ${card.to_review ? `<span class="tpq-due is-mid">${card.to_review} ta tekshirish</span>` : ""}
+      ${phIcon("caret-right", "tpq-subject-go")}
+    </button>`;
+}
+
+// Bitta fanning topshiriqlari: tugmalar, tekshirish navbati va ro'yxat
+function subjectTasksHtml(card, items) {
+  return `
     ${
-      data.can_create
+      card?.can_create
         ? `<div class="two-buttons" style="margin:0 0 12px">
              <button class="btn" id="new-assignment-button" style="margin:0">＋ Yangi topshiriq</button>
              <button class="btn btn-ghost" id="library-assignment-button" style="margin:0">📚 Oldingilardan</button>
@@ -6152,54 +6234,148 @@ async function renderClassTasksTab(schoolClass) {
         : ""
     }
     ${
-      data.to_review
+      card?.to_review
         ? `<button type="button" class="rq-banner" id="review-queue-button">
-             <span class="rq-banner-count">${data.to_review}</span>
+             <span class="rq-banner-count">${card.to_review}</span>
              <span class="rq-banner-text"><b>Tekshirilmagan javoblar</b><small>Birin-ketin baholab chiqing</small></span>
              <span class="rq-banner-go">Tekshirish ›</span>
            </button>`
         : ""
     }
     ${
-      data.assignments.length
-        ? `<div class="panel" style="padding:4px 0">${data.assignments
-            .map((item) => {
-              const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
-              const meta = [item.subject, kind.label, assignmentDueText(item)].filter(Boolean).map(escapeHtml).join(" · ");
-              return `
-                <button type="button" class="att-row" data-assignment="${item.id}" style="width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit">
-                  <span class="att-name">${kind.icon} ${escapeHtml(item.title)}
-                    <small class="subtitle" style="display:block;margin:0">${meta}</small>
-                  </span>
-                  <span class="result-score"><b>${item.submitted}/${item.students}</b><small>topshirdi</small></span>
-                </button>`;
-            })
-            .join("")}</div>`
-        : `<div class="empty-state" style="padding:18px 8px">
-             <p>Hali topshiriq berilmagan.</p>
-             <p class="subtitle">O'quvchilar topshiriqni o'z kabinetida (login-parol bilan) bajaradi: so'zlar yodlaydi, matn o'qib
-               savollarga javob beradi yoki video ko'radi. Ball avtomatik chiqadi.</p>
+      items.length
+        ? assignmentGroupsHtml(items)
+        : `<div class="tpq-empty">
+             <span class="tpq-empty-kinds">${ASSIGNMENT_KINDS.map(assignmentKindIcon).join("")}</span>
+             <b>Hali topshiriq berilmagan</b>
+             <p>O'quvchilar topshiriqni o'z kabinetida bajaradi: so'z yodlaydi, matn o'qiydi yoki video ko'radi.
+               Savolli topshiriqlarda ball avtomatik chiqadi.</p>
            </div>`
     }
     ${
-      data.can_create
+      card?.can_create
         ? ""
         : `<p class="subtitle" style="margin-top:10px">Topshiriqni shu fan o'qituvchisi, sinf kuratori yoki rahbariyat beradi.</p>`
     }`;
-  box.querySelectorAll("[data-assignment]").forEach((button) =>
+}
+
+function wireSubjectTasks(schoolClass, card, items) {
+  document.querySelectorAll("[data-assignment]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderAssignmentDetail(schoolClass, Number(button.dataset.assignment))))
   );
   const statsButton = document.getElementById("assignment-stats-button");
-  if (statsButton && data.assignments.length) {
+  if (statsButton && items.length) {
+    statsButton.hidden = false;
+    statsButton.addEventListener("click", guarded(() => renderAssignmentStats(schoolClass, schoolClass.is_group ? "" : card.subject)));
+  }
+  document.getElementById("new-assignment-button")?.addEventListener("click", () => renderAssignmentForm(schoolClass, [card.subject]));
+  document.getElementById("library-assignment-button")?.addEventListener(
+    "click",
+    guarded(() => openAssignmentLibrary(schoolClass, schoolClass.is_group ? "" : card.subject))
+  );
+  document.getElementById("review-queue-button")?.addEventListener(
+    "click",
+    guarded(() => renderReviewQueue({ classId: schoolClass.id, subject: card.subject, back: () => returnToTasks(schoolClass) }))
+  );
+}
+
+async function renderClassTasksTab(schoolClass) {
+  currentClass = schoolClass;
+  openedTaskSubject = null;
+  showPage(`
+    <div data-class-tab="tasks">
+      ${classHeader(schoolClass)}
+      <div class="row-between" style="margin:0 0 8px">
+        <p class="section-label" style="margin:0" id="class-tasks-label">VAZIFALAR</p>
+        <button type="button" class="link-button" id="assignment-stats-button" hidden>📊 Statistika</button>
+      </div>
+      <div id="class-assignments"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
+    </div>
+  `);
+  wireClassTab(schoolClass, "tasks");
+  const box = document.getElementById("class-assignments");
+  let data;
+  try {
+    data = await api(`/api/classes/${schoolClass.id}/assignments`);
+  } catch (error) {
+    box.innerHTML = `<p class="subtitle">${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  if (!box.isConnected) return; // shu orada boshqa sahifa ochildi
+  const cards = data.subject_cards;
+  const canAttach = schoolClass.can_manage && !schoolClass.is_group;
+  if (cards.length === 1 && !canAttach) {
+    document.getElementById("class-tasks-label").textContent = cards[0].subject.toUpperCase();
+    box.innerHTML = subjectTasksHtml(cards[0], data.assignments);
+    wireSubjectTasks(schoolClass, cards[0], data.assignments);
+    return;
+  }
+  document.getElementById("class-tasks-label").textContent = "FANLAR";
+  const attached = cards.some((card) => card.attached);
+  box.innerHTML = `
+    ${
+      canAttach && !attached
+        ? `<div class="tpq-empty" style="margin:0 0 12px">
+             <b>Sinfga hali fan biriktirilmagan</b>
+             <p>Fanlarni biriktiring: har biriga alohida kirib, topshiriq berasiz.</p>
+             <button type="button" class="btn" data-attach-subjects style="margin:8px 0 0">Fan biriktirish</button>
+           </div>`
+        : ""
+    }
+    ${
+      cards.length
+        ? `<div class="tpq-list">${cards.map((card, index) => taskSubjectRowHtml(card, index, data.assignments)).join("")}</div>
+           <p class="tpq-hint" style="margin:10px 2px 0">Topshiriq berish uchun fanni tanlang.</p>`
+        : canAttach
+        ? ""
+        : `<div class="tpq-empty"><b>Fan topilmadi</b><p>Topshiriqni shu fan o'qituvchisi, sinf kuratori yoki rahbariyat beradi.</p></div>`
+    }
+    ${canAttach && attached ? `<button type="button" class="tpq-drop" data-attach-subjects style="margin-top:12px">Sinf fanlarini o'zgartirish</button>` : ""}`;
+  box.querySelectorAll("[data-task-subject]").forEach((button) =>
+    button.addEventListener("click", guarded(() => renderClassSubjectTasks(schoolClass, cards[Number(button.dataset.taskSubject)].subject)))
+  );
+  box.querySelector("[data-attach-subjects]")?.addEventListener("click", () =>
+    openClassSubjectsSheet(schoolClass, (updated) => openClassTab(updated, "tasks"))
+  );
+  const statsButton = document.getElementById("assignment-stats-button");
+  if (data.assignments.length) {
     statsButton.hidden = false;
     statsButton.addEventListener("click", guarded(() => renderAssignmentStats(schoolClass)));
   }
-  document.getElementById("new-assignment-button")?.addEventListener("click", () => renderAssignmentForm(schoolClass, data.subjects));
-  document.getElementById("library-assignment-button")?.addEventListener("click", guarded(() => openAssignmentLibrary(schoolClass)));
-  document.getElementById("review-queue-button")?.addEventListener(
-    "click",
-    guarded(() => renderReviewQueue({ classId: schoolClass.id, back: () => openClassTab(schoolClass, "tasks") }))
-  );
+}
+
+// Fan ichi: shu sinfda shu fandan berilgan topshiriqlar
+async function renderClassSubjectTasks(schoolClass, subject) {
+  currentClass = schoolClass;
+  openedTaskSubject = { classId: schoolClass.id, subject };
+  showPage(`
+    <div data-subject-tasks>
+      ${schoolPageHeader(subject, "back-subjects")}
+      <div class="row-between" style="margin:0 0 10px">
+        <p class="subtitle" style="margin:0" id="subject-tasks-note">${escapeHtml(schoolClass.name)}</p>
+        <button type="button" class="link-button" id="assignment-stats-button" hidden>📊 Statistika</button>
+      </div>
+      <div id="class-assignments"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
+    </div>
+  `);
+  showClassNav("tasks");
+  document.querySelector('[data-action="back-subjects"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  const box = document.getElementById("class-assignments");
+  let data;
+  try {
+    data = await api(`/api/classes/${schoolClass.id}/assignments`);
+  } catch (error) {
+    box.innerHTML = `<p class="subtitle">${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  if (!box.isConnected) return;
+  const card = data.subject_cards.find((item) => taskSubjectKey(item.subject) === taskSubjectKey(subject)) || {
+    subject, teachers: [], to_review: 0, can_create: false, // fan shu orada sinfdan olib tashlangan
+  };
+  const items = data.assignments.filter((item) => taskSubjectKey(item.subject) === taskSubjectKey(subject));
+  document.getElementById("subject-tasks-note").textContent = [schoolClass.name, ...card.teachers].join(" · ");
+  box.innerHTML = subjectTasksHtml(card, items);
+  wireSubjectTasks(schoolClass, card, items);
 }
 
 // Vocabulary: har qatorda "so'z — tarjima" (Excel'dan nusxalanganda tab bilan ham bo'ladi)
@@ -6216,73 +6392,97 @@ function parseVocabularyLines(text) {
 
 function assignmentQuestionHtml(index) {
   return `
-    <div class="panel assignment-question" data-question style="padding:12px;margin-top:10px">
-      <div class="row-between" style="gap:8px">
+    <div class="tpq-card tpq-question" data-question>
+      <div class="tpq-card-head">
         <b>${index + 1}-savol</b>
-        <button type="button" class="link-button danger-text" data-question-remove>O'chirish</button>
+        <button type="button" class="tpq-remove" data-question-remove>O'chirish</button>
       </div>
-      <textarea class="input" data-question-text rows="2" maxlength="1000" placeholder="Savol matni" style="margin-top:6px"></textarea>
-      <div class="choice-toggle" style="margin:8px 0 0">
+      <textarea class="input" data-question-text rows="2" maxlength="1000" placeholder="Savol matni" aria-label="Savol matni"></textarea>
+      <div class="tpq-seg">
         <button type="button" class="active" data-question-type="options">Variantli</button>
         <button type="button" data-question-type="short">Qisqa javob</button>
       </div>
-      <div data-question-options style="display:grid;gap:6px;margin-top:8px">
+      <div data-question-options class="tpq-opts">
+        <p class="tpq-hint">To'g'ri javobning harfini bosing. Bo'sh variantlar o'quvchiga chiqmaydi.</p>
         ${["A", "B", "C", "D"]
           .map(
             (letter, option) => `
-              <div class="row-between" style="gap:8px;margin:0">
-                <input type="radio" name="question-${index}-answer" value="${option}" ${option === 0 ? "checked" : ""} aria-label="${letter} — to'g'ri javob" />
-                <input class="input" data-option maxlength="300" placeholder="${letter} variant" style="flex:1;margin:0" />
+              <div class="tpq-opt">
+                <label class="tpq-opt-mark">
+                  <input type="radio" name="question-${index}-answer" value="${option}" ${option === 0 ? "checked" : ""} aria-label="${letter} — to'g'ri javob" />
+                  <i>${letter}</i>
+                </label>
+                <input class="input" data-option maxlength="300" placeholder="${letter} variant" aria-label="${letter} variant" />
               </div>`
           )
           .join("")}
-        <p class="subtitle" style="margin:0;font-size:13px">To'g'ri variantni chapdagi doiracha bilan belgilang. Bo'sh variantlar chiqmaydi.</p>
       </div>
-      <div data-question-short hidden style="margin-top:8px">
-        <input class="input" data-accept maxlength="400" placeholder="To'g'ri javob (bir nechta bo'lsa — ; bilan)" />
+      <div data-question-short hidden>
+        <input class="input" data-accept maxlength="400" placeholder="To'g'ri javob" aria-label="To'g'ri javob" />
+        <p class="tpq-hint">Bir nechta to'g'ri javob bo'lsa, ; bilan ajrating.</p>
       </div>
     </div>`;
+}
+
+const DUE_WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
+const DUE_MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
+
+// "2026-12-26" → "26-dekabr, shanba"
+function dueDateWords(value) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? "" : `${date.getDate()}-${DUE_MONTHS[date.getMonth()]}, ${DUE_WEEKDAYS[date.getDay()]}`;
 }
 
 // Vazifa berish — 4 qadam: turi → mazmuni → kimga, qachon → tasdiqlash. onDone — berilgach qaytiladigan joy
 function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
   let kind = "task";
-  const subjectField = schoolClass.is_group
-    ? `<p class="subtitle" style="margin:0">📚 Fan: <b>${escapeHtml(schoolClass.subject)}</b></p>`
-    : subjects.length === 1
-    ? `<p class="subtitle" style="margin:0">📚 Fan: <b>${escapeHtml(subjects[0])}</b></p>`
-    : `<label class="field-label" for="assignment-subject">Fan</label>
+  let kindPicked = false; // tur tanlanmaguncha «Keyingi» ko'rinmaydi: turni bosishning o'zi keyingi qadamga o'tkazadi
+  const fixedSubject = schoolClass.is_group ? schoolClass.subject : subjects.length === 1 ? subjects[0] : "";
+  const subjectField = fixedSubject
+    ? ""
+    : `<div>
+       <label class="field-label" for="assignment-subject">Fan</label>
        ${
          subjects.length
            ? `<select class="input" id="assignment-subject">${subjects.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join("")}</select>`
            : `<input class="input" id="assignment-subject" maxlength="100" placeholder="Masalan: Ingliz tili" />`
-       }`;
+       }
+       </div>`;
   showPage(`
     ${schoolPageHeader(`Yangi topshiriq — ${schoolClass.name}`, "back-tasks")}
+    <div class="tpq-form">
     <ol class="wizard-steps">
       ${["Turi", "Mazmuni", "Kimga, qachon", "Tasdiqlash"].map((label, index) => `<li data-step-dot="${index + 1}"><i>${index + 1}</i><span>${label}</span></li>`).join("")}
     </ol>
     <section data-step="1" class="wizard-step">
       <div class="wizard-kinds" id="assignment-kinds">
         ${ASSIGNMENT_KINDS.map(
-          (item) => `<button type="button" class="wizard-kind${item.id === kind ? " active" : ""}" data-kind="${item.id}">
-                       <span>${item.icon}</span><b>${item.label}</b><small>${item.hint}</small>
+          (item) => `<button type="button" class="wizard-kind" data-kind="${item.id}">
+                       ${assignmentKindIcon(item)}
+                       <b>${item.label}<em class="${item.id === "task" ? "is-manual" : ""}">${item.check}</em></b>
+                       <small>${item.hint}</small>
                      </button>`
         ).join("")}
       </div>
       <p class="subtitle" id="assignment-kind-hint" hidden></p>
     </section>
     <section data-step="2" class="wizard-step" hidden>
+      <div class="tpq-chosen">
+        <span id="assignment-chosen-icon"></span>
+        <span class="tpq-chosen-text"><b id="assignment-chosen-label"></b><small>${escapeHtml([fixedSubject, schoolClass.name].filter(Boolean).join(" · "))}</small></span>
+        <button type="button" class="tpq-edit" data-goto="1">O'zgartirish</button>
+      </div>
+      <div class="tpq-card tpq-fields">
       ${subjectField}
       <div>
         <label class="field-label" for="assignment-title">Nomi</label>
-        <input class="input" id="assignment-title" maxlength="200" placeholder="Masalan: Unit 3 — Family" />
+        <input class="input" id="assignment-title" maxlength="200" placeholder="Masalan: 3-mavzu, 12-mashq" />
       </div>
       <div data-for="listening video reading" hidden>
         <label class="field-label" id="assignment-media-label">Audio fayl</label>
         <input type="file" id="assignment-media-input" hidden />
-        <button type="button" class="btn btn-ghost" id="assignment-media-pick" style="margin:0">📎 Fayl tanlash (20 MB gacha)</button>
-        <div id="assignment-media-status" class="panel" hidden style="padding:10px 12px;margin-top:8px"></div>
+        <button type="button" class="tpq-drop" id="assignment-media-pick">📎 Fayl tanlash (20 MB gacha)</button>
+        <div id="assignment-media-status" class="tpq-file" hidden></div>
       </div>
       <div data-for="video" hidden>
         <label class="field-label" for="assignment-video">Yoki video havolasi (YouTube)</label>
@@ -6290,36 +6490,44 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       </div>
       <div data-for="task reading listening video">
         <label class="field-label" for="assignment-body" id="assignment-body-label">Topshiriq matni</label>
-        <textarea class="input" id="assignment-body" rows="6" maxlength="20000"></textarea>
+        <textarea class="input" id="assignment-body" rows="5" maxlength="20000"></textarea>
       </div>
       <div data-for="vocab" hidden>
         <label class="field-label" for="assignment-words">So'zlar — har qatorda «so'z — tarjima»</label>
         <textarea class="input" id="assignment-words" rows="8" placeholder="apple — olma&#10;book — kitob&#10;family — oila"></textarea>
         <p class="subtitle" id="assignment-words-count" style="margin:4px 0 0">Excel'dan ikki ustunni nusxalab qo'ysangiz ham bo'ladi.</p>
       </div>
-      <div data-for="reading listening video" hidden>
-        <p class="section-label" style="margin:6px 0 0">SAVOLLAR</p>
-        <div id="assignment-questions"></div>
-        <button type="button" class="btn btn-ghost" id="add-question-button" style="margin-top:10px">＋ Savol qo'shish</button>
-      </div>
-      <div data-for="task">
+      <div data-for="task" class="tpq-inline">
         <label class="field-label" for="assignment-max">Eng yuqori ball</label>
         <input class="input" id="assignment-max" type="number" inputmode="numeric" min="1" max="100" value="5" />
       </div>
+      </div>
+      <div data-for="reading listening video" hidden>
+        <p class="section-label tpq-group">SAVOLLAR</p>
+        <div id="assignment-questions" class="tpq-questions"></div>
+        <button type="button" class="tpq-drop" id="add-question-button">＋ Savol qo'shish</button>
+      </div>
     </section>
     <section data-step="3" class="wizard-step" hidden>
-      <p class="section-label" style="margin:0">MUDDAT</p>
-      <div class="wizard-pills" id="assignment-due-pills">
-        ${[["0", "Bugun"], ["1", "Ertaga"], ["3", "3 kun"], ["7", "1 hafta"], ["", "Muddatsiz"]]
-          .map(([days, label]) => `<button type="button" data-due-days="${days}">${label}</button>`)
-          .join("")}
+      <div class="tpq-card tpq-fields">
+        <div class="tpq-card-head"><b>Qachongacha</b><small id="assignment-due-words" aria-live="polite"></small></div>
+        <div class="wizard-pills" id="assignment-due-pills">
+          ${[["0", "Bugun"], ["1", "Ertaga"], ["3", "3 kun"], ["7", "1 hafta"], ["", "Muddatsiz"]]
+            .map(([days, label]) => `<button type="button" data-due-days="${days}">${label}</button>`)
+            .join("")}
+        </div>
+        <div class="tpq-inline">
+          <label class="field-label" for="assignment-due">Boshqa sana</label>
+          <input class="input" id="assignment-due" type="date" min="${todayIsoDate()}" />
+        </div>
       </div>
-      <input class="input" id="assignment-due" type="date" min="${todayIsoDate()}" aria-label="Muddat sanasi" />
-      <p class="section-label" style="margin:6px 0 0">KIMGA</p>
-      <div class="wizard-pills" id="assignment-classes">
-        <button type="button" class="active" disabled>${escapeHtml(schoolClass.name)}</button>
+      <div class="tpq-card tpq-fields">
+        <div class="tpq-card-head"><b>Kimga</b><small id="assignment-classes-count" aria-live="polite">1 ta sinf</small></div>
+        <div class="wizard-pills" id="assignment-classes">
+          <button type="button" class="active" disabled>${escapeHtml(schoolClass.name)}</button>
+        </div>
+        <p class="tpq-hint">Boshqa sinf yoki guruhga ham berish uchun ustiga bosing.</p>
       </div>
-      <p class="subtitle" style="margin:0">Boshqa sinf yoki guruhga ham berish uchun belgilang.</p>
       <div class="wizard-note">🔔 O'quvchilarga botda xabar boradi. Muddatdan bir kun oldin kechqurun va o'sha kuni ertalab topshirmaganlarga eslatiladi.</div>
     </section>
     <section data-step="4" class="wizard-step" hidden>
@@ -6328,10 +6536,11 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
     <div class="wizard-nav">
       <button type="button" class="btn btn-ghost" id="assignment-prev">Orqaga</button>
       <button type="button" class="btn" id="assignment-next">Keyingi</button>
-      <button type="button" class="btn" id="assignment-save" hidden>📤 Topshiriqni berish</button>
+      <button type="button" class="btn" id="assignment-save" hidden>Topshiriqni berish</button>
+    </div>
     </div>
   `);
-  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => returnToTasks(schoolClass));
 
   const questions = document.getElementById("assignment-questions");
   const renumber = () =>
@@ -6384,14 +6593,12 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
     if (progress !== undefined) {
       const percent = Math.round(progress * 100);
       mediaStatus.innerHTML = `⏳ Yuklanmoqda... ${percent}%
-        <div style="height:6px;border-radius:3px;background:var(--color-border);margin-top:6px;overflow:hidden">
-          <div style="height:100%;width:${percent}%;background:#00a844"></div>
-        </div>`;
+        <span class="tpq-task-track"><i class="is-good" style="width:${percent}%"></i></span>`;
     } else if (media) {
       mediaStatus.innerHTML = `
         <div class="row-between" style="gap:8px">
           <span>${MEDIA_ICONS[media.kind] || "📎"} <b>${escapeHtml(media.name)}</b> · ${fileSizeLabel(media.size)}</span>
-          <button type="button" class="link-button danger-text" id="assignment-media-remove">O'chirish</button>
+          <button type="button" class="tpq-remove" id="assignment-media-remove">O'chirish</button>
         </div>`;
       mediaStatus.querySelector("#assignment-media-remove").addEventListener("click", () => {
         media = null;
@@ -6434,7 +6641,9 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
   );
 
   const applyKind = () => {
-    document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) => button.classList.toggle("active", button.dataset.kind === kind));
+    document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) => button.classList.toggle("active", kindPicked && button.dataset.kind === kind));
+    document.getElementById("assignment-chosen-icon").innerHTML = assignmentKindIcon(ASSIGNMENT_KIND_BY_ID[kind]);
+    document.getElementById("assignment-chosen-label").textContent = ASSIGNMENT_KIND_BY_ID[kind].label;
     document.getElementById("assignment-kind-hint").textContent = ASSIGNMENT_KIND_BY_ID[kind].hint;
     document.querySelectorAll("[data-for]").forEach((block) => (block.hidden = !block.dataset.for.split(" ").includes(kind)));
     document.getElementById("assignment-body-label").textContent =
@@ -6454,6 +6663,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
   document.querySelectorAll("#assignment-kinds [data-kind]").forEach((button) =>
     button.addEventListener("click", () => {
       kind = button.dataset.kind;
+      kindPicked = true;
       applyKind();
     })
   );
@@ -6517,14 +6727,20 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       const days = button.dataset.dueDays;
       button.classList.toggle("active", days === "" ? !dueInput.value : dueInput.value === dateAfter(Number(days)));
     });
+  const drawDueWords = () => (document.getElementById("assignment-due-words").textContent = dueInput.value ? dueDateWords(dueInput.value) : "muddatsiz");
   document.getElementById("assignment-due-pills").addEventListener("click", (event) => {
     const button = event.target.closest("[data-due-days]");
     if (!button) return;
     dueInput.value = button.dataset.dueDays === "" ? "" : dateAfter(Number(button.dataset.dueDays));
     drawDuePills();
+    drawDueWords();
   });
-  dueInput.addEventListener("input", drawDuePills);
+  dueInput.addEventListener("input", () => {
+    drawDuePills();
+    drawDueWords();
+  });
   drawDuePills();
+  drawDueWords();
   const extraClasses = new Map();
   const classBox = document.getElementById("assignment-classes");
   attendanceClassChoices()
@@ -6545,6 +6761,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
     if (extraClasses.has(id)) extraClasses.delete(id);
     else extraClasses.set(id, button.textContent);
     button.classList.toggle("active", extraClasses.has(id));
+    document.getElementById("assignment-classes-count").textContent = `${extraClasses.size + 1} ta sinf`;
   });
 
   const summaryHtml = (body) => {
@@ -6558,12 +6775,12 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       : "—";
     const classes = [schoolClass.name, ...extraClasses.values()];
     return `
-      <div class="wizard-summary-kind"><span>${info.icon}</span><div><small>${info.label}</small><b>${escapeHtml(body.title)}</b></div></div>
+      <div class="wizard-summary-kind">${assignmentKindIcon(info)}<div><small>${info.label}</small><b>${escapeHtml(body.title)}</b></div></div>
       <dl>
         ${body.subject || schoolClass.subject ? `<div><dt>Fan</dt><dd>${escapeHtml(body.subject || schoolClass.subject)}</dd></div>` : ""}
-        <div><dt>Mazmuni</dt><dd>${content}${body.media_token ? " · fayl bilan" : ""}</dd></div>
-        <div><dt>Kimga</dt><dd>${classes.map(escapeHtml).join(", ")}</dd></div>
-        <div><dt>Muddat</dt><dd>${body.due_on ? formatDate(body.due_on) : "Muddatsiz"}</dd></div>
+        <div><dt>Mazmuni</dt><dd>${content}${body.media_token ? " · fayl bilan" : ""}</dd><button type="button" class="tpq-edit" data-goto="2" aria-label="Mazmunini o'zgartirish">O'zgartirish</button></div>
+        <div><dt>Muddat</dt><dd>${body.due_on ? dueDateWords(body.due_on) : "Muddatsiz"}</dd><button type="button" class="tpq-edit" data-goto="3" aria-label="Muddatni o'zgartirish">O'zgartirish</button></div>
+        <div><dt>Kimga</dt><dd>${classes.map(escapeHtml).join(", ")}</dd><button type="button" class="tpq-edit" data-goto="3" aria-label="Sinflarni o'zgartirish">O'zgartirish</button></div>
       </dl>`;
   };
 
@@ -6577,12 +6794,17 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       dot.classList.toggle("is-current", number === step);
     });
     document.getElementById("assignment-prev").hidden = step === 1;
-    document.getElementById("assignment-next").hidden = step === 4;
+    document.getElementById("assignment-next").hidden = step === 4 || (step === 1 && !kindPicked);
     document.getElementById("assignment-save").hidden = step !== 4;
     if (step === 4) document.getElementById("assignment-summary").innerHTML = summaryHtml(collectBody());
     window.scrollTo(0, 0);
   };
   document.getElementById("assignment-prev").addEventListener("click", () => goTo(step - 1));
+  // «O'zgartirish» tugmalari: tanlangan tur va yakuniy ro'yxatdan kerakli qadamga qaytadi
+  document.querySelector(".tpq-form").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-goto]");
+    if (button) goTo(Number(button.dataset.goto));
+  });
   document.getElementById("assignment-next").addEventListener(
     "click",
     guarded(async () => {
@@ -6613,7 +6835,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
           : `✅ Topshiriq berildi${extraClasses.size ? ` — ${extraClasses.size + 1} ta sinfga` : ""}, o'quvchilar kabinetida ko'rinadi`
       );
       if (onDone) await onDone();
-      else openClassTab(schoolClass, "tasks");
+      else await returnToTasks(schoolClass);
     })
   );
 }
@@ -6643,8 +6865,10 @@ function openAssignmentCopySheet(assignment, schoolClass, onDone) {
   );
 }
 
-async function openAssignmentLibrary(schoolClass) {
-  const { items } = await api("/api/assignments/library");
+async function openAssignmentLibrary(schoolClass, subject = "") {
+  const library = await api("/api/assignments/library");
+  // Fan ichidan ochilsa — faqat shu fandan berganlari (nusxa ham shu fanga tushadi)
+  const items = subject ? library.items.filter((item) => taskSubjectKey(item.subject) === taskSubjectKey(subject)) : library.items;
   const row = (item) => {
     const kind = ASSIGNMENT_KIND_BY_ID[item.kind] || ASSIGNMENT_KINDS[0];
     return `
@@ -6659,7 +6883,7 @@ async function openAssignmentLibrary(schoolClass) {
     <p class="subtitle" style="margin:0 0 10px">Barcha sinflar va o'tgan yillar. Tanlang — ${escapeHtml(schoolClass.name)} sinfiga nusxasi beriladi.</p>
     <input class="input is-search" id="library-search" type="search" placeholder="Nomi yoki fani bo'yicha qidirish">
     <div class="panel pick-list lib-list" id="library-list" style="max-height:55vh;overflow:auto;margin-top:10px">
-      ${items.length ? items.map(row).join("") : `<p class="subtitle" style="padding:12px">Hali topshiriq bermagansiz.</p>`}
+      ${items.length ? items.map(row).join("") : `<p class="subtitle" style="padding:12px">${subject ? `«${escapeHtml(subject)}» fanidan hali topshiriq bermagansiz.` : "Hali topshiriq bermagansiz."}</p>`}
     </div>
     <button class="btn btn-ghost" data-sheet-close>Yopish</button>
   `);
@@ -6674,7 +6898,7 @@ async function openAssignmentLibrary(schoolClass) {
     if (!button) return;
     const item = items.find((entry) => entry.id === Number(button.dataset.library));
     close();
-    openAssignmentCopySheet(item, schoolClass, () => openClassTab(schoolClass, "tasks"));
+    openAssignmentCopySheet(item, schoolClass, () => returnToTasks(schoolClass));
   });
 }
 
@@ -6836,7 +7060,7 @@ async function renderAssignmentStats(schoolClass, subject = "") {
       .join("")}</div>`
     }
   `);
-  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => returnToTasks(schoolClass));
   document.querySelectorAll("[data-stat-subject]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderAssignmentStats(schoolClass, button.dataset.statSubject)))
   );
@@ -7126,7 +7350,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
       });
     })
   );
-  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => openClassTab(schoolClass, "tasks"));
+  document.querySelector('[data-action="back-tasks"]').addEventListener("click", () => returnToTasks(schoolClass));
   document.getElementById("assignment-copy").addEventListener(
     "click",
     guarded(() =>
@@ -7150,7 +7374,7 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
       if (!(await askConfirm(`«${data.title}» o'chirilsinmi? O'quvchilar javoblari va ballari ham ko'rinmay qoladi.`))) return;
       await api(`/api/assignments/${data.id}`, { method: "DELETE" });
       showToast("🗑 Topshiriq o'chirildi");
-      openClassTab(schoolClass, "tasks");
+      await returnToTasks(schoolClass);
     })
   );
   document.querySelectorAll("[data-submission]").forEach((button) =>
@@ -7333,8 +7557,11 @@ function openParentMessageSheet(item) {
   );
 }
 
-async function renderReviewQueue({ classId = null, back } = {}) {
-  const data = await api(`/api/assignments/review-queue${classId ? `?class_id=${classId}` : ""}`);
+async function renderReviewQueue({ classId = null, subject = "", back } = {}) {
+  const query = new URLSearchParams();
+  if (classId) query.set("class_id", classId);
+  if (subject) query.set("subject", subject);
+  const data = await api(`/api/assignments/review-queue${String(query) ? `?${query}` : ""}`);
   const queue = data.items;
   const total = data.count;
   const ai = data.ai || { enabled: false, price: 0 };
