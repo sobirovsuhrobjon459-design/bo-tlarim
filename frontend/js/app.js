@@ -58,26 +58,41 @@ function authHeaders() {
   }
   // Qaysi ta'lim muassasasi bo'limida ekanimiz — server "maktabim" deganda shu turdagisini oladi
   if (instKind !== "school") headers["X-Inst-Kind"] = instKind;
+  // Shu turdan bir nechta muassasasi bo'lsa — hozir qaysi birida ishlayapti
+  if (schoolId) headers["X-School-Id"] = String(schoolId);
   return headers;
 }
 
 /*
   Ta'lim muassasalari uch turda: Xususiy maktab, O'quv markaz
-  va To'garaklar. Uchalasi ham bitta tizimda ishlaydi (sinflar, davomat, to'lov,
+  va Repetitor (kodda club). Uchalasi ham bitta tizimda ishlaydi (sinflar, davomat, to'lov,
   jadval, testlar); farqi — atamalar va har guruhning o'z narxi.
 
-  Atamalar ekranga chizilgandan keyin moslanadi: kurs/to'garak bo'limida
+  Atamalar ekranga chizilgandan keyin moslanadi: o'quv markaz va repetitor bo'limida
   "maktab" → "markaz", "sinf" → "guruh", "kurator" → "ustoz"/"rahbar".
   O'zbekcha qo'shimchalar o'zakka to'g'ri qo'shiladi (sinfga → guruhga,
   maktabingiz → markazingiz), shuning uchun har bir matnni alohida yozish shart emas.
 */
 let instKind = "school";
+let schoolId = null; // tanlangan muassasa (null — server oxirgi qo'shilganini oladi)
 
 const INST_KINDS = {
   school: { title: "Xususiy maktab", place: "maktab", group: "sinf", lead: "kurator" },
   course: { title: "O'quv markaz", place: "markaz", group: "guruh", lead: "ustoz" },
-  club: { title: "To'garaklar", place: "markaz", group: "guruh", lead: "rahbar" },
+  // Yakka o'zi onlayn yoki oflayn dars o'tuvchi: xodim, filial va fan guruhlari yo'q
+  club: { title: "Repetitor", place: "kabinet", group: "guruh", lead: "ustoz" },
 };
+
+const LESSON_FORMATS = { online: "Onlayn", offline: "Oflayn", both: "Onlayn va oflayn" };
+
+function isTutor() {
+  return instKind === "club";
+}
+
+// Repetitor yakka o'zi ishlaydi. (Eski to'garaklarda xodimlar bo'lishi mumkin — ularga xodim bo'limlari qoladi.)
+function isSoloTutor(school = currentSchool) {
+  return isTutor() && (school?.members?.length ?? 1) <= 1;
+}
 
 function instTerms(kind = instKind) {
   return INST_KINDS[kind] || INST_KINDS.school;
@@ -139,7 +154,7 @@ function localizeInstTree(root) {
   }
 }
 
-// Kurs/to'garak bo'limida ekranga qo'shilgan har bir matn (sahifa, oyna, xabar) moslanadi
+// O'quv markaz va repetitor bo'limida ekranga qo'shilgan har bir matn (sahifa, oyna, xabar) moslanadi
 const instObserver =
   typeof MutationObserver !== "undefined"
     ? new MutationObserver((mutations) => {
@@ -150,11 +165,7 @@ const instObserver =
       })
     : null;
 
-// Bo'lim almashganda: eslangan "maktabim" ma'lumotlari boshqa muassasaniki — tozalanadi
-function setInstKind(kind) {
-  const next = INST_KINDS[kind] ? kind : "school";
-  if (next === instKind) return;
-  instKind = next;
+function forgetSchoolData() {
   currentSchool = null;
   schoolMembershipKnown = false;
   schoolOverviewCache = null;
@@ -162,6 +173,27 @@ function setInstKind(kind) {
   pageDataCache.clear();
   staleDataCache.clear();
   classDetailCache.clear();
+}
+
+// Muassasa tanlanadi: boshqasiga o'tilsa, avvalgisining eslangan ma'lumotlari tozalanadi
+function setSchoolId(id) {
+  const shown = schoolId ?? currentSchool?.id;
+  if (schoolId !== id) {
+    // Yangi ochilgan yoki qo'shilgan muassasa ro'yxatda darhol ko'rinsin
+    pageDataCache.delete(`my-schools-${instKind}`);
+    staleDataCache.delete(`my-schools-${instKind}`);
+  }
+  schoolId = id;
+  if (shown && shown !== id) forgetSchoolData();
+}
+
+// Bo'lim almashganda: eslangan "maktabim" ma'lumotlari boshqa muassasaniki — tozalanadi
+function setInstKind(kind) {
+  const next = INST_KINDS[kind] ? kind : "school";
+  if (next === instKind) return;
+  instKind = next;
+  schoolId = null;
+  forgetSchoolData();
   instObserver?.disconnect();
   if (instKind !== "school" && instObserver) {
     instObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -671,7 +703,7 @@ function showPage(html, { exitRoot = false } = {}) {
 */
 const NAV_DISPATCHERS = [
   "enterInstitution", "enterTeacherArea", "loadHome", "openClassTab", "openSchoolTab", "openPaymentsEntry", "renderClass",
-  "renderStudentHome", "renderTeacherDashboard", "renderTeacherTests", "renderTestByCode",
+  "renderPrivateSchoolStart", "renderStudentHome", "renderTeacherDashboard", "renderTeacherTests", "renderTestByCode",
 ];
 const NAV_UNTRACKED = new Set([
   "showPage", "startLiveScan", "renderSkeleton", "renderWithCache", "renderFullQuizQuestion", "renderKeyQuizQuestion",
@@ -1748,8 +1780,8 @@ const ROLE_ICONS = {
     stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/>
     <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5M9 8h7M9 11.5h5"/></svg>`,
   club: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-    stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/>
-    <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18M3.5 9h17M3.5 15h17"/></svg>`,
+    stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.2"/>
+    <path d="M2.5 20v-1.5A4.5 4.5 0 0 1 7 14h2a4.5 4.5 0 0 1 4.5 4.5V20"/><path d="M13.5 4H21v8.5h-6M16 7.5h2.5"/></svg>`,
 };
 
 function roleCard(action, icon, title, description) {
@@ -2028,13 +2060,13 @@ function homeLiveHtml(data) {
 function homePlacesHtml(data) {
   const places = data?.places || [];
   if (!places.length) return "";
-  const titles = { school: "MENING MAKTABIM", course: "MENING O'QUV MARKAZIM", club: "MENING TO'GARAGIM" };
+  const titles = { school: "MENING MAKTABIM", course: "MENING O'QUV MARKAZIM", club: "REPETITOR KABINETIM" };
   const icons = { school: ROLE_ICONS.privateSchool, course: ROLE_ICONS.course, club: ROLE_ICONS.club };
   const cards = places.map((place) => {
     const terms = INST_KINDS[place.kind] || INST_KINDS.school;
     const leader = place.role === "owner" || ["director", "deputy"].includes(place.position);
     const parts = [
-      place.role === "owner" ? `${terms.place[0].toUpperCase()}${terms.place.slice(1)} admini` : POSITION_TITLES[place.position] || "O'qituvchi",
+      place.role === "owner" && place.kind === "club" ? "Repetitor" : place.role === "owner" ? `${terms.place[0].toUpperCase()}${terms.place.slice(1)} admini` : POSITION_TITLES[place.position] || "O'qituvchi",
       leader ? `${place.classes} ta ${terms.group}` : "",
       place.curated.length ? `${place.curated.join(", ")} ${terms.lead}i` : "",
     ];
@@ -2043,7 +2075,7 @@ function homePlacesHtml(data) {
       icons[place.kind] || ROLE_ICONS.school,
       escapeHtml(place.name) + (place.verified ? VERIFIED_BADGE : ""),
       escapeHtml(parts.filter(Boolean).join(" · ")),
-      `data-home-place="${place.kind}"`,
+      `data-home-place="${place.kind}" data-home-school="${Number(place.school_id)}"`,
       missing ? `Davomat olinmagan: ${missing} ta ${terms.group}` : ""
     );
   });
@@ -3830,7 +3862,7 @@ function homeBodyHtml() {
     homeCard(
       ROLE_ICONS.school,
       "Ta'lim muassasasi",
-      hasPlaces ? "Yangi muassasa ochish yoki boshqasiga qo'shilish" : "Maktab, o'quv markazi, to'garak",
+      hasPlaces ? "Yangi muassasa ochish yoki boshqasiga qo'shilish" : "Maktab, o'quv markazi, repetitor",
       'data-action="school-folder"'
     ),
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
@@ -3862,7 +3894,7 @@ function wireHomeBody(container) {
     "click",
     guarded(async (event) => {
       const place = event.target.closest("[data-home-place]");
-      if (place) return enterInstitution(place.dataset.homePlace);
+      if (place) return enterInstitution(place.dataset.homePlace, Number(place.dataset.homeSchool));
       const pupilPlace = event.target.closest("[data-pupil-place]");
       if (pupilPlace) {
         setPupilSession(pupilPlace.dataset.pupilPlace);
@@ -4090,7 +4122,7 @@ function renderHome(userName, backendOk) {
 }
 
 /*
-  "Ta'lim muassasalari" papkasi — Xususiy maktab, O'quv markaz, To'garaklar (bosh menyudagi "Ta'lim muassasasi").
+  "Ta'lim muassasalari" papkasi — Xususiy maktab, O'quv markaz, Repetitor (bosh menyudagi "Ta'lim muassasasi").
   O'qituvchi va O'quvchi bo'limlari — bosh menyuda alohida tugma ("Test markazi" papkasi olib tashlangan).
   Bo'limlar ichidagi "←" tugmalari o'z papkasiga qaytaradi (bosh sahifaga emas).
 */
@@ -4098,9 +4130,9 @@ function renderSchoolFolder() {
   // Bo'limlar ro'yxati — yangisini qo'shish uchun shu yerga bitta qator yetadi
   // Oxirgi ustun — bo'lim ochilganda nima bo'lishi (hozircha tayyorlari kam)
   const sections = [
-    ["private-school", ROLE_ICONS.privateSchool, "XUSUSIY MAKTAB", "Maktab oching yoki taklif bilan qo'shiling", () => enterInstitution("school")],
-    ["course", ROLE_ICONS.course, "O'QUV MARKAZ", "Kurslar, guruhlar, lidlar va to'lovlar", () => enterInstitution("course")],
-    ["club", ROLE_ICONS.club, "TO'GARAKLAR", "Sport, san'at va boshqa to'garaklar", () => enterInstitution("club")],
+    ["private-school", ROLE_ICONS.privateSchool, "XUSUSIY MAKTAB", "Maktab oching yoki taklif bilan qo'shiling", () => openInstitutionList("school")],
+    ["course", ROLE_ICONS.course, "O'QUV MARKAZ", "Kurslar, guruhlar, lidlar va to'lovlar", () => openInstitutionList("course")],
+    ["club", ROLE_ICONS.club, "REPETITOR", "Yakka o'zi onlayn yoki oflayn dars o'tuvchilar uchun", () => openInstitutionList("club")],
   ];
 
   // Papkaning o'zida uch tur yonma-yon turadi — atamalar moslanmaydi
@@ -4415,9 +4447,11 @@ async function openGroupAddSheet(group) {
 function renderCreateClass() {
   showPage(`
     ${schoolPageHeader("Sinf yaratish", "back-profile")}
-    <p class="subtitle">Sinf yaratgach, sozlamalardan (⚙️) unga kurator tayinlaysiz.</p>
+    <p class="subtitle">${
+      isSoloTutor() ? "Guruh ochilgach, oylik yoki bir dars narxini belgilaysiz." : "Sinf yaratgach, sozlamalardan (⚙️) unga kurator tayinlaysiz."
+    }</p>
     <label class="field-label" for="class-name-input">Sinf / guruh nomi</label>
-    <input class="input" id="class-name-input" maxlength="100" placeholder="Masalan: 10/2, Iqtisod guruhi, Filologiya guruhi" />
+    <input class="input" id="class-name-input" maxlength="100" placeholder="${isTutor() ? "Masalan: Ingliz tili B1, Ali bilan yakka dars" : "Masalan: 10/2, Iqtisod guruhi, Filologiya guruhi"}" />
     <button class="btn" id="create-class-button" style="margin-top:14px">+ Yaratish</button>
   `);
 
@@ -4429,7 +4463,7 @@ function renderCreateClass() {
       if (!name) throw new Error("Sinf nomini kiriting");
       const created = await api("/api/classes", { method: "POST", body: { name } });
       myClassesCache = null;
-      showToast(`✅ «${created.name}» yaratildi — endi kurator tayinlang`);
+      showToast(isSoloTutor() ? `✅ «${created.name}» yaratildi` : `✅ «${created.name}» yaratildi — endi kurator tayinlang`);
       openClassTab(created, "students");
       openClassSettings(created, "students");
     })
@@ -4626,6 +4660,7 @@ function openClassSettings(schoolClass, tab) {
     <label class="field-label" for="sheet-class-name">${schoolClass.is_group ? "Guruh nomi" : "Sinf / guruh nomi"}</label>
     <input class="input" id="sheet-class-name" maxlength="100" value="${escapeHtml(schoolClass.name)}" />
 
+    <div ${isSoloTutor() ? "hidden" : ""}>
     <label class="field-label" for="sheet-curator" style="margin-top:16px">${
       schoolClass.is_group ? "👩‍🏫 Asosiy o'qituvchi" : "🎓 Kurator (sinf rahbari)"
     }</label>
@@ -4653,6 +4688,7 @@ function openClassSettings(schoolClass, tab) {
         ? "Guruh o'qituvchilari o'quvchilarni maktab ro'yxatidan qo'shadi, guruhdan chiqaradi va davomat oladi."
         : "Kurator o'quvchilarni qo'shadi va sinfni boshqaradi."
     }</p>
+    </div>
     ${
       schoolClass.is_group
         ? `<label class="field-label" for="sheet-assistant" style="margin-top:16px">🤝 Yordamchi o'qituvchi</label>
@@ -8737,8 +8773,9 @@ async function prefetchSchoolData() {
   loadRegions().catch(() => {}); // viloyatlar ro'yxati ham tayyor tursin
 }
 
-async function enterInstitution(kind) {
+async function enterInstitution(kind, id = null) {
   setInstKind(kind);
+  if (id) setSchoolId(id);
   if (schoolMembershipKnown) {
     // Darhol — eslangan holat bo'yicha
     if (currentSchool) renderMySchool(currentSchool);
@@ -8762,40 +8799,69 @@ async function enterInstitution(kind) {
   else renderPrivateSchoolStart();
 }
 
+// "Ta'lim muassasalari" papkasidan: muassasalarim ro'yxati va yangisini ochish
+function openInstitutionList(kind) {
+  setInstKind(kind);
+  return renderPrivateSchoolStart();
+}
+
 /*
-  Xususiy maktab — ikki yo'l:
-    🔑 Maktabga kirish — maktab allaqachon ochilgan: viloyat → maktab → kod
-       (kodni admindan so'raladi, bot ikkala tomonga tushuntiradi);
-    📝 Maktabni ro'yxatdan o'tkazish — viloyat → (shu viloyatdagi maktablar
-       ko'rinib turadi, o'ziniki bo'lsa qo'shiladi) → tuman → maktab ochish.
+  Xususiy maktab bo'limi: a'zo bo'lgan maktablarim (bosilsa — ichiga kiradi), o'zim ochib
+  chiqib ketganlarim (kodsiz qaytish) va yangi maktabni ro'yxatdan o'tkazish.
 */
 function renderPrivateSchoolStart() {
+  return renderWithCache(`my-schools-${instKind}`, () => api("/api/schools/mine"), drawPrivateSchoolStart, "#my-schools-page");
+}
+
+function drawPrivateSchoolStart({ schools }) {
+  const card = (school) => {
+    const role = school.role === "owner" ? (isTutor() ? "Repetitor" : "Maktab admini") : POSITION_TITLES[school.position] || "O'qituvchi";
+    return homeCard(
+      { school: ROLE_ICONS.privateSchool, course: ROLE_ICONS.course, club: ROLE_ICONS.club }[instKind],
+      `<span data-raw>${escapeHtml(school.name)}</span>${school.verified ? VERIFIED_BADGE : ""}`,
+      escapeHtml(school.joined ? `${role} · ${school.district}` : "Siz ochgan maktab · qaytish uchun bosing"),
+      `data-my-school="${Number(school.id)}"`
+    );
+  };
+  const joined = schools.some((school) => school.joined);
   showPage(`
     ${schoolPageHeader("Xususiy maktab", "back-folder")}
-    <div id="own-school-return"></div>
-    ${roleCard("school-register", "📝", "MAKTABNI RO'YXATDAN O'TKAZISH", "Maktabingizni platformada birinchi bo'lib oching")}
-    <div class="card" style="cursor:default;margin-top:12px">
-      <div class="card-icon">✉️</div>
-      <div class="card-body">
-        <h3 style="margin:0">O'qituvchimisiz?</h3>
-        <p style="margin:4px 0 0">Maktabga faqat admin qo'shadi: u sizga taklif havolasini yuboradi — havolani bosib, kodsiz qo'shilasiz.</p>
-      </div>
+    <div id="my-schools-page">
+      ${
+        schools.length
+          ? `<p class="section-label">${schools.length > 1 ? "MAKTABLARIM" : "MAKTABIM"}</p>
+             <div class="home-list" style="margin-bottom:20px">${schools.map(card).join("")}</div>`
+          : ""
+      }
+      ${roleCard(
+        "school-register",
+        "📝",
+        schools.length ? "YANGI MAKTAB OCHISH" : isTutor() ? "REPETITOR BO'LIB BOSHLASH" : "MAKTABNI RO'YXATDAN O'TKAZISH",
+        isTutor()
+          ? "O'quvchilar, dars jadvali, davomat va to'lovlar bitta joyda"
+          : schools.length ? "Yana bir maktabni ro'yxatdan o'tkazing" : "Maktabingizni platformada birinchi bo'lib oching"
+      )}
+      ${
+        joined || isTutor()
+          ? ""
+          : `<div class="card" style="cursor:default;margin-top:12px">
+              <div class="card-icon">✉️</div>
+              <div class="card-body">
+                <h3 style="margin:0">O'qituvchimisiz?</h3>
+                <p style="margin:4px 0 0">Maktabga faqat admin qo'shadi: u sizga taklif havolasini yuboradi — havolani bosib, kodsiz qo'shilasiz.</p>
+              </div>
+            </div>`
+      }
     </div>
   `);
 
-  // O'zi ochgan maktabdan chiqib ketgan admin — bir bosishda qaytadi
-  api("/api/schools/me")
-    .then(({ owned_school: owned }) => {
-      const holder = document.getElementById("own-school-return");
-      if (!owned || !holder) return;
-      holder.innerHTML = roleCard("own-school", "🏫", "MAKTABIMGA QAYTISH", `«${escapeHtml(owned.name)}» — siz ochgan maktab`);
-      holder.querySelector('[data-action="own-school"]').addEventListener(
-        "click",
-        guarded(() => renderOwnSchoolReturn(owned, renderPrivateSchoolStart))
-      );
-    })
-    .catch(() => {});
-
+  document.querySelectorAll("[data-my-school]").forEach((item) => {
+    const school = schools.find((row) => row.id === Number(item.dataset.mySchool));
+    item.addEventListener(
+      "click",
+      guarded(() => (school.joined ? enterInstitution(instKind, school.id) : renderOwnSchoolReturn(school, renderPrivateSchoolStart)))
+    );
+  });
   document.querySelector('[data-action="back-folder"]').addEventListener("click", renderSchoolFolder);
   document.querySelector('[data-action="school-register"]').addEventListener("click", guarded(() => renderCreateSchool()));
 }
@@ -9112,7 +9178,7 @@ function phoneFieldHtml(value = "", { birthDate = "" } = {}) {
     <label class="field-label" for="profile-birth-date">Tug'ilgan sanangiz <span class="required-mark">*</span></label>
     <input class="input" id="profile-birth-date" type="date" min="1930-01-01" max="${new Date().toISOString().slice(0, 10)}"
            value="${escapeHtml(birthDate || "")}" />
-    <p class="subtitle" style="margin:4px 0 0">🔒 Telefon va tug'ilgan sanani faqat maktab rahbariyati ko'radi.</p>`;
+    <p class="subtitle" style="margin:4px 0 0">🔒 Telefon va tug'ilgan sanani faqat ${isTutor() ? "o'zingiz ko'rasiz" : "maktab rahbariyati ko'radi"}.</p>`;
 }
 
 // Telefon va tug'ilgan sana — formadan o'qib, tekshiradi
@@ -9176,8 +9242,90 @@ function protectSchoolForm() {
   page.addEventListener("change", markUnsaved);
 }
 
+// Repetitorning dars shakli: onlayn, oflayn yoki ikkalasi
+function lessonFormatHtml(selected = "") {
+  return `
+    <label class="field-label">Qanday dars o'tasiz? <span class="required-mark">*</span></label>
+    <div class="choice-toggle" id="lesson-format" role="radiogroup" aria-label="Dars shakli">
+      ${[["online", "Onlayn"], ["offline", "Oflayn"], ["both", "Ikkalasi"]]
+        .map(([id, label]) => `<button type="button" role="radio" data-format="${id}" aria-checked="${id === selected}" class="${id === selected ? "active" : ""}">${label}</button>`)
+        .join("")}
+    </div>`;
+}
+
+function wireLessonFormat() {
+  const box = document.getElementById("lesson-format");
+  box?.addEventListener("click", (event) => {
+    const chosen = event.target.closest("[data-format]");
+    if (!chosen) return;
+    box.querySelectorAll("[data-format]").forEach((button) => {
+      button.classList.toggle("active", button === chosen);
+      button.setAttribute("aria-checked", String(button === chosen));
+    });
+    markUnsaved();
+  });
+}
+
+function readLessonFormatOrThrow() {
+  const format = document.querySelector("#lesson-format .active")?.dataset.format;
+  if (!format) throw new Error("Qanday dars o'tishingizni tanlang: onlayn, oflayn yoki ikkalasi");
+  return format;
+}
+
+// Repetitor bo'limini ochish: fan, dars shakli va aloqa — xodim va kodlarsiz
+async function renderCreateTutor() {
+  const nameFields = await profileNameFieldsHtml();
+  showPage(`
+    ${schoolPageHeader("Yangi kabinet", "back-start")}
+    ${nameFields}
+    <label class="field-label">Qaysi fanlardan dars berasiz? <span class="required-mark">*</span></label>
+    ${subjectChipsHtml()}
+    ${lessonFormatHtml()}
+    ${locationSelectsHtml()}
+    ${phoneFieldHtml()}
+    <label class="field-label" for="school-name-input">Kabinet nomi (ixtiyoriy)</label>
+    <input class="input" id="school-name-input" maxlength="200" placeholder="Bo'sh qolsa, ism-familiyangiz yoziladi" />
+    <button class="btn" id="create-school-button" style="margin-top:18px">Kabinetni ochish</button>
+  `);
+  protectSchoolForm();
+  wireSubjectChips();
+  wireLessonFormat();
+  document.querySelector('[data-action="back-start"]').addEventListener(
+    "click",
+    guarded(async () => {
+      if (await confirmLeave()) renderPrivateSchoolStart();
+    })
+  );
+  await wireLocationSelects({});
+  document.getElementById("create-school-button").addEventListener(
+    "click",
+    guarded(async () => {
+      const subjects = readSubjectsOrThrow();
+      const lessonFormat = readLessonFormatOrThrow();
+      const region = document.getElementById("place-region").value;
+      const district = document.getElementById("place-district").value;
+      if (!region) throw new Error("Viloyatni tanlang");
+      if (!district) throw new Error("Tumanni tanlang");
+      const staff = readStaffFieldsOrThrow();
+      await saveProfileName();
+      const fullName = ["profile-first-name", "profile-last-name"].map((id) => document.getElementById(id).value.trim()).join(" ");
+      const { school } = await api("/api/schools", {
+        method: "POST",
+        body: {
+          region, district, subjects, ...staff,
+          name: document.getElementById("school-name-input").value.trim() || fullName,
+          lesson_format: lessonFormat,
+        },
+      });
+      showToast("✅ Kabinet ochildi. Endi birinchi guruhni yarating");
+      renderMySchool(school);
+    })
+  );
+}
+
 // 📝 Maktabni ro'yxatdan o'tkazish — hammasi bitta formada
 async function renderCreateSchool() {
+  if (isTutor()) return renderCreateTutor();
   const nameFields = await profileNameFieldsHtml();
 
   showPage(`
@@ -9187,7 +9335,7 @@ async function renderCreateSchool() {
 
     <label class="field-label" for="school-name-input">Maktab nomi</label>
     <input class="input" id="school-name-input" placeholder="${
-      { school: "Masalan: Kelajak xususiy maktabi", course: "Masalan: Kelajak o'quv markazi", club: "Masalan: Yosh iste'dodlar to'garagi" }[instKind]
+      { school: "Masalan: Kelajak xususiy maktabi", course: "Masalan: Kelajak o'quv markazi" }[instKind]
     }" data-raw />
 
     <p class="section-label" style="margin-top:18px">MAKTAB ADMINI</p>
@@ -9226,7 +9374,10 @@ async function renderCreateSchool() {
         emptyText: "Hali maktab ochilmagan — birinchi bo'lib oching!",
         // Bosiladigani faqat o'z maktabi — unga qaytish
         onPick: async (school) => {
-          if (school.is_mine && (await confirmLeave())) renderOwnSchoolReturn(school, renderCreateSchool);
+          if (!school.is_mine || !(await confirmLeave())) return;
+          const { schools } = await api("/api/schools/mine");
+          if (schools.some((item) => item.id === school.id && item.joined)) await enterInstitution(instKind, school.id);
+          else renderOwnSchoolReturn(school, renderCreateSchool);
         },
       });
     },
@@ -9517,7 +9668,8 @@ function openSchoolTab(tab) {
 async function refreshSchoolInBackground(tab) {
   try {
     const { school } = await api("/api/schools/me");
-    if (!school) return;
+    // Javob kelguncha boshqa maktabga o'tilgan bo'lsa — bu ma'lumot endi kerak emas
+    if (!school || school.id !== currentSchool?.id) return;
     const changed = JSON.stringify(school) !== JSON.stringify(currentSchool);
     currentSchool = school;
     const stillHere = document.querySelector(`[data-school-tab="${tab}"]`);
@@ -9546,6 +9698,7 @@ function wireSchoolTab(tab) {
 function renderMySchool(school, { refresh = true } = {}) {
   // Kod boshqa turdagi muassasaniki bo'lishi mumkin — bo'lim muassasaning o'z turiga o'tadi
   setInstKind(school.kind);
+  setSchoolId(school.id);
   currentSchool = school;
   schoolMembershipKnown = true;
 
@@ -9554,7 +9707,7 @@ function renderMySchool(school, { refresh = true } = {}) {
       <div class="page-header">
         <button class="back-button" type="button" data-action="back-folder" style="margin:0">←</button>
         <div class="page-title-stack">
-          <small>${schoolRoleLabel(school)} · ${escapeHtml(school.district)}</small>
+          <small>${schoolRoleLabel(school)} · ${escapeHtml((isTutor() && LESSON_FORMATS[school.lesson_format]) || school.district)}</small>
           <h2>${escapeHtml(school.name)}${schoolNameBadgeHtml(school)}</h2>
         </div>
         <span class="page-brand is-compact"><img src="/img/chittak-icon.png" alt=""></span>
@@ -9605,20 +9758,22 @@ function renderMySchool(school, { refresh = true } = {}) {
 
       <p class="section-label" style="margin-top:22px">BO'LIMLAR</p>
       <div class="school-tiles">
-        ${schoolMenuItem("classes-mine", svgIcon("star"), "Mening sinflarim", '<i class="menu-count" data-count="mine">…</i>')}
-        ${schoolMenuItem("classes-all", svgIcon("layers"), "Barcha sinflar", '<i class="menu-count" data-count="all">…</i>')}
-        ${schoolMenuItem("groups", svgIcon("users"), "Fan guruhlari", '<i class="menu-count" data-count="groups">…</i>')}
+        ${isSoloTutor(school)
+          ? schoolMenuItem("classes-all", svgIcon("users"), "Guruhlarim", '<i class="menu-count" data-count="all">…</i>')
+          : schoolMenuItem("classes-mine", svgIcon("star"), "Mening sinflarim", '<i class="menu-count" data-count="mine">…</i>')
+            + schoolMenuItem("classes-all", svgIcon("layers"), "Barcha sinflar", '<i class="menu-count" data-count="all">…</i>')
+            + schoolMenuItem("groups", svgIcon("users"), "Fan guruhlari", '<i class="menu-count" data-count="groups">…</i>')}
         <span id="school-schedule-tile" style="display:contents">${schoolScheduleTileHtml(schoolOverviewCache)}</span>
-        ${schoolMenuItem("announcements", svgIcon("megaphone"), "E'lonlar", "Maktab va sinflar")}
+        ${schoolMenuItem("announcements", svgIcon("megaphone"), "E'lonlar", isTutor() ? "O'quvchi va ota-onalarga" : "Maktab va sinflar")}
         <span id="school-payments-tile" style="display:contents">${schoolPaymentsTileHtml(schoolOverviewCache)}</span>
         ${isLeader(school) ? schoolMenuItem("results", svgIcon("chart"), "Test natijalari", "Sinflar bo'yicha", "wide") : ""}
         <span id="school-unassigned-tile" style="display:contents">${schoolUnassignedTileHtml(schoolOverviewCache)}</span>
         ${school.dorm ? schoolMenuItem("dorm", svgIcon("house"), "Yotoqxona", "Xonalar va kechki yo'qlama", "wide") : ""}
-        ${instKind === "course" && school.can_see_all_payments
-          ? schoolMenuItem("leads", svgIcon("target"), "Lidlar", "Yangi mijozlar va sinov darsi", "wide")
-            + schoolMenuItem("finance", svgIcon("chart"), "Moliya", "Kirim, ish haqi, xarajat va foyda", "wide") : ""}
-        ${isLeader(school) ? schoolMenuItem("branches", svgIcon("layers"), "Filiallar", "Manzillar bo'yicha solishtirish", "wide") : ""}
-        ${schoolMenuItem("teachers", svgIcon("users"), "Xodimlar", `${school.members.length} ta xodim`, "wide")}
+        ${isCenterBoard(school)
+          ? schoolMenuItem("leads", svgIcon("target"), "Lidlar", isTutor() ? "Yangi o'quvchilar va sinov darsi" : "Yangi mijozlar va sinov darsi", "wide")
+            + schoolMenuItem("finance", svgIcon("chart"), "Moliya", isSoloTutor(school) ? "Kirim, xarajat va sof foyda" : "Kirim, ish haqi, xarajat va foyda", "wide") : ""}
+        ${isLeader(school) && !isSoloTutor(school) ? schoolMenuItem("branches", svgIcon("layers"), "Filiallar", "Manzillar bo'yicha solishtirish", "wide") : ""}
+        ${isSoloTutor(school) ? "" : schoolMenuItem("teachers", svgIcon("users"), "Xodimlar", `${school.members.length} ta xodim`, "wide")}
       </div>
       <div id="school-announcements">${schoolAnnouncementsHtml(schoolOverviewCache)}</div>
       <div id="school-chart">${schoolChartHtml(schoolOverviewCache)}</div>
@@ -10309,6 +10464,8 @@ async function renderFinance(month = financeMonth) {
   lastFinance = data;
   const isCurrent = data.month >= localMonthKey();
   const salaryCost = data.income - data.other_expenses - data.profit;
+  // Yakka repetitor o'ziga ish haqi yozmaydi (oldin yozilgan bo'lsa, ko'rinib turadi)
+  const withSalary = !isSoloTutor() || salaryCost > 0 || data.salaries.some((row) => row.mode);
   const shortLabel = (key) => CM_SHORT_MONTHS[Number(key.slice(5)) - 1];
   const maxBar = Math.max(1, ...data.history.flatMap((row) => [row.income, row.costs]));
   const expenseTotal = data.expenses_by_category.reduce((sum, row) => sum + row.amount, 0);
@@ -10373,8 +10530,8 @@ async function renderFinance(month = financeMonth) {
 
       <section class="ledger">
         <div class="ledger-row"><span>O'qish to'lovlari</span><b>${formatNumber(data.income)}</b></div>
-        <div class="ledger-row is-minus"><span>Ish haqi</span><b>${formatNumber(salaryCost)}</b></div>
-        <div class="ledger-row is-minus"><span>Boshqa xarajatlar</span><b>${formatNumber(data.other_expenses)}</b></div>
+        ${withSalary ? `<div class="ledger-row is-minus"><span>Ish haqi</span><b>${formatNumber(salaryCost)}</b></div>` : ""}
+        <div class="ledger-row is-minus"><span>${withSalary ? "Boshqa xarajatlar" : "Xarajatlar"}</span><b>${formatNumber(data.other_expenses)}</b></div>
         <div class="ledger-total ${data.profit < 0 ? "is-loss" : "is-gain"}">
           <span>${data.profit < 0 ? "Zarar" : "Sof foyda"}</span>
           <b>${formatNumber(Math.abs(data.profit))}<em>so'm</em></b>
@@ -10410,7 +10567,7 @@ async function renderFinance(month = financeMonth) {
           : ""
       }
 
-      <section class="cm-card">
+      <section class="cm-card" ${withSalary ? "" : "hidden"}>
         <div class="cm-card-head"><h3>Ish haqi</h3><span>${money(data.salary_accrued)}</span></div>
         <div class="pay-people">${salaryRows || `<p class="cm-empty">Xodim yo'q.</p>`}</div>
         ${data.can_edit ? `<p class="cm-hint">Xodimni bosing: oylik summa yoki o'z guruhlaridan tushgan to'lovning foizini belgilang.</p>` : ""}
@@ -10513,7 +10670,7 @@ function openExpenseSheet(data) {
     <h3 style="margin:0 0 12px">Yangi xarajat</h3>
     <label class="field-label" for="expense-category">Turi</label>
     <select class="input" id="expense-category">
-      ${data.categories.map((item) => `<option value="${item.key}" ${item.key === "rent" ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+      ${data.categories.filter((item) => item.key !== "salary" || !isSoloTutor()).map((item) => `<option value="${item.key}" ${item.key === "rent" ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
     </select>
     <div id="expense-staff-box" hidden>
       <label class="field-label" for="expense-staff">Kimga</label>
@@ -13871,8 +14028,10 @@ async function renderDormCheckForm(room, date = null) {
 }
 
 async function loadSchoolOverview() {
+  const askedFor = schoolId;
   try {
     const overview = await api("/api/schools/overview");
+    if (askedFor !== schoolId) return; // javob kelguncha boshqa maktabga o'tilgan
     schoolOverviewCache = overview;
     const page = document.querySelector('[data-school-tab="school"]');
     if (!page || !currentSchool) return;
@@ -13896,14 +14055,14 @@ async function loadSchoolOverview() {
 }
 
 function schoolRoleLabel(school) {
-  if (school.my_role === "owner") return "Admin";
+  if (school.my_role === "owner") return isTutor() ? "Repetitor" : "Admin";
   return POSITION_TITLES[school.my_position] || "O'qituvchi";
 }
 
 // Maktab bosh kartasi: katta raqam — bugungi davomat, ostida o'quvchi, sinf va qarzdor/dars soni
-// O'quv markazda rahbariyat va moliyachi bosh sahifada «o'quvchi yo'li»ni ko'radi
+// O'quv markaz va repetitorda rahbariyat va moliyachi bosh sahifada «o'quvchi yo'li»ni ko'radi
 function isCenterBoard(school) {
-  return instKind === "course" && Boolean(school?.can_see_all_payments);
+  return ["course", "club"].includes(instKind) && Boolean(school?.can_see_all_payments);
 }
 
 // Oxirgi 30 kun: har kuni kelgan o'quvchilar soni — chiziqli grafik (davomat olingan kunlar)
@@ -16918,7 +17077,7 @@ function renderSchoolClasses(school, scope = "mine") {
 
   showPage(`
     <div data-school-tab="classes-${scope}">
-      ${schoolSubHeader(mine ? "Mening sinflarim" : "Barcha sinflar")}
+      ${schoolSubHeader(mine ? "Mening sinflarim" : isSoloTutor(school) ? "Guruhlarim" : "Barcha sinflar")}
       ${
         !mine && school.can_create_classes
           ? `<button class="btn" id="create-class-button" style="margin:0 0 12px">+ Sinf yaratish</button>`
@@ -16927,7 +17086,9 @@ function renderSchoolClasses(school, scope = "mine") {
       <p class="subtitle" style="margin:0">${
         mine
           ? "Kuratori siz bo'lgan va darsga kiradigan sinflaringiz (dars jadvalidan)."
-          : "Maktabdagi barcha sinflar. ⭐ — siz kurator bo'lgan sinf."
+          : isSoloTutor(school)
+            ? "Yakka o'quvchi uchun ham alohida guruh oching: davomat va to'lov shu guruhda yuritiladi."
+            : "Maktabdagi barcha sinflar. ⭐ — siz kurator bo'lgan sinf."
       }</p>
       <div id="my-classes" style="margin-top:14px"><p class="subtitle" style="margin:6px 0 0">⏳ Yuklanmoqda...</p></div>
     </div>
@@ -17056,13 +17217,18 @@ function renderSchoolProfile(school) {
         ${memberAvatarHtml(me, 52)}
         <div class="card-body" style="width:100%">
           <h3 style="margin:0">${escapeHtml(me ? me.name : "")}</h3>
-          <p style="margin:6px 0 0">${roleBadge(school.my_role, school.my_position) || `<span class="badge badge-blue">O'qituvchi</span>`}</p>
+          <p style="margin:6px 0 0">${
+            isTutor() && isOwner(school)
+              ? `<span class="badge badge-purple">Repetitor</span>`
+              : roleBadge(school.my_role, school.my_position) || `<span class="badge badge-blue">O'qituvchi</span>`
+          }</p>
         </div>
       </div>
 
       <div class="panel profile-facts">
         <div class="row-between"><span class="subtitle" style="margin:0">Maktab</span><b>${escapeHtml(school.name)}</b></div>
-        <div class="row-between"><span class="subtitle" style="margin:0">${isOwner(school) ? "Lavozim" : "Fanlar"}</span><b>${isOwner(school) ? "Maktab admini" : subjectsText(school.my_subjects)}</b></div>
+        <div class="row-between"><span class="subtitle" style="margin:0">${isOwner(school) && !isTutor() ? "Lavozim" : "Fanlar"}</span><b>${isOwner(school) && !isTutor() ? "Maktab admini" : subjectsText(school.my_subjects)}</b></div>
+        ${isTutor() ? `<div class="row-between"><span class="subtitle" style="margin:0">Dars shakli</span><b>${LESSON_FORMATS[school.lesson_format] || "⚠️ Tanlanmagan"}</b></div>` : ""}
         <div class="row-between"><span class="subtitle" style="margin:0">Telefon</span><b>${school.my_phone ? escapeHtml(formatPhone(school.my_phone)) : "⚠️ Kiritilmagan"}</b></div>
         <div class="row-between"><span class="subtitle" style="margin:0">Tug'ilgan sana</span><b>${school.my_birth_date ? formatDate(school.my_birth_date) : "⚠️ Kiritilmagan"}</b></div>
         <div class="row-between"><span class="subtitle" style="margin:0">Joylashuv</span><b>${escapeHtml(school.district)}</b></div>
@@ -17084,14 +17250,14 @@ function renderSchoolProfile(school) {
              <div class="card" style="cursor:default">
                <div class="card-body" style="width:100%">
                  ${copyCodeChip(school.code)}
-                 <p class="subtitle" style="margin:8px 0 0">Kodni faqat siz ko'rasiz. Maktabdan chiqishda shu kod so'raladi. Bosing — nusxalanadi.</p>
+                 <p class="subtitle" style="margin:8px 0 0">Kodni faqat siz ko'rasiz. Maktab${isSoloTutor(school) ? "ni o'chirishda" : "dan chiqishda"} shu kod so'raladi. Bosing — nusxalanadi.</p>
                </div>
              </div>`
           : ""
       }
 
       <button class="btn" id="edit-school-profile" style="margin-top:20px">✏️ Profilni tahrirlash</button>
-      <button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>
+      ${isSoloTutor(school) ? "" : `<button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>`}
       ${
         !isOwner(school)
           ? ""
@@ -17128,8 +17294,8 @@ function renderSchoolProfile(school) {
           // Xodim maktab kodini ko'rmaydi — shuning uchun faqat tasdiqlash so'raladi
           if (!(await askConfirm(`"${school.name}" maktabidan chiqasizmi?`))) return;
           await api("/api/schools/me/leave", { method: "POST" });
-          currentSchool = null;
-          schoolMembershipKnown = true;
+          schoolId = null;
+          forgetSchoolData();
           showToast("Maktabdan chiqdingiz");
           renderPrivateSchoolStart();
         })
@@ -17191,16 +17357,18 @@ async function renderSchoolProfileEdit(school) {
     ${nameFields}
     ${phoneFieldHtml(school.my_phone || "", { birthDate: school.my_birth_date })}
     ${
-      isOwner(school)
+      isOwner(school) && !isTutor()
         ? ""
         : `<label class="field-label">Qaysi fanlardan dars berasiz? <span class="required-mark">*</span></label>
            ${subjectChipsHtml(school.my_subjects)}`
     }
+    ${isTutor() && isOwner(school) ? lessonFormatHtml(school.lesson_format || "") : ""}
     <button class="btn" id="save-school-profile" style="margin-top:18px">💾 Saqlash</button>
   `);
 
   protectSchoolForm();
-  if (!isOwner(school)) wireSubjectChips();
+  if (!isOwner(school) || isTutor()) wireSubjectChips();
+  wireLessonFormat();
   document.querySelector('[data-action="back-school"]').addEventListener(
     "click",
     guarded(async () => {
@@ -17211,8 +17379,9 @@ async function renderSchoolProfileEdit(school) {
   document.getElementById("save-school-profile").addEventListener(
     "click",
     guarded(async () => {
-      const subjects = isOwner(school) ? [] : readSubjectsOrThrow();
+      const subjects = isOwner(school) && !isTutor() ? [] : readSubjectsOrThrow();
       const staff = readStaffFieldsOrThrow();
+      if (isTutor() && isOwner(school)) staff.lesson_format = readLessonFormatOrThrow();
 
       await saveProfileName();
       const { school: updated } = await api("/api/schools/me/profile", { method: "PUT", body: { subjects, ...staff } });
@@ -17266,8 +17435,8 @@ function renderLeaveSchool(school) {
       if (!(await askConfirm(question))) return;
 
       await api("/api/schools/leave", { method: "POST", body: { code, successor_user_id: successorId } });
-      currentSchool = null;
-      schoolMembershipKnown = true;
+      schoolId = null;
+      forgetSchoolData();
       showToast("Maktabdan chiqdingiz");
       renderPrivateSchoolStart();
     })
@@ -17390,7 +17559,7 @@ async function refreshHomeInBackground() {
     Umumiy      — kutilayotgan ishlar, davr bo'yicha o'sish, daromad, reytinglar
     To'lovlar   — karta to'lovlarini tasdiqlash, pul yechish, xaridlar tarixi
     Odamlar     — foydalanuvchini topish, token berish, xabar yozish
-    Muassasalar — barcha maktab/kurs/to'garaklar
+    Muassasalar — barcha maktab, o'quv markaz va repetitorlar
     Promo       — promo kodlar
     Tizim       — zaxira nusxa
 */
@@ -18196,12 +18365,12 @@ async function adminSchoolsView() {
 
   return {
     html: `
-      ${adminHint("Platformadagi barcha xususiy maktab, o'quv markazi va to'garaklar. Asoschi ismini bossangiz — uning kartochkasi ochiladi.")}
+      ${adminHint("Platformadagi barcha xususiy maktab, o'quv markazi va repetitorlar. Asoschi ismini bossangiz — uning kartochkasi ochiladi.")}
       ${adminHint(`«✓ Tasdiqlash» — haqiqiy muassasaga ${VERIFIED_BADGE} belgisi: ro'yxatdan o'tish va qo'shilishdagi qidiruvda u tepada va belgi bilan turadi. Tasdiqlangan: <b>${schools.filter((s) => s.verified).length}</b> ta.`)}
       <div class="stats-grid">
         <div class="stat-tile">🏫<span class="stat-value">${byKind.school || 0}</span>Maktab</div>
         <div class="stat-tile">📘<span class="stat-value">${byKind.course || 0}</span>O'quv markazi</div>
-        <div class="stat-tile">🎨<span class="stat-value">${byKind.club || 0}</span>To'garak</div>
+        <div class="stat-tile">🧑‍🏫<span class="stat-value">${byKind.club || 0}</span>Repetitor</div>
         <div class="stat-tile">🎒<span class="stat-value">${formatNumber(totals.students)}</span>O'quvchi</div>
       </div>
       <form id="admin-school-search" class="admin-search">
@@ -18461,7 +18630,7 @@ async function adminSystemView() {
           <p style="margin:6px 0"><b>📊 Umumiy</b> — kutayotgan ishlar, bugun/hafta/oy bo'yicha o'sish, daromad va reytinglar.</p>
           <p style="margin:6px 0"><b>💳 To'lovlar</b> — karta to'lovlarini tasdiqlash, pul yechish so'rovlari, barcha xaridlar tarixi. Qizil raqam — nechta ish kutayotgani.</p>
           <p style="margin:6px 0"><b>👥 Odamlar</b> — istalgan foydalanuvchini topish; o'qituvchiga token berish yoki ayirish; bot orqali xabar yozish.</p>
-          <p style="margin:6px 0"><b>🏫 Muassasalar</b> — barcha maktab, o'quv markazi va to'garaklar: qayerda, kimniki, nechta o'quvchi.</p>
+          <p style="margin:6px 0"><b>🏫 Muassasalar</b> — barcha maktab, o'quv markazi va repetitorlar: qayerda, kimniki, nechta o'quvchi.</p>
           <p style="margin:6px 0"><b>📢 E'lon</b> — o'qituvchilar, xodimlar yoki hammaga bot orqali xabar. Avval o'zingizga sinab ko'ring.</p>
           <p style="margin:6px 0"><b>💰 Narxlar</b> — pullik testlarda muallif va platforma foizi (umumiy va har muallifga alohida), o'qituvchilar uchun Chittak Pro narxlari, test e'loni narxi va muassasalar uchun ✓ tasdiq belgisi narxi.</p>
           <p style="margin:6px 0"><b>🎁 Promo</b> — o'qituvchilarga bepul token beruvchi kodlar.</p>
@@ -18821,7 +18990,7 @@ async function adminBroadcastView() {
       const notes = {
         all: "Botga kirgan har bir odam: o'quvchilar ham, o'qituvchilar ham.",
         teachers: "O'qituvchi sifatida ro'yxatdan o'tganlar.",
-        school_staff: "Hozir biror maktab, o'quv markazi yoki to'garakda ishlayotgan xodimlar.",
+        school_staff: "Hozir biror maktab yoki o'quv markazida ishlayotgan xodimlar va repetitorlar.",
         school_leaders: "Muassasa asoschilari, direktorlar va zam direktorlar.",
       };
       const refresh = () => {
@@ -21960,9 +22129,9 @@ function teacherWelcomeSteps(state, subjects) {
     add("📷", "Qog'oz test va titul skaneri", "Offline test yarating, titulni chop eting va telefonda tekshiring", newTest);
   if (goals.includes("ai")) add("✨", "AI ustozni sinab ko'ring", "Esse va yozma ishlarni tekshiradi", HOME_ACTIONS["ai-advisor"]);
   if (goals.includes("sell")) add("💰", "Do'koningizni oching", "Pullik testlar Test bozorida sotiladi", HOME_ACTIONS["my-shop"]);
-  if (goals.includes("school") || ["private", "center"].includes(state.workplace)) {
-    const kind = state.workplace === "center" ? "course" : "school";
-    add("🏫", kind === "course" ? "O'quv markazingizni qo'shing" : "Maktabingizni qo'shing", "Guruhlar, davomat va to'lovlar", () =>
+  if (goals.includes("school") || ["private", "center", "tutor"].includes(state.workplace)) {
+    const kind = { center: "course", tutor: "club" }[state.workplace] || "school";
+    add("🏫", { course: "O'quv markazingizni qo'shing", club: "Repetitor kabinetingizni oching" }[kind] || "Maktabingizni qo'shing", "Guruhlar, davomat va to'lovlar", () =>
       withChannelGate(() => enterInstitution(kind))
     );
   }
@@ -22239,32 +22408,43 @@ async function openProOffer(reason = "essay") {
   );
 }
 
-// Bosh sahifadagi «Pul hisobi» qatori — balans, karta va pul amallari (tugmalar id'si avvalgidek)
-function balanceRowHtml(stats) {
-  const canSell = Boolean(stats.payment_providers?.length);
-  const card = stats.card ? `Karta: ${escapeHtml(stats.card.number)}` : "Pul yechish uchun karta kiritilmagan";
+// «Moliya» tepasidagi balans: summa va pul amallari bitta joyda (to'ldirish, yechish)
+function balanceCardHtml(stats, balance) {
+  const canTopUp = Boolean(stats.payment_providers?.length);
+  const actions = [
+    canTopUp ? `<button class="btn" id="topup-button" type="button">➕ To'ldirish</button>` : "",
+    balance > 0 ? `<button class="btn fin-withdraw" id="withdraw-button" type="button">💸 Yechish</button>` : "",
+  ].join("");
   return `
-    <div class="t-row">
+    <section class="shop-revenue">
+      <small>Balans</small>
+      <div class="shop-revenue-sum"><b>${formatNumber(balance)}</b><span>so'm</span></div>
+      <p class="fin-note">AI ustoz, Pro, token va AI esse tekshiruvi shu balansdan to'lanadi.</p>
+      ${actions ? `<div class="fin-actions">${actions}</div>` : ""}
+    </section>`;
+}
+
+// «Moliya»dagi karta qatori: raqamning faqat oxirgi 4 xonasi ko'rinadi
+function cardRowHtml(stats) {
+  const lastDigits = String(stats.card?.number || "").replace(/\D/g, "").slice(-4);
+  return `
+    <button class="t-list-item" id="card-settings-button" type="button">
       <span class="t-row-icon">💳</span>
-      <div class="t-row-body">
-        <b>Pul hisobi · ${formatNumber(stats.balance || 0)} so'm</b>
-        <small>${
-          canSell
-            ? `Pullik testlardan tushadi${stats.commission_percent ? ` (platforma ulushi ${stats.commission_percent}%)` : ""}. `
-            : ""
-        }AI ustoz, Pro, tokenlar va testdagi AI esse tekshiruvi (har esse ${formatNumber(stats.pro_essay_price || 500)} so'm, Pro'da) shundan to'lanadi. ${card}.</small>
-        <div class="t-row-actions">
-          ${canSell ? `<button class="btn btn-ghost" id="topup-button" type="button">➕ To'ldirish</button>` : ""}
-          ${stats.balance > 0 ? `<button class="btn btn-ghost" id="withdraw-button" type="button">💸 Yechish</button>` : ""}
-          <button class="btn btn-ghost" id="card-settings-button" type="button">${stats.card ? "✏️ Karta" : "+ Karta qo'shish"}</button>
-          ${
-            stats.pending_payments
-              ? `<button class="btn btn-ghost" id="test-payments-button" type="button">🧾 Eski cheklar (${stats.pending_payments})</button>`
-              : ""
-          }
-        </div>
-      </div>
-    </div>`;
+      <span class="t-row-body">
+        <b>${stats.card ? "Kartam" : "Karta qo'shish"}</b>
+        <small>${stats.card ? `•••• ${escapeHtml(lastDigits)}` : "Karta hali kiritilmagan"}</small>
+      </span>
+      <span class="home-chevron" aria-hidden="true">›</span>
+    </button>
+    ${
+      stats.pending_payments
+        ? `<button class="t-list-item" id="test-payments-button" type="button">
+            <span class="t-row-icon">🧾</span>
+            <span class="t-row-body"><b>Eski cheklar</b><small>${stats.pending_payments} ta chek tasdiq kutmoqda</small></span>
+            <span class="home-chevron" aria-hidden="true">›</span>
+          </button>`
+        : ""
+    }`;
 }
 
 // Bosh sahifadagi «Oxirgi testlar»: 3 ta eng yangi test; test yo'q bo'lsa — qanday boshlash haqida qisqa yo'l-yo'riq
@@ -22350,16 +22530,6 @@ function drawTeacherDashboard(me, stats, tests) {
     <div id="teacher-places">${homePlacesHtml(homeData)}</div>
     <div class="teacher-home-grid">
       <section class="teacher-home-main">${recentTestsHtml(tests)}</section>
-      ${
-        stats.referral
-          ? `<section class="teacher-home-side">
-        <div class="t-section-head"><h3 class="t-section-title">Hisob</h3></div>
-        <div class="t-list">
-          ${accountRowsHtml(stats, { balance: false, pro: false })}
-        </div>
-      </section>`
-          : ""
-      }
     </div>
     </div>
   `);
@@ -22373,7 +22543,6 @@ function drawTeacherDashboard(me, stats, tests) {
     "click",
     guarded(() => renderEditName(me, renderTeacherDashboard))
   );
-  wireAccountRows(stats, renderTeacherDashboard);
   wireProHome(stats, renderTeacherDashboard);
   wireTeacherPlaces();
   document.getElementById("new-test-button").addEventListener("click", () => renderNewTestKindChoice());
@@ -22456,7 +22625,7 @@ function wireTeacherPlaces() {
     "click",
     guarded(async (event) => {
       const place = event.target.closest("[data-home-place]");
-      if (place) await enterInstitution(place.dataset.homePlace);
+      if (place) await enterInstitution(place.dataset.homePlace, Number(place.dataset.homeSchool));
     })
   );
   if (homeData) return;
@@ -22469,7 +22638,7 @@ function wireTeacherPlaces() {
     .catch(() => {});
 }
 
-// «Hisob» qatorlari (pul hisobi, Pro/token, taklif) tugmalari — bosh sahifada ham, «Moliya»da ham
+// «Hisob» qatorlari (pul hisobi, Pro/token, taklif) tugmalari — «Moliya»da
 function wireAccountRows(stats, onCardSaved) {
   document.getElementById("withdraw-button")?.addEventListener("click", guarded(renderWithdrawalForm));
   document.getElementById("topup-button")?.addEventListener("click", () => openBalanceTopUpSheet(stats.payment_providers));
@@ -22487,10 +22656,10 @@ function wireAccountRows(stats, onCardSaved) {
   );
 }
 
-// «Hisob» qatorlari: bosh sahifada — Pro va taklif (pul hisobi Moliyada), Moliyada — pul hisobi va taklif (Pro'siz)
-function accountRowsHtml(stats, { balance = true, pro = true } = {}) {
+// «Moliya»dagi karta va taklif qatorlari (taklif faqat shu yerda, bosh sahifada yo'q)
+function accountRowsHtml(stats, { pro = true } = {}) {
   return `
-    ${balance ? balanceRowHtml(stats) : ""}
+    ${cardRowHtml(stats)}
     ${pro ? proCardHtml(stats) : ""}
     ${stats.referral ? referralCardHtml(stats.referral) : ""}`;
 }
@@ -22500,62 +22669,61 @@ function accountRowsHtml(stats, { balance = true, pro = true } = {}) {
 async function renderTeacherFinance() {
   testForClass = null;
   const [stats, money] = await Promise.all([api("/api/teacher/stats"), api("/api/teacher/finance")]);
-  const incomeCard = (icon, title, data, id = "") => `
-    <div class="t-row"${id ? ` id="${id}" role="button" style="cursor:pointer"` : ""}>
+  const row = ({ id, icon, title, note, sum }) => `
+    <button class="t-list-item" id="${id}" type="button">
       <span class="t-row-icon">${icon}</span>
-      <div class="t-row-body">
-        <b>${title} · ${formatNumber(data.total.sum)} so'm</b>
-        <small>${escapeHtml(money.month_label)}: ${formatNumber(data.month.sum)} so'm (${data.month.count} ta) · jami ${data.total.count} ta sotuv</small>
-      </div>
-      ${id ? `<span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>` : ""}
-    </div>`;
-  const historyLabel = { test: "Pullik test", bundle: "Do'kon" };
-  // Pro obuna to'lovlari Moliyada ko'rsatilmaydi (Pro bosh sahifada)
-  const history = (money.history || []).filter((item) => item.kind !== "subscription");
+      <span class="t-row-body"><b>${title}</b><small>${note}</small></span>
+      ${sum === undefined ? "" : `<b class="fin-sum">${formatNumber(sum)} so'm</b>`}
+      <span class="home-chevron" aria-hidden="true">›</span>
+    </button>`;
+  const incomeRow = (id, icon, title, data) =>
+    row({
+      id,
+      icon,
+      title,
+      sum: data.total.sum,
+      note: data.total.count
+        ? `${data.total.count} ta sotuv · <span class="fin-nowrap">${escapeHtml(money.month_label)}: ${formatNumber(data.month.sum)} so'm</span>`
+        : "Hali sotuv yo'q",
+    });
+  const topups = money.topups || { count: 0, sum: 0, items: [] };
+  // Balansga kirgan pullar bitta ro'yxatda: sotuvlar va o'zi to'ldirganlari. Pro to'lovi bu yerda emas (bosh sahifada)
+  const history = [
+    ...(money.history || []).filter((item) => item.kind !== "subscription"),
+    ...topups.items.map((item) => ({ ...item, kind: "topup" })),
+  ]
+    .sort((first, second) => String(second.at || "").localeCompare(String(first.at || "")))
+    .slice(0, 20);
   showPage(`
     ${pageHeader("Moliya")}
-    <section class="shop-revenue">
-      <small>Balans</small>
-      <div class="shop-revenue-sum"><b>${formatNumber(money.balance || 0)}</b><span>so'm</span></div>
-      <div class="shop-revenue-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-        <div><b>${formatNumber(money.tests.month.sum)}</b><small>testlar, ${escapeHtml(money.month_label)}</small></div>
-        <div><b>${formatNumber(money.bundles.month.sum)}</b><small>do'kon, ${escapeHtml(money.month_label)}</small></div>
-      </div>
-    </section>
-    <p class="section-label" style="margin:16px 0 4px">TUSHUMLAR</p>
-    <p class="subtitle" style="margin:0 0 8px">Hammasi bitta balansga tushadi. Xarajatlar (AI esse va h.k.) ham shu balansdan yechiladi.</p>
-    <div class="t-list">
-      ${incomeCard("📝", "Pullik testlar", money.tests, "finance-tests-row")}
-      ${incomeCard("🏷", "Do'kondan kelgan pullar", money.bundles, "finance-bundles-row")}
-      <div class="t-row" id="finance-topups-row" role="button" style="cursor:pointer">
-        <span class="t-row-icon">💳</span>
-        <div class="t-row-body">
-          <b>O'z pul hisobim · ${formatNumber(money.topups?.sum || 0)} so'm</b>
-          <small>Karta orqali balansni to'ldirish · ${money.topups?.count || 0} marta</small>
-        </div>
-        <span class="home-chevron" aria-hidden="true" style="align-self:center">›</span>
-      </div>
+    ${balanceCardHtml(stats, money.balance || 0)}
+    <p class="section-label" style="margin:20px 0 8px">BALANSGA TUSHGAN PULLAR</p>
+    <div class="t-list fin-list">
+      ${incomeRow("finance-tests-row", "📝", "Pullik testlar", money.tests)}
+      ${incomeRow("finance-bundles-row", "🏷", "Do'kon", money.bundles)}
+      ${row({
+        id: "finance-topups-row",
+        icon: "➕",
+        title: "O'zim to'ldirganim",
+        sum: topups.sum,
+        note: topups.count ? `${topups.count} marta` : "Hali to'ldirilmagan",
+      })}
+      ${row({
+        id: "finance-history-row",
+        icon: "🧾",
+        title: "So'nggi tushumlar",
+        note: history.length
+          ? `Oxirgisi: +${formatNumber(history[0].amount)} so'm · ${formatDateTime(history[0].at)}`
+          : "Hali tushum yo'q",
+      })}
     </div>
-    <p class="section-label" style="margin:16px 0 8px">HISOB</p>
-    <div class="t-list">${accountRowsHtml(stats, { pro: false })}</div>
-    <p class="section-label" style="margin:16px 0 8px">SO'NGGI HARAKATLAR</p>
-    <div class="t-list">
-      ${
-        history.length
-          ? history
-              .map(
-                (item) => `
-                  <div class="t-row">
-                    <div class="t-row-body">
-                      <b>${item.amount >= 0 ? "+" : "−"}${formatNumber(Math.abs(item.amount))} so'm · ${historyLabel[item.kind] || ""}</b>
-                      <small>${escapeHtml(item.title || "")} · ${formatDateTime(item.at)}</small>
-                    </div>
-                  </div>`
-              )
-              .join("")
-          : `<div class="t-row"><div class="t-row-body"><small>Hali tushum yo'q — pullik test yoki do'kondagi to'plam sotilganda shu yerda ko'rinadi.</small></div></div>`
-      }
-    </div>
+    ${
+      stats.commission_percent
+        ? `<p class="subtitle" style="margin:8px 4px 0">Sotuv summalari platforma ulushi ayirilgan holda ko'rsatiladi (pullik testlarda ${stats.commission_percent}%).</p>`
+        : ""
+    }
+    <p class="section-label" style="margin:20px 0 8px">KARTA VA TAKLIF</p>
+    <div class="t-list fin-list">${accountRowsHtml(stats, { pro: false })}</div>
   `);
   wireTeacherChrome("finance");
   wireAccountRows(stats, renderTeacherFinance);
@@ -22563,9 +22731,38 @@ async function renderTeacherFinance() {
     openIncomeSources({ icon: "📝", title: "Pullik testlar", data: money.tests, rows: money.tests.by_test || [], key: "test_id", empty: "Hali pullik test sotilmagan." })
   );
   document.getElementById("finance-bundles-row")?.addEventListener("click", () =>
-    openIncomeSources({ icon: "🏷", title: "Do'kondan kelgan pullar", data: money.bundles, rows: money.bundles.by_bundle || [], key: "bundle_id", empty: "Do'kondagi to'plamlar hali sotilmagan." })
+    openIncomeSources({ icon: "🏷", title: "Do'kon", data: money.bundles, rows: money.bundles.by_bundle || [], key: "bundle_id", empty: "Do'kondagi to'plamlar hali sotilmagan." })
   );
-  document.getElementById("finance-topups-row")?.addEventListener("click", () => openBalanceTopups(money.topups || { count: 0, sum: 0, items: [] }));
+  document.getElementById("finance-topups-row")?.addEventListener("click", () => openBalanceTopups(topups));
+  document.getElementById("finance-history-row")?.addEventListener("click", () => openIncomeHistory(history));
+}
+
+// «So'nggi tushumlar»: sotuvlar va balans to'ldirishlar bitta ro'yxatda, eng yangisi tepada
+function openIncomeHistory(history) {
+  const labels = { test: "Pullik test", bundle: "Do'kon", topup: "Balans to'ldirildi" };
+  openSheet(`
+    <h3 style="margin:0 0 4px">🧾 So'nggi tushumlar</h3>
+    <p class="subtitle" style="margin:0 0 10px">Pullik testlar, do'kon va o'zingiz to'ldirganlaringiz</p>
+    <div class="t-list">
+      ${
+        history.length
+          ? history
+              .map(
+                (item) => `
+                  <div class="t-row fin-history">
+                    <div class="t-row-body">
+                      <b>${escapeHtml(item.title || labels[item.kind] || "")}</b>
+                      <small>${item.title ? `${labels[item.kind] || ""} · ` : ""}${formatDateTime(item.at)}</small>
+                    </div>
+                    <b class="fin-sum is-in">+${formatNumber(item.amount)} so'm</b>
+                  </div>`
+              )
+              .join("")
+          : `<div class="t-row"><div class="t-row-body"><small>Hali tushum yo'q. Pullik test yoki do'kondagi to'plam sotilganda shu yerda ko'rinadi.</small></div></div>`
+      }
+    </div>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:10px">Yopish</button>
+  `);
 }
 
 // Tushum manbai (pullik testlar yoki do'kon): har bir test/to'plam va undan tushgan summa, eng ko'pidan boshlab.
@@ -22625,11 +22822,11 @@ async function openIncomeBuyers(key, id) {
   `);
 }
 
-// «O'z pul hisobim»: o'qituvchi balansini o'zi to'ldirgan to'lovlar
+// «O'zim to'ldirganim»: o'qituvchi balansini o'zi to'ldirgan to'lovlar
 function openBalanceTopups(topups) {
   const methodLabel = { card: "karta", payme: "Payme", click: "Click" };
   openSheet(`
-    <h3 style="margin:0 0 4px">💳 O'z pul hisobim</h3>
+    <h3 style="margin:0 0 4px">➕ O'zim to'ldirganim</h3>
     <p class="subtitle" style="margin:0 0 10px">Balansni to'ldirish · jami +${formatNumber(topups.sum)} so'm (${topups.count} marta)</p>
     <div class="t-list">
       ${
@@ -23954,7 +24151,7 @@ function renderNewTestForm(testType, draft = {}) {
           <label class="setting-row" style="margin-top:6px">
             <input type="radio" name="essay-fee" value="teacher" ${draft.essayFee === "student" ? "" : "checked"} />
             <span><b>Men to'layman</b> — har esse 500 so'm (Pro chegirmasi)
-              <p class="subtitle" style="margin:2px 0 0">Pul hisobingizdan (Moliya bo'limidagi «Pul hisobi») yechiladi.
+              <p class="subtitle" style="margin:2px 0 0">«Moliya» bo'limidagi balansingizdan yechiladi.
                 Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.</p></span>
           </label>
           <label class="setting-row" style="margin-top:6px">
@@ -27739,7 +27936,7 @@ async function renderAttachClasses(testId) {
     </div>
     ${
       !available
-        ? `<p class="subtitle">Siz hech qaysi ta'lim muassasasiga a'zo emassiz. «Ta'lim muassasalari» bo'limida maktab, o'quv markazi yoki to'garakka qo'shiling.</p>`
+        ? `<p class="subtitle">Siz hech qaysi ta'lim muassasasiga a'zo emassiz. «Ta'lim muassasalari» bo'limida maktab yoki o'quv markaziga qo'shiling yoxud repetitor kabinetini oching.</p>`
         : `<p class="subtitle">Tanlangan sinflarning o'quvchilari o'z ID raqami bilan imtihonga qo'shiladi.
              Skanerlangan natija o'quvchining sinfidagi «📊 Natijalar» bo'limiga ham yoziladi.</p>
            ${
@@ -30050,7 +30247,7 @@ const GUIDES = {
     { el: "#home-new-test .tc-new", title: "Yangi test", text: "Test turini tanlang va kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi." },
     { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
     { el: '.home-quick [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
-    { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki to'garak: sinflar, davomat, jadval va to'lovlar." },
+    { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki repetitor: sinflar, davomat, jadval va to'lovlar." },
     { el: "#home-account-button", title: "Akkaunt", text: "Token, obuna va qurilmalar. Tanishtiruvni shu yerdan qayta ko'rasiz." },
     { done: true, title: "Barakalla! Tayyor", text: "Bo'limni tanlang — u yerda ham yordam beraman." },
   ],
@@ -30453,7 +30650,7 @@ async function openPendingSchoolInvite() {
     const rest = params.toString();
     history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
     try {
-      // Taklif qaysi turdagi muassasaga (maktab, o'quv markazi, to'garak) — avval shu bilinadi
+      // Taklif qaysi turdagi muassasaga (maktab, o'quv markazi, repetitor) — avval shu bilinadi
       const info = await api(`/api/schools/invites/${encodeURIComponent(inviteToken)}`);
       setInstKind(info.school.kind);
       const { school } = await api("/api/schools/me");
@@ -30988,7 +31185,8 @@ async function appLogout() {
   setAppSession("");
   homeSnapshot = null;
   homeData = null; // keyingi akkauntga oldingisining testlari ko'rinmasin
-  pageDataCache.clear();
+  schoolId = null;
+  forgetSchoolData();
   renderAppLogin();
 }
 

@@ -1319,11 +1319,6 @@ def test_xususiy_maktab_yaratish_va_kod_bilan_qoshilish():
     # Maktabni ochgan — direktor: fan o'qituvchisi emas, fanlari yo'q
     assert school["my_role"] == "owner" and school["my_subjects"] == [], school
 
-    # Ikkinchi maktab ochib bo'lmaydi
-    again = client.post("/api/schools", json={"subjects": ["Matematika"], "region": region["name"], "district": "Chilonzor tumani",
-                                              "name": "Yana biri"}, headers=as_user(701))
-    assert again.status_code == 409, again.text
-
     # Boshqa o'qituvchi kod bilan qo'shiladi (kichik harf va bo'shliq bilan ham)
     _set_name(702, "Bobur", "Aliyev")
     wrong = client.post("/api/schools/join", json={"phone": "901234567", "subjects": ["Matematika"], "code": "XXXXXX"}, headers=as_user(702))
@@ -6829,10 +6824,6 @@ def test_kurs_va_togarak_maktabdan_alohida_muassasa():
     assert course.status_code == 200, course.text
     course = course.json()["school"]
     assert course["kind"] == "course" and course["id"] != school["id"]
-    # Ikkinchi o'quv markazi ochilmaydi (har turdan bittaga a'zo)
-    again = client.post("/api/schools", json={**place, "name": "Boshqa markaz"}, headers=_as_kind(701, "course"))
-    assert again.status_code == 409 and "o'quv markazi" in again.text, again.text
-
     assert client.get("/api/schools/me", headers=as_user(701)).json()["school"]["id"] == school["id"]
     assert client.get("/api/schools/me", headers=_as_kind(701, "course")).json()["school"]["id"] == course["id"]
     assert client.get("/api/schools/me", headers=_as_kind(701, "club")).json()["school"] is None

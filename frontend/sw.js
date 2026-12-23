@@ -50,6 +50,13 @@ function identityOf(request) {
   return `d${request.headers.get("X-Dev-User") || ""}`;
 }
 
+// Bir odamning bir nechta muassasasi bo'lishi mumkin — oflayn nusxalari aralashmasin
+function placeOf(request) {
+  const kind = request.headers.get("X-Inst-Kind") || "";
+  const school = request.headers.get("X-School-Id") || "";
+  return kind || school ? `&__p=${encodeURIComponent(kind)}.${encodeURIComponent(school)}` : "";
+}
+
 async function networkFirst(request, cacheKey, shouldStore) {
   const cache = await caches.open(CACHE);
   try {
@@ -97,7 +104,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
-    const key = `${url.pathname}${url.search}${url.search ? "&" : "?"}__u=${identityOf(request)}`;
+    const key = `${url.pathname}${url.search}${url.search ? "&" : "?"}__u=${identityOf(request)}${placeOf(request)}`;
     event.respondWith(
       networkFirst(request, key, (response) => response.ok && (response.headers.get("content-type") || "").includes("json"))
     );

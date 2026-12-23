@@ -93,7 +93,7 @@ dispatcher = Dispatcher()
 INSTITUTION_WORDS = {
     "school": ("🏫", "xususiy maktab", "maktab", "🏫 Maktabga qo'shilish"),
     "course": ("📚", "o'quv markazi", "o'quv markazi", "📚 O'quv markaziga qo'shilish"),
-    "club": ("🎨", "to'garak markazi", "to'garak markazi", "🎨 To'garakka qo'shilish"),
+    "club": ("🧑‍🏫", "repetitor kabineti", "repetitor kabineti", "🧑‍🏫 Repetitor kabinetiga qo'shilish"),
 }
 
 
@@ -303,7 +303,7 @@ async def handle_start(message: Message, command: CommandObject) -> None:
     await _open_bot(message, payload)
 
 
-# O'quv markazga yozilish (t.me/bot?start=lead_KOD): telefon raqami so'raladi, markazga lid bo'lib tushadi
+# O'quv markaz yoki repetitorga yozilish (t.me/bot?start=lead_KOD): telefon raqami so'raladi, markazga lid bo'lib tushadi
 _lead_waiting: dict[int, str] = {}
 
 
@@ -314,8 +314,8 @@ async def _ask_lead_contact(message: Message, code: str) -> None:
         resize_keyboard=True, one_time_keyboard=True,
     )
     await message.answer(
-        "Assalomu alaykum! 👋\n\nO'quv markazga yozilish uchun pastdagi tugma bilan telefon raqamingizni "
-        "yuboring — markaz siz bilan tez orada bog'lanadi.",
+        "Assalomu alaykum! 👋\n\nDarsga yozilish uchun pastdagi tugma bilan telefon raqamingizni "
+        "yuboring — siz bilan tez orada bog'lanishadi.",
         reply_markup=keyboard,
     )
 
@@ -339,7 +339,7 @@ async def handle_lead_contact(message: Message) -> None:
 
     school = await asyncio.to_thread(apply)
     text = (f"✅ Rahmat! <b>{html.escape(school)}</b> siz bilan tez orada bog'lanadi." if school
-            else "Markaz topilmadi — havolani qayta tekshiring.")
+            else "Havola topilmadi — uni qayta tekshiring.")
     await message.answer(text, parse_mode="HTML", reply_markup=MAIN_KEYBOARD)
 
 

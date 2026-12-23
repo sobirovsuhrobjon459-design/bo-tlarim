@@ -398,7 +398,7 @@ def _add_missing_columns() -> None:
         "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "fee_due_day": "INTEGER", "kind": "VARCHAR(10) DEFAULT 'school'",
                             "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP",
-                            "is_demo": "BOOLEAN DEFAULT FALSE"},
+                            "is_demo": "BOOLEAN DEFAULT FALSE", "lesson_format": "VARCHAR(10)"},
         "class_students": {"discount_percent": "INTEGER DEFAULT 0", "trial": "BOOLEAN DEFAULT FALSE", "billing_from": "DATE", "student_code": "INTEGER", "added_by_user_id": "INTEGER",
                            "source_student_id": "INTEGER", "removed_reason": "TEXT", "removed_by_user_id": "INTEGER",
                            "basket_closed_at": "TIMESTAMP", "reassigned_to_id": "INTEGER",
@@ -1036,7 +1036,7 @@ class IdempotentRetry:
 
     def _who(self, scope):
         h = dict(scope.get("headers") or [])
-        raw = b"|".join(h.get(k, b"") for k in (b"x-init-data", b"x-app-session", b"x-pupil-session", b"x-dev-user", b"x-inst-kind"))
+        raw = b"|".join(h.get(k, b"") for k in (b"x-init-data", b"x-app-session", b"x-pupil-session", b"x-dev-user", b"x-inst-kind", b"x-school-id"))
         return hashlib.sha256(raw).hexdigest()
 
     def _cleanup(self, now):
@@ -1119,11 +1119,13 @@ class IdempotentRetry:
 app.add_middleware(IdempotentRetry)
 
 
-# Ta'lim muassasalari uch turda: xususiy maktab, o'quv markaz va to'garak.
+# Ta'lim muassasalari uch turda: xususiy maktab, o'quv markaz va repetitor (club).
 # Ilova qaysi bo'limda ekanini X-Inst-Kind sarlavhasida yuboradi; "maktabim" degan
 # hamma joy (_active_membership) shu turdagi a'zolikni oladi. Sarlavha yo'q — maktab.
 INSTITUTION_KINDS = ("school", "course", "club")
 _request_inst_kind: contextvars.ContextVar[str] = contextvars.ContextVar("inst_kind", default="school")
+# Bir turdan bir nechta muassasasi bor odam qaysi birida ishlayotgani (X-School-Id). Sarlavha yo'q — oxirgi qo'shilgani.
+_request_school_id: contextvars.ContextVar[int | None] = contextvars.ContextVar("school_id", default=None)
 
 
 class InstitutionKindMiddleware:
@@ -1132,12 +1134,16 @@ class InstitutionKindMiddleware:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            kind = dict(scope.get("headers") or []).get(b"x-inst-kind", b"school").decode("latin-1")
+            headers = dict(scope.get("headers") or [])
+            kind = headers.get(b"x-inst-kind", b"school").decode("latin-1")
             token = _request_inst_kind.set(kind if kind in INSTITUTION_KINDS else "school")
+            chosen = headers.get(b"x-school-id", b"")
+            school_token = _request_school_id.set(int(chosen) if chosen.isdigit() and len(chosen) <= 9 else None)
             try:
                 await self.app(scope, receive, send)
             finally:
                 _request_inst_kind.reset(token)
+                _request_school_id.reset(school_token)
             return
         await self.app(scope, receive, send)
 
@@ -12318,7 +12324,7 @@ def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> int:
     if not withdraw_balance(test.teacher, AI_ESSAY_PRICE_PRO):
         raise EssayFeeError(
             f"Balansingizda mablag' yetarli emas — AI tekshiruvi {AI_ESSAY_PRICE_PRO:,} so'm (har bir esse). "
-            "Bosh sahifada «Pul hisobi» → «To'ldirish», yoki esseni o'zingiz baholang".replace(",", " ")
+            "«Moliya» → «To'ldirish», yoki esseni o'zingiz baholang".replace(",", " ")
         )
     attempt.essay_ai_paid = True
     db.commit()  # pul yechildi — AI javobini kutayotganda boshqa so'rov ikkinchi marta yechmasin
@@ -15832,8 +15838,12 @@ def _record_code_failure(user: User) -> None:
 
 
 def _active_membership(db: Session, user: User, kind: str | None = None) -> SchoolMember | None:
-    """Foydalanuvchining shu turdagi muassasadagi a'zoligi (tur berilmasa — so'rov sarlavhasidagi bo'lim)."""
-    return db.scalar(
+    """
+    Foydalanuvchining shu turdagi muassasadagi a'zoligi. Tur berilmasa — so'rov sarlavhasidagi bo'lim va
+    unda tanlangan muassasa (X-School-Id). Tanlanganiga a'zo bo'lmasa — None: amal boshqa muassasada bajarilib ketmasin.
+    """
+    chosen = _request_school_id.get() if kind is None else None
+    query = (
         select(SchoolMember)
         .join(PrivateSchool, PrivateSchool.id == SchoolMember.school_id)
         .where(
@@ -15844,6 +15854,9 @@ def _active_membership(db: Session, user: User, kind: str | None = None) -> Scho
         )
         .order_by(SchoolMember.id.desc())
     )
+    if chosen is not None:
+        query = query.where(SchoolMember.school_id == chosen)
+    return db.scalar(query)
 
 
 def _all_memberships(db: Session, user: User) -> list[SchoolMember]:
@@ -15867,7 +15880,7 @@ def _member_in_school(db: Session, user: User, school_id: int) -> SchoolMember |
 KIND_WORDS = {
     "school": {"noun": "maktab", "to": "maktabga", "section": "Xususiy maktab", "group": "sinf"},
     "course": {"noun": "o'quv markazi", "to": "o'quv markaziga", "section": "O'quv markaz", "group": "guruh"},
-    "club": {"noun": "to'garak markazi", "to": "to'garak markaziga", "section": "To'garaklar", "group": "guruh"},
+    "club": {"noun": "repetitor kabineti", "to": "repetitor kabinetiga", "section": "Repetitor", "group": "guruh"},
 }
 
 
@@ -15954,6 +15967,7 @@ def _school_view(db: Session, member: SchoolMember, user: User) -> dict:
         "id": school.id,
         "name": school.name,
         "kind": school.kind or "school",
+        "lesson_format": school.lesson_format,
         "region": school.region,
         "district": school.district,
         # Kod faqat adminda: o'qituvchilarni maktabga faqat admin qo'shadi
@@ -16116,7 +16130,7 @@ def return_to_own_school(school_id: int, user: User = Depends(get_current_user),
         raise HTTPException(status_code=404, detail="Maktab topilmadi")
     if school.owner_user_id != user.id:
         raise HTTPException(status_code=403, detail="Bu maktab sizniki emas — kirish uchun maktab kodi kerak")
-    if _active_membership(db, user, school.kind):
+    if _member_in_school(db, user, school.id):
         raise HTTPException(status_code=409, detail=f"Siz allaqachon {_kind_words(school.kind)['to']} a'zosiz")
 
     member = _rejoin_as_director(db, user, school)
@@ -16183,7 +16197,8 @@ def request_school_code(school_id: int, user: User = Depends(get_current_user), 
 def my_school(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """O'qituvchi a'zo bo'lgan maktab (bo'lmasa — null)."""
 
-    member = _active_membership(db, user)
+    # Tanlangan maktabdan chiqarilgan bo'lsa — qolganlaridan oxirgisi
+    member = _active_membership(db, user) or _active_membership(db, user, _request_inst_kind.get())
     if member:
         return {"school": _school_view(db, member, user)}
 
@@ -16202,15 +16217,34 @@ def my_school(user: User = Depends(get_current_user), db: Session = Depends(get_
     }
 
 
+@app.get("/api/schools/mine")
+def my_schools(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Shu turdagi barcha muassasalarim: a'zo bo'lganlarim va o'zim ochib, chiqib ketganlarim (joined=False)."""
+
+    kind = _request_inst_kind.get()
+    joined = [member for member in _all_memberships(db, user)
+              if member.school and member.school.deleted_at is None and (member.school.kind or "school") == kind]
+    owned = db.scalars(
+        select(PrivateSchool)
+        .where(PrivateSchool.owner_user_id == user.id, PrivateSchool.kind == kind, PrivateSchool.deleted_at.is_(None),
+               PrivateSchool.id.not_in([member.school_id for member in joined]))
+        .order_by(PrivateSchool.id)
+    ).all()
+
+    def view(school: PrivateSchool, member: SchoolMember | None) -> dict:
+        return {"id": school.id, "name": school.name, "region": school.region, "district": school.district,
+                "verified": school.verified_at is not None, "joined": member is not None,
+                "role": member.role if member else "owner", "position": member.position if member else None}
+
+    return {"schools": [view(member.school, member) for member in joined] + [view(school, None) for school in owned]}
+
+
 @app.post("/api/schools")
 def create_school(body: SchoolCreateIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Yangi xususiy maktab ochadi; yaratgan o'qituvchi uning egasi bo'ladi."""
+    """Yangi xususiy maktab ochadi; yaratgan o'qituvchi uning egasi bo'ladi. Maktabi bor odam ham yana ocha oladi."""
 
     _require_profile_name(user)
     kind = _request_inst_kind.get()
-    words = _kind_words(kind)
-    if _active_membership(db, user, kind):
-        raise HTTPException(status_code=409, detail=f"Siz allaqachon {words['to']} a'zosiz. Avval undan chiqing.")
     if not is_valid_location(body.region, body.district):
         raise HTTPException(status_code=422, detail="Viloyat yoki tuman noto'g'ri tanlangan")
 
@@ -16222,6 +16256,8 @@ def create_school(body: SchoolCreateIn, user: User = Depends(get_current_user), 
             PrivateSchool.kind == kind,
             PrivateSchool.deleted_at.is_(None),
             func.lower(PrivateSchool.name) == body.name.lower(),
+            # Repetitor nomi — ism-familiya: adash repetitorlar bir tumanda bo'lishi mumkin
+            *([PrivateSchool.owner_user_id == user.id] if kind == "club" else []),
         )
     )
     if same_name:
@@ -16237,16 +16273,17 @@ def create_school(body: SchoolCreateIn, user: User = Depends(get_current_user), 
         district=body.district,
         code=_new_school_code(db),
         owner_user_id=user.id,
+        lesson_format=body.lesson_format if kind == "club" else None,
     )
     db.add(school)
     db.flush()
 
-    # Maktabni ochgan — DIREKTOR. U fan o'qituvchisi emas, fanlari bo'lmaydi.
+    # Maktabni ochgan — DIREKTOR. U fan o'qituvchisi emas, fanlari bo'lmaydi (repetitor esa o'zi dars o'tadi).
     member = SchoolMember(
         school_id=school.id,
         user_id=user.id,
         role="owner",
-        subjects="[]",
+        subjects=json.dumps(body.subjects, ensure_ascii=False) if kind == "club" else "[]",
         phone=body.phone,
         birth_date=body.birth_date,
     )
@@ -16981,6 +17018,8 @@ def update_school_profile(body: SchoolProfileIn, user: User = Depends(get_curren
         member.birth_date = body.birth_date
 
     member.subjects = json.dumps(body.subjects, ensure_ascii=False)
+    if body.lesson_format and member.role == "owner" and member.school.kind == "club":
+        member.school.lesson_format = body.lesson_format
     db.commit()
     return {"school": _school_view(db, member, user)}
 
@@ -17717,6 +17756,8 @@ def create_class(body: ClassIn, user: User = Depends(get_current_user), db: Sess
         raise HTTPException(status_code=409, detail=f"«{body.name}» nomli sinf yoki guruh maktabda allaqachon bor")
 
     school_class = SchoolClass(school_id=member.school_id, teacher_user_id=user.id, name=body.name, subject=body.subject)
+    if member.school.kind == "club" and sum(1 for item in member.school.members if item.left_at is None) == 1:
+        school_class.curator_user_id = user.id  # repetitor yakka o'zi: guruh ustozini tayinlash shart emas
     db.add(school_class)
     db.commit()
     db.refresh(school_class)
@@ -17843,7 +17884,7 @@ def clear_class_code_range(class_id: int, user: User = Depends(get_current_user)
     _assign_student_codes(db, school_class.school_id)  # fan guruhlaridagi yozuvlari ham ID'siz qoladi
     logging.getLogger("backend").info("ID oralig'i olib tashlandi: class=%s user=%s (%s ta ID)", class_id, user.id, len(codes))
     db.refresh(school_class)
-    return _class_view(db, school_class, with_details=True, member=_active_membership(db, user))
+    return _class_view(db, school_class, with_details=True, member=_member_in_school(db, user, school_class.school_id))
 
 
 @app.put("/api/classes/{class_id}/student-codes")
@@ -17899,7 +17940,7 @@ def set_class_code_range(
     db.commit()
     _assign_student_codes(db, school_class.school_id)  # fan guruhlaridagi yozuvlari ham yangi ID bilan
     db.refresh(school_class)
-    return _class_view(db, school_class, with_details=True, member=_active_membership(db, user))
+    return _class_view(db, school_class, with_details=True, member=_member_in_school(db, user, school_class.school_id))
 
 
 def _member_role_label(member: SchoolMember) -> str:
@@ -18125,7 +18166,7 @@ def add_students_bulk(
     db.commit()
     _assign_student_codes(db, school_class.school_id)
     db.refresh(school_class)
-    return {"added": added, "class": _class_view(db, school_class, with_details=True, member=_active_membership(db, user))}
+    return {"added": added, "class": _class_view(db, school_class, with_details=True, member=_member_in_school(db, user, school_class.school_id))}
 
 
 @app.put("/api/classes/{class_id}/students/{student_id}")
@@ -18602,7 +18643,7 @@ def remove_student(class_id: int, student_id: int, body: StudentRemoveIn | None 
     db.commit()
     _assign_student_codes(db, school_class.school_id)  # ID'si bo'shaydi
     db.refresh(school_class)
-    return _class_view(db, school_class, with_details=True, member=_active_membership(db, user))
+    return _class_view(db, school_class, with_details=True, member=_member_in_school(db, user, school_class.school_id))
 
 
 @app.post("/api/classes/{class_id}/attendance")
@@ -19116,7 +19157,7 @@ def delete_class_test(test_id: int, user: User = Depends(get_current_user), db: 
     return {"ok": True}
 
 
-# ---------- O'quv markaz: lidlar va sinov darsi ----------
+# ---------- O'quv markaz va repetitor: lidlar va sinov darsi ----------
 #
 # Lid — qiziqqan mijoz: yangi → bog'lanildi → sinov darsida → o'quvchi bo'ldi / rad etdi. Guruhga sinov darsiga
 # qo'shilsa, o'quvchiga qarz yozilmaydi (ClassStudent.trial); faollashtirilganda to'lov o'sha oydan boshlanadi.
@@ -19345,7 +19386,7 @@ def create_lead_from_bot(db: Session, code: str, full_name: str, phone: str | No
     return school.name
 
 
-# ---------- O'quv markaz: ish haqi, xarajatlar va sof foyda ----------
+# ---------- O'quv markaz va repetitor: ish haqi, xarajatlar va sof foyda ----------
 #
 # Kirim — shu oyda qabul qilingan o'qish to'lovlari (to'langan kun bo'yicha). Ish haqi: belgilangan summa
 # yoki ustoz asosiy o'qituvchi bo'lgan guruhlardan shu oyda tushgan to'lovlarning foizi. Sof foyda =
@@ -19852,7 +19893,7 @@ def set_class_fee(class_id: int, body: ClassFeeIn, user: User = Depends(get_curr
 @app.put("/api/classes/{class_id}/billing")
 def set_class_billing(class_id: int, body: BillingModeIn, user: User = Depends(get_current_user),
                       db: Session = Depends(get_db)):
-    """To'lov rejimi: oylik yoki har qatnashilgan dars uchun (o'quv markaz va to'garakda)."""
+    """To'lov rejimi: oylik yoki har qatnashilgan dars uchun (o'quv markaz va repetitorda)."""
     school_class, member = _school_class(db, user, class_id)
     if not _can_set_fees(member):
         raise HTTPException(status_code=403, detail="Narxni admin, direktor yoki moliyachi belgilaydi")
@@ -21034,7 +21075,7 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
         "classes_without_curator": sum(1 for item in real_classes if item.curator_user_id is None) if head else 0,
         "needs_fee": head and bool(real_classes) and all(_class_fee(school, item) <= 0 for item in real_classes),
         "chart": chart,
-        "center": _center_summary(db, school) if (school.kind or "school") == "course" and _sees_all_finance(member) else None,
+        "center": _center_summary(db, school) if school.kind in ("course", "club") and _sees_all_finance(member) else None,
         "can": {
             "payments": bool(payment_classes),
             "create_class": head,
@@ -23590,7 +23631,7 @@ def assignment_ai_suggest(assignment_id: int, student_id: int, user: User = Depe
         if not withdraw_balance(teacher, AI_TASK_PRICE):
             raise HTTPException(status_code=402, detail=(
                 f"Balansingizda mablag' yetarli emas — AI tavsiyasi {AI_TASK_PRICE} so'm. "
-                "Bosh sahifada «Pul hisobi» → «To'ldirish», yoki javobni o'zingiz baholang"))
+                "«Moliya» → «To'ldirish», yoki javobni o'zingiz baholang"))
         submission.ai_paid = True
         db.commit()  # pul yechildi — AI javobini kutayotganda ikkinchi so'rov qayta yechmasin
         charged = AI_TASK_PRICE
@@ -24604,7 +24645,7 @@ def pupil_review_word(word_id: int, body: PupilWordReviewIn, pupil=Depends(get_c
 
 
 # ---------- Yotoqxona: xonalar, joylashtirish, kechki yo'qlama ----------
-# Maktab va o'quv markazida (to'garakda yo'q). Rahbariyat (admin, direktor) va komendant — hamma xona: ochadi,
+# Maktab va o'quv markazida (repetitorda yo'q). Rahbariyat (admin, direktor) va komendant — hamma xona: ochadi,
 # o'quvchilarni joylashtiradi, tarbiyachi tayinlaydi. Tarbiyachi — faqat o'z xonalari: ko'radi va yo'qlama oladi.
 
 DORM_STATUSES = {"present": "Bor", "absent": "Yo'q", "sick": "Kasal", "excused": "Ruxsat bilan"}
@@ -24613,7 +24654,7 @@ DORM_STATUSES = {"present": "Bor", "absent": "Yo'q", "sick": "Kasal", "excused":
 def _dorm_member(db: Session, user: User) -> SchoolMember:
     member = _require_school_member(db, user)
     if (member.school.kind or "school") == "club":
-        raise HTTPException(status_code=404, detail="Yotoqxona bo'limi to'garaklarda yo'q")
+        raise HTTPException(status_code=404, detail="Yotoqxona bo'limi repetitorda yo'q")
     return member
 
 

@@ -12328,3 +12328,14 @@ body.typing .tpq-form .wizard-nav { position: static; }
 .tpq-subject-main b { font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .tpq-subject-main small { font-size: 12.5px; color: var(--color-text-muted); }
 .tpq-subject-go { flex: 0 0 auto; width: 16px; height: 16px; color: var(--color-text-muted); }
+
+/* Moliya: balans amallari va o'ngdagi summalar */
+.fin-note { margin: -4px 0 0; font-size: 13px; line-height: 1.4; color: var(--cm-ink); }
+.fin-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+html:root .shop-revenue .btn.fin-withdraw { --btn-bg: #ffffff; color: var(--cm-ink); background: #ffffff; }
+.fin-sum { flex: none; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fin-sum.is-in { color: var(--green-deep); }
+.fin-nowrap { white-space: nowrap; }
+.fin-history { align-items: center; }
+.fin-list > .t-list-item + .t-list-item { border-top: 1px solid var(--color-border); }
+html:root .shop-revenue #topup-button svg, html:root .shop-revenue #topup-button svg * { color: #ffffff; }

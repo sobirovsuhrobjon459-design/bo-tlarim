@@ -1106,9 +1106,12 @@ class PrivateSchool(Base):
     # To'lov muddati — har oyning shu kuni (1–28). Belgilansa, Telegram ulagan ota-onaga eslatma boradi:
     # 3 kun oldin, muddat kuni va 5 kun o'tib (hali to'lanmagan bo'lsa). Bo'sh — eslatmalar o'chiq
     fee_due_day: Mapped[int | None] = mapped_column(default=None)
-    # Muassasa turi: school (xususiy maktab) | course (o'quv markazi) | club (to'garak).
-    # Hammasi bir xil tizimda ishlaydi; o'qituvchi har turdan bittasiga a'zo bo'la oladi
+    # Muassasa turi: school (xususiy maktab) | course (o'quv markazi) | club (repetitor:
+    # yakka o'zi onlayn yoki oflayn dars o'tuvchi; kod nomi eski «to'garak» bo'limidan qolgan).
+    # Hammasi bir xil tizimda ishlaydi; bir odam bir turdan bir nechtasini ochishi mumkin
     kind: Mapped[str] = mapped_column(String(10), default="school", index=True)
+    # Repetitor qanday dars o'tadi: online | offline | both (boshqa turlarda bo'sh)
+    lesson_format: Mapped[str | None] = mapped_column(String(10), default=None)
     # Platforma admini o'chirgan: ro'yxatlarda ko'rinmaydi, kod/havola bilan qo'shilib bo'lmaydi.
     # Ma'lumotlar (sinflar, o'quvchilar, to'lovlar, davomat) bazada qoladi — tiklash mumkin
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -1126,8 +1129,9 @@ class SchoolMember(Base):
     """
     O'qituvchining maktabdagi a'zoligi va profili (fanlari).
 
-    O'qituvchi bir vaqtda faqat BITTA maktabda bo'ladi va u yerda doimiy
-    qoladi; chiqish uchun maktab kodini kiritishi kerak. Chiqqanda yozuv
+    Taklif yoki kod bilan bir turdan faqat BITTA muassasaga qo'shiladi, lekin
+    o'zi yana maktab ocha oladi (qaysi birida ishlayotgani — X-School-Id).
+    Chiqish uchun maktab kodini kiritishi kerak. Chiqqanda yozuv
     o'chirilmaydi — left_at belgilanadi (tarix saqlanadi).
     """
 
@@ -1217,7 +1221,7 @@ class SchoolClass(Base):
     subject: Mapped[str | None] = mapped_column(String(100), default=None)
     # Qo'ng'iroq setkasi (smena) — darslar shu setka kataklariga qo'yiladi
     shift_id: Mapped[int | None] = mapped_column(default=None)
-    # Guruhning o'z oylik narxi (kurs va to'garaklarda har guruh har xil); bo'sh — muassasaning umumiy summasi
+    # Guruhning o'z oylik narxi (o'quv markaz va repetitorda har guruh har xil); bo'sh — muassasaning umumiy summasi
     monthly_fee: Mapped[int | None] = mapped_column(default=None)
     # To'lov rejimi: "monthly" — oylik narx; "lesson" — har qatnashilgan dars uchun lesson_price (o'quv markaz)
     billing_mode: Mapped[str] = mapped_column(String(10), default="monthly")
@@ -2691,6 +2695,9 @@ def _clean_subjects(subjects: list[str]) -> list[str]:
     return cleaned
 
 
+LessonFormat = Literal["online", "offline", "both"]
+
+
 class SchoolCreateIn(BaseModel):
     """Xususiy maktab yaratish: joylashuvi, nomi va yaratuvchining fanlari."""
 
@@ -2700,6 +2707,7 @@ class SchoolCreateIn(BaseModel):
     subjects: list[str] = Field(default_factory=list, max_length=20)
     phone: str | None = Field(None, max_length=30)
     birth_date: date | None = None
+    lesson_format: LessonFormat | None = None  # faqat repetitorda
 
     @model_validator(mode="after")
     def normalize(self) -> "SchoolCreateIn":
@@ -2896,6 +2904,7 @@ class SchoolProfileIn(BaseModel):
     subjects: list[str] = Field(default_factory=list, max_length=20)
     phone: str | None = Field(None, max_length=30)
     birth_date: date | None = None
+    lesson_format: LessonFormat | None = None  # faqat repetitorda
 
     @model_validator(mode="after")
     def normalize(self) -> "SchoolProfileIn":
