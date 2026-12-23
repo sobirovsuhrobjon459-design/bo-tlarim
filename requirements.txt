@@ -13,6 +13,7 @@ sqlalchemy==2.1.3
 psycopg[binary]==3.3.6
 reportlab==5.0.1
 httpx==0.28.1
+python-multipart==0.0.37  # Click to'lov so'rovlari forma ko'rinishida keladi (request.form)
 openpyxl==3.1.5  # o'quvchilar ro'yxatini Excel'dan import qilish
 opencv-python-headless==5.0.0.93  # javoblar varaqasini suratdan o'qish (OMR)
 pypdfium2==4.30.0  # PDF hisobot sahifasini rasmga aylantirish (natijalar rasmi)

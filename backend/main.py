@@ -23295,6 +23295,47 @@ def _assignment_subject_options(db: Session, school_class: SchoolClass, member: 
     return options
 
 
+def _assignment_subject_cards(
+    db: Session, school_class: SchoolClass, member: SchoolMember, options: list[str], items: list[Assignment], review: dict[str, int]
+) -> list[dict]:
+    """
+    Vazifalar bo'limidagi fanlar: sinfga biriktirilgan («Sinf fanlari» va o'quv reja) hamda topshirig'i bor fanlar.
+    Rahbariyat va kurator hammasini, fan o'qituvchisi faqat o'zinikini ko'radi. Sinfga mos fan biriktirilmagan
+    bo'lsa — o'qituvchining o'z fanlari chiqadi: topshiriq berish imkoni yo'qolmaydi.
+    """
+
+    def key(name: str | None) -> str:
+        return " ".join((name or "").split()).casefold()
+
+    plans = _active_plans(db, class_id=school_class.id)
+    attached = [school_class.subject] if school_class.subject else [*_read_subjects(school_class), *(plan.subject for plan in plans)]
+    allowed = {key(name) for name in options}
+    sees_all = _sees_all_attendance(school_class, member)
+    names = [name for name in attached if sees_all or key(name) in allowed] or options
+    attached_keys = {key(name) for name in attached}
+
+    teachers: dict[str, list[str]] = {}
+    slots = db.execute(
+        select(LessonSlot.subject, LessonSlot.teacher_user_id)
+        .where(LessonSlot.class_id == school_class.id, LessonSlot.deleted_at.is_(None), LessonSlot.teacher_user_id.is_not(None))
+        .distinct()
+    ).all()
+    for subject, teacher_id in [*((plan.subject, plan.teacher_user_id) for plan in plans), *slots]:
+        teacher = db.get(User, teacher_id) if teacher_id else None
+        found = teachers.setdefault(key(subject), [])
+        if teacher and teacher.full_name not in found:
+            found.append(teacher.full_name)
+
+    cards: dict[str, dict] = {}
+    for name in [*names, *(item.subject for item in items)]:
+        if key(name) and key(name) not in cards:
+            cards[key(name)] = {
+                "subject": name, "teachers": teachers.get(key(name), []), "attached": key(name) in attached_keys,
+                "to_review": review.get(key(name), 0), "can_create": sees_all or key(name) in allowed,
+            }
+    return list(cards.values())
+
+
 def _sees_assignment(assignment: Assignment, school_class: SchoolClass, member: SchoolMember) -> bool:
     if _sees_all_attendance(school_class, member) or assignment.teacher_user_id == member.user_id:
         return True
@@ -23482,10 +23523,13 @@ def teacher_today(user: User = Depends(get_current_user), db: Session = Depends(
 
 
 @app.get("/api/assignments/review-queue")
-def assignment_review_queue(class_id: int | None = None, user: User = Depends(get_current_user),
+def assignment_review_queue(class_id: int | None = None, subject: str = "", user: User = Depends(get_current_user),
                             db: Session = Depends(get_db)):
     member = _require_school_member(db, user)
     rows = _review_queue_rows(db, user, member, class_id)
+    needle = " ".join(subject.split()).casefold()
+    if needle:  # fan ichidan ochilgan navbat — faqat shu fan javoblari
+        rows = [row for row in rows if " ".join((row[1].subject or "").split()).casefold() == needle]
     return {
         "count": len(rows),
         "items": [
@@ -23589,12 +23633,18 @@ def class_assignments(class_id: int, user: User = Depends(get_current_user), db:
             if student_id in student_ids:
                 counts[assignment_id] = counts.get(assignment_id, 0) + 1
     subjects = _assignment_subject_options(db, school_class, member)
+    review_rows = _review_queue_rows(db, user, member, school_class.id)
+    review: dict[str, int] = {}
+    for _, assignment, _, _ in review_rows:
+        subject_key = " ".join((assignment.subject or "").split()).casefold()
+        review[subject_key] = review.get(subject_key, 0) + 1
     return {
+        "subject_cards": _assignment_subject_cards(db, school_class, member, subjects, items, review),
         "assignments": [
             {**_assignment_view(db, item, for_teacher=True), "submitted": counts.get(item.id, 0), "students": len(student_ids)}
             for item in items
         ],
-        "to_review": len(_review_queue_rows(db, user, member, school_class.id)),
+        "to_review": len(review_rows),
         "subjects": subjects,
         "can_create": bool(subjects) or _sees_all_attendance(school_class, member),
     }
