@@ -711,11 +711,6 @@ button.lesson-row {
   color: var(--color-text-muted);
 }
 
-.lesson-row.is-mine .lesson-info b::after {
-  content: " ★";
-  color: var(--green-deep);
-}
-
 .lesson-state {
   font-size: 12px;
   font-weight: 700;
@@ -749,24 +744,6 @@ button.lesson-row {
   font-size: 13.5px;
   color: var(--green-deep);
   cursor: pointer;
-}
-
-.today-empty {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 14px;
-}
-
-.today-empty > span:first-child {
-  font-size: 26px;
-}
-
-.today-empty small {
-  display: block;
-  margin-top: 3px;
-  color: var(--color-text-muted);
-  font-size: 12.5px;
 }
 
 .weekday-toggle {
@@ -1479,53 +1456,21 @@ button.tt-cell {
   width: 100%;
 }
 
-.tt-select-small {
-  width: auto;
-  max-width: 55%;
-}
-
 .lesson-state.is-warn {
   background: #fde8e6;
   color: #b3261e;
 }
 
-.tt-shift {
-  margin-top: 10px;
-  padding: 12px 14px;
-}
-
-.tt-shift-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.tt-shift-head small {
-  display: block;
-  color: var(--color-text-muted);
-  font-size: 12.5px;
-}
-
-.tt-shift-periods {
-  display: flex;
+/* Smena oynasi: sinflar bir nechta qatorga joylashadi */
+.class-chips.tt-class-picker {
   flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  margin-top: 10px;
+  margin-top: 0;
+  overflow: visible;
 }
 
-.tt-period-chip {
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: var(--lilac);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.tt-break-chip {
-  font-size: 11px;
-  color: var(--color-text-muted);
+.tt-class-picker small {
+  font-weight: 500;
+  opacity: 0.75;
 }
 
 .tt-period-row {
@@ -1579,21 +1524,12 @@ button.tt-cell {
   text-align: center;
 }
 
-/* ---------- Dars jadvali: «Tuzish» — 4 qadam ---------- */
+/* ---------- Dars jadvali: «Tuzish» — 4 qator ---------- */
 
-.tt-progress {
-  height: 7px;
+.tt-steps {
   margin-top: 14px;
-  border-radius: 9px;
-  background: var(--lilac);
+  padding: 0;
   overflow: hidden;
-}
-
-.tt-progress i {
-  display: block;
-  height: 100%;
-  border-radius: 9px;
-  background: var(--color-primary);
 }
 
 .tt-step {
@@ -1601,24 +1537,21 @@ button.tt-cell {
   align-items: center;
   gap: 12px;
   width: 100%;
-  margin: 0 0 8px;
-  padding: 12px 14px;
-  border: 2px solid transparent;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
   font: inherit;
   color: var(--color-text);
   text-align: left;
   cursor: pointer;
 }
 
-.tt-step.is-open {
-  border-color: var(--color-border);
+.tt-step + .tt-step {
+  border-top: 1px solid var(--color-border);
 }
 
-.tt-step.is-current {
-  border-color: var(--color-primary);
-}
-
-.tt-step.is-off {
+.tt-step:disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -1635,42 +1568,33 @@ button.tt-cell {
   font-weight: 800;
 }
 
-.tt-step.is-current .tt-step-num {
-  background: var(--color-primary);
-  color: #fff;
-}
-
 .tt-step.is-done .tt-step-num {
   background: var(--mint);
   color: var(--green-deep);
 }
 
+/* Holat o'ng tomonda; tor ekranda sig'masa nom ostiga tushadi */
 .tt-step-text {
   flex: 1;
   min-width: 0;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+
+.tt-step-text b {
+  font-size: var(--t-row);
 }
 
 .tt-step-text small {
   color: var(--color-text-muted);
-  font-size: 12.5px;
-  line-height: 1.35;
+  font-size: var(--t-meta);
 }
 
-.tt-step-go {
-  flex-shrink: 0;
-  padding: 7px 11px;
-  border-radius: 12px;
-  background: var(--btn-bg, var(--color-text));
-  color: var(--btn-fg, #fff);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.tt-section-title {
-  margin-top: 20px;
-  scroll-margin-top: 12px;
+.tt-action {
+  margin: 12px 0 0;
 }
 
 /* ---------- Dars jadvali: avtomatik tuzish ---------- */
@@ -1810,20 +1734,11 @@ button.tt-cell {
   color: var(--green-deep);
 }
 
-/* Dars jadvali: bo'lim tugmalari ekranga sig'adi; maslahat — yashil ma'lumot (qizil xato emas) */
-.class-chips.tt-sections {
-  flex-wrap: wrap;
-  overflow: visible;
-}
-
+/* Maslahat — yashil ma'lumot (qizil xato emas) */
 .notice.is-info {
   background: var(--lilac);
   border-color: var(--color-border);
   color: var(--green-deep);
-}
-
-.tt-notify-button {
-  margin: 8px 0 4px;
 }
 
 /* 24 soatlik vaqt maydoni: raqamlar tekis, kursor ko'rinadi */
@@ -4504,6 +4419,88 @@ div.lesson-time .slot-times-dash {
 .lesson-timeline .lesson-row:nth-child(4n + 3):not(.is-now):not(.is-done) .lesson-card { background: var(--tint-sand); border-color: transparent; }
 .lesson-timeline .lesson-row:nth-child(4n + 4):not(.is-now):not(.is-done) .lesson-card { background: var(--tint-mint); border-color: transparent; }
 
+/* Dars jadvali → «Darslar»: bugun ajratilgan, qolgan kunlar oddiy ro'yxat */
+.day-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 2px 8px;
+}
+
+.day-head b {
+  font-size: var(--t-card);
+}
+
+.day-head small {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--t-meta);
+}
+
+.day-today {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1.5px solid var(--green);
+  border-radius: var(--radius-lg);
+  background: var(--lilac);
+}
+
+.day-today .day-head {
+  margin: 0 0 10px;
+}
+
+.day-now,
+.day-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--green-deep);
+  font-size: var(--t-meta);
+  font-weight: 700;
+}
+
+.day-next {
+  background: var(--lilac);
+  color: var(--color-text-muted);
+}
+
+.day-now .live-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--green);
+  animation-name: day-pulse;
+}
+
+@keyframes day-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(0, 200, 83, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(0, 200, 83, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 200, 83, 0); }
+}
+
+.day-today .lesson-timeline .lesson-row:not(.is-now):not(.is-done) .lesson-card {
+  border-color: transparent;
+  background: var(--color-surface);
+}
+
+.day-today .lesson-info b {
+  white-space: normal;
+}
+
+.day-others summary {
+  padding: 12px 0 4px;
+  color: var(--color-text-muted);
+  font-size: var(--t-body);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.day-others[open] summary {
+  padding-bottom: 10px;
+}
+
 /* ---------- O'quvchi natijasi: halqa (to'g'ri javoblar foizi), daraja, javoblar ro'yxati ---------- */
 
 .review-ring {
@@ -5033,6 +5030,11 @@ html:root .lesson-timeline .is-now .lesson-card :where(*) {
 
 html:root .lesson-timeline .is-now .lesson-card small {
   color: rgba(255, 255, 255, 0.66);
+}
+
+/* Oq tugma yozuvi to'q kartada ham to'q qoladi */
+html:root .lesson-timeline .is-now .lesson-card .lesson-take {
+  color: var(--ink);
 }
 
 html:root .lesson-timeline .is-now .lesson-time b {

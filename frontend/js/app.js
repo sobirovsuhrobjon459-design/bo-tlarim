@@ -14873,40 +14873,92 @@ function schoolScheduleTileHtml(overview) {
   return schoolMenuItem("schedule", svgIcon("calendar"), "Dars jadvali", note);
 }
 
-function todayLessonsHtml(overview) {
-  const lessons = overview.today_lessons || [];
-  if (!lessons.length) {
-    return `
-      <div class="panel today-empty" style="margin-top:16px">
-        <span>📅</span>
-        <span><b>Bugun ${escapeHtml((overview.weekday_label || "").toLowerCase())} — darslar yo'q</b><small>${
-          overview.can?.schedule ? "Jadval tuzilmagan bo'lsa, \"Sinflar\" bo'limida tuzing" : "Haftalik jadval — \"Mening\" bo'limida"
-        }</small></span>
-      </div>`;
-  }
-  const rows = lessons.map((lesson) => {
-    const state = LESSON_STATE[lesson.state] || LESSON_STATE.next;
-    // Dars boshlangan yoki tugagan, davomat olinmagan — shu yerdan olish mumkin
-    const action = lesson.attendance_taken
-      ? `<span class="lesson-done">✓ Davomat</span>`
-      : lesson.state !== "next"
-        ? `<button type="button" class="share-pill lesson-take" data-take-class="${lesson.class_id}">📋 Olish</button>`
-        : `<span class="lesson-state ${state.tone}">${state.label}</span>`;
-    return `
-      <div class="lesson-row ${state.tone}${lesson.mine ? " is-mine" : ""}">
-        <span class="lesson-time"><b>${lesson.start_time}</b><small>${lesson.end_time}</small></span>
-        <div class="lesson-card">
-          <span class="lesson-info">
-            <b>${escapeHtml(lesson.subject || "Dars")} · ${escapeHtml(lesson.class_name)}</b>
-            <small>${lesson.teacher_name ? escapeHtml(lesson.teacher_name) : "O'qituvchi belgilanmagan"}${lesson.state === "now" ? " · hozir" : ""}</small>
-          </span>
-          ${action}
-        </div>
-      </div>`;
-  });
+// Bugungi dars qatori: holati va davomat tugmasi bilan
+function todayLessonRowHtml(lesson) {
+  const state = LESSON_STATE[lesson.state] || LESSON_STATE.next;
+  // Dars boshlangan yoki tugagan, davomat olinmagan — shu yerdan olish mumkin
+  const action = lesson.attendance_taken
+    ? `<span class="lesson-done">✓ Davomat</span>`
+    : lesson.state !== "next"
+      ? `<button type="button" class="share-pill lesson-take" data-take-class="${lesson.class_id}">Davomat</button>`
+      : `<span class="lesson-state ${state.tone}">${state.label}</span>`;
+  const details = [
+    lesson.mine ? "" : lesson.teacher_name || "O'qituvchi belgilanmagan",
+    lesson.room ? `${lesson.room}-xona` : "",
+    lesson.state === "now" ? "hozir" : "",
+  ].filter(Boolean);
   return `
-    <p class="section-label" style="margin-top:16px">${escapeHtml((overview.weekday_label || "").toUpperCase())} · ${lessons.length} TA DARS</p>
-    <div class="lesson-timeline">${rows.join("")}</div>`;
+    <div class="lesson-row ${state.tone}">
+      <span class="lesson-time"><b>${lesson.start_time}</b><small>${lesson.end_time}</small></span>
+      <div class="lesson-card">
+        <span class="lesson-info">
+          <b>${escapeHtml(lesson.subject || "Dars")} · ${escapeHtml(lesson.class_name)}</b>
+          ${details.length ? `<small>${escapeHtml(details.join(" · "))}</small>` : ""}
+        </span>
+        ${action}
+      </div>
+    </div>`;
+}
+
+/*
+  «Darslar» tabi: bugun va butun hafta bitta ro'yxatda. Bugun doim tepada va ajratilgan,
+  undan keyin kelayotgan kunlar tartib bilan (chorshanba bo'lsa: Ch, Pa, Ju, Sh, Du, Se).
+  Boshqalarning bugungi darslari (rahbariyatga — butun maktab, kuratorga — sinfi) yig'ilgan turadi.
+*/
+function myLessonsHtml(overview, slots) {
+  const lessons = overview.today_lessons || [];
+  const mine = lessons.filter((lesson) => lesson.mine);
+  const others = lessons.filter((lesson) => !lesson.mine);
+  const labelIndex = WEEKDAY_NAMES.indexOf(overview.weekday_label);
+  const today = labelIndex >= 0 ? labelIndex : (new Date().getDay() + 6) % 7;
+  const timeline = (items) => `<div class="lesson-timeline">${items.map(todayLessonRowHtml).join("")}</div>`;
+  const upcoming = [1, 2, 3, 4, 5, 6]
+    .map((step) => ({ step, index: (today + step) % 7 }))
+    .map((day) => ({ ...day, slots: slots.filter((slot) => slot.weekday === day.index) }))
+    .filter((day) => day.slots.length);
+  return `
+    <section class="day-today">
+      <div class="day-head">
+        <b>${WEEKDAY_NAMES[today]}</b>
+        <span class="day-now"><i class="live-dot"></i>Bugun</span>
+        <small>${mine.length ? `${mine.length} ta dars` : ""}</small>
+      </div>
+      ${mine.length ? timeline(mine) : `<p class="subtitle" style="margin:0">Bugun sizda dars yo'q.</p>`}
+      ${
+        others.length
+          ? `<details class="day-others"${mine.length ? "" : " open"}>
+               <summary>${isLeader(currentSchool) ? "Maktabdagi boshqa darslar" : "Sinfimdagi boshqa darslar"} · ${others.length}</summary>
+               ${timeline(others)}
+             </details>`
+          : ""
+      }
+    </section>
+    ${upcoming
+      .map(
+        (day) => `
+          <div class="day-head"><b>${WEEKDAY_NAMES[day.index]}</b>${day.step === 1 ? `<span class="day-next">Ertaga</span>` : ""}<small>${day.slots.length} ta dars</small></div>
+          <div class="panel lesson-list">
+            ${day.slots
+              .map(
+                (slot) => `
+                  <div class="lesson-row">
+                    <span class="lesson-time"><b>${slot.start_time}</b><small>${slot.end_time}</small></span>
+                    <span class="lesson-info"><b>${escapeHtml(slot.subject || "Dars")} · ${escapeHtml(slot.class_name)}</b>${
+                      slot.room ? `<small>${escapeHtml(slot.room)}-xona</small>` : ""
+                    }</span>
+                  </div>`
+              )
+              .join("")}
+          </div>`
+      )
+      .join("")}
+    ${
+      slots.length
+        ? ""
+        : `<p class="subtitle" style="margin:14px 2px 0">Jadvalda sizga dars biriktirilmagan. ${
+            isLeader(currentSchool) ? "Sinflar jadvali — «Sinflar» bo'limida." : "Uni rahbariyat yoki sinf kuratori tuzadi."
+          }</p>`
+    }`;
 }
 
 function schoolAnnouncementsHtml(overview) {
@@ -14938,7 +14990,7 @@ function schoolAnnouncementsHtml(overview) {
 const WEEKDAY_NAMES = ["Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba", "Yakshanba"];
 const WEEKDAY_SHORT = ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"];
 
-function weekScheduleHtml(slots, { showClass = false, editable = false, addable = editable } = {}) {
+function weekScheduleHtml(slots, { editable = false, addable = editable } = {}) {
   const today = (new Date().getDay() + 6) % 7; // JS: 0 — yakshanba; bizda 0 — dushanba
   const days = WEEKDAY_NAMES.map((name, index) => ({ name, index, slots: slots.filter((slot) => slot.weekday === index) }));
   return days
@@ -14955,7 +15007,7 @@ function weekScheduleHtml(slots, { showClass = false, editable = false, addable 
                       <${editable ? `button type="button" data-edit-slot="${slot.id}"` : "div"} class="lesson-row">
                         <span class="lesson-time"><b>${slot.start_time}</b><small>${slot.end_time}</small></span>
                         <span class="lesson-info">
-                          <b>${escapeHtml(slot.subject || "Dars")}${showClass ? ` · ${escapeHtml(slot.class_name)}` : ""}</b>
+                          <b>${escapeHtml(slot.subject || "Dars")}</b>
                           <small>${slot.teacher_name ? escapeHtml(slot.teacher_name) : "O'qituvchi belgilanmagan"}${slot.room ? `, ${escapeHtml(slot.room)}-xona` : ""}</small>
                         </span>
                         ${editable ? `<span class="attention-arrow">›</span>` : ""}
@@ -15132,8 +15184,7 @@ function scheduleClassPickerHtml(classes, currentId) {
 }
 
 const SCHEDULE_VIEWS = [
-  { id: "today", label: "Bugun" },
-  { id: "mine", label: "Mening" },
+  { id: "today", label: "Darslar" },
   { id: "classes", label: "Sinflar" },
   { id: "rooms", label: "Xonalar" },
 ];
@@ -15207,20 +15258,14 @@ async function renderSchedule(view = scheduleView, classId = scheduleClassId) {
     body = timetablePlanHtml(data);
     wire = () => wireTimetablePlan(data);
   } else if (view === "today") {
-    const overview = await api("/api/schools/overview");
+    const [overview, week] = await Promise.all([api("/api/schools/overview"), api("/api/schools/my-schedule")]);
     schoolOverviewCache = overview;
-    body = todayLessonsHtml(overview);
+    body = myLessonsHtml(overview, week.slots);
   } else if (view === "rooms") {
     const data = await api(`/api/schools/rooms${roomsDay === null ? "" : `?weekday=${roomsDay}`}`);
     roomsDay = data.weekday;
     knownRooms = data.rooms.map((room) => room.name);
     body = roomsBoardHtml(data);
-  } else if (view === "mine") {
-    const { slots } = await api("/api/schools/my-schedule");
-    body = slots.length
-      ? `<p class="subtitle" style="margin:16px 0 0">Haftasiga ${slots.length} ta dars o'tasiz.</p>${weekScheduleHtml(slots, { showClass: true })}`
-      : `<div class="empty-state"><div style="font-size:42px">📅</div><p>Jadvalda sizga dars biriktirilmagan.</p>
-           <p class="subtitle">Rahbariyat yoki kurator sinf jadvalini tuzganda sizni o'qituvchi sifatida tanlaydi.</p></div>`;
   } else {
     const classes = await attendanceClassChoices();
     if (!classes.length) {
@@ -15534,20 +15579,20 @@ function openGridSlotSheet(schoolClass, schedule, weekday, number, slot, onSaved
   );
 }
 
-/* --- «Tuzish» tabi (rahbariyat): 4 qadam — qo'ng'iroq vaqtlari → sinf fanlari → avtomatik tuzish →
-   tekshirish va yuborish. O'qituvchilar va Fanlar — ixtiyoriy bo'limlar. --- */
+/* --- «Tuzish» tabi (rahbariyat): bitta ekranda 4 qator va holatga qarab bitta asosiy tugma.
+   Qo'ng'iroq vaqtlari, sinf fanlari va o'qituvchilar vaqti o'z sahifasida ochiladi. --- */
 
-const TIMETABLE_SECTIONS = [
-  { id: "grid", label: "Qo'ng'iroq vaqtlari" },
-  { id: "plan", label: "Sinf fanlari" },
-  { id: "teachers", label: "O'qituvchilar ish vaqti" },
-  { id: "subjects", label: "Fanlar" },
-];
-// null — ochilganda birinchi tugallanmagan qadam bo'limi tanlanadi
-let timetableSection = null;
+const TIMETABLE_SECTIONS = {
+  grid: "Qo'ng'iroq vaqtlari",
+  plan: "Sinf fanlari",
+  teachers: "O'qituvchilar vaqti",
+};
 
-// Har qadam holati: /api/schools/timetable ma'lumotidan hisoblanadi
-function timetableSteps(data) {
+// Rejada bor, lekin o'qituvchi biriktirilmagan fanlar
+const subjectsWithoutTeacher = (data) => data.subjects.filter((row) => row.unassigned_hours > 0);
+
+// Qatorlar holati va keyingi ish: /api/schools/timetable ma'lumotidan hisoblanadi
+function timetableOverview(data) {
   const classes = data.classes;
   const total = classes.length;
   const withShift = classes.filter((item) => item.shift_id).length;
@@ -15555,277 +15600,211 @@ function timetableSteps(data) {
   const ready = classes.filter((item) => item.shift_id && item.plan.length);
   const full = ready.filter((item) => item.placed_hours >= item.planned_hours).length;
   const placed = classes.some((item) => item.placed_hours);
-  const oneShift = data.shifts.length === 1 ? data.shifts[0] : null;
-  const steps = [
+  const noTeacher = subjectsWithoutTeacher(data).length;
+  const limited = data.teachers.filter((item) => item.weekly_hours != null || item.work_days.length || item.work_start).length;
+  const rows = [
     {
       id: "grid",
-      title: "Qo'ng'iroq vaqtlari",
+      title: TIMETABLE_SECTIONS.grid,
       done: Boolean(data.shifts.length && total && withShift === total),
-      detail: !data.shifts.length
-        ? "Darslar soat nechada boshlanib, nechada tugashini kiriting"
-        : withShift < total
-        ? `${total - withShift} ta sinfga smena tanlanmagan`
-        : oneShift
-        ? `${weekdaysText(oneShift.weekdays)} · ${oneShift.periods.length} ta dars · ${oneShift.periods[0].start}–${oneShift.periods[oneShift.periods.length - 1].end}`
-        : `${data.shifts.length} ta smena · barcha sinflarga biriktirilgan`,
+      value: !data.shifts.length ? "kiritilmagan" : withShift < total ? `${total - withShift} ta sinf smenasiz` : `${data.shifts.length} smena`,
     },
     {
       id: "plan",
-      title: "Sinf fanlari",
-      done: Boolean(total && withPlan === total),
-      detail: total ? `Qaysi fan haftasiga necha soat, kim o'tadi · ${withPlan}/${total} sinf` : "Maktabda hali sinf yo'q",
+      title: TIMETABLE_SECTIONS.plan,
+      done: Boolean(total && withPlan === total && !noTeacher),
+      value: !total ? "sinf yo'q" : withPlan === total && noTeacher ? `${noTeacher} ta fanga o'qituvchi yo'q` : `${withPlan}/${total} sinf`,
     },
     {
-      id: "auto",
-      title: "Avtomatik tuzish",
-      done: Boolean(ready.length && full === ready.length),
-      enabled: Boolean(ready.length && data.can_manage),
-      detail: ready.length ? `${full}/${ready.length} ta sinf jadvali to'liq` : "1 va 2-qadamdan keyin ochiladi",
+      id: "teachers",
+      title: TIMETABLE_SECTIONS.teachers,
+      done: Boolean(limited),
+      value: limited ? `${limited}/${data.teachers.length} kiritilgan` : "ixtiyoriy",
     },
     {
       id: "check",
-      title: "Tekshirish va yuborish",
-      done: false,
-      enabled: placed,
-      detail: placed ? "Sinflar jadvalini ko'ring, kerak bo'lsa qo'lda tuzating, o'qituvchilarga yuboring" : "Jadval tuzilgach ochiladi",
+      title: "Jadval",
+      done: Boolean(total && full === total),
+      off: !total,
+      value: placed || ready.length ? `${full}/${total} sinf tayyor` : "hali tuzilmagan",
     },
   ];
-  const current = steps.findIndex((step) => !step.done);
-  return { steps, current: current === -1 ? 3 : current };
-}
 
-function timetableStepsHtml(data, section) {
-  const { steps, current } = timetableSteps(data);
-  const doneCount = steps.filter((step) => step.done).length;
-  return `
-    <div class="tt-progress"><i style="width:${Math.round((Math.max(doneCount, current) / steps.length) * 100)}%"></i></div>
-    <p class="subtitle" style="margin:4px 0 10px">${current + 1}/${steps.length}-qadam · qadamlarni tartib bilan bajaring</p>
-    ${steps
-      .map((step, index) => {
-        const open = step.id === section;
-        const off = step.enabled === false;
-        const state = step.done ? " is-done" : index === current ? " is-current" : "";
-        return `<button type="button" class="panel tt-step${state}${open ? " is-open" : ""}${off ? " is-off" : ""}" data-tt-step="${step.id}"${
-          off ? " disabled" : ""
-        }>
-          <span class="tt-step-num">${step.done ? "✓" : index + 1}</span>
-          <span class="tt-step-text"><b>${step.title}</b><small>${escapeHtml(step.detail)}</small></span>
-          ${index === current && !off ? `<span class="tt-step-go">${open ? "Pastda ↓" : "Davom →"}</span>` : ""}
-        </button>`;
-      })
-      .join("")}
-    <p class="section-label" style="margin-top:14px">IXTIYORIY</p>
-    <div class="class-chips tt-sections">
-      ${TIMETABLE_SECTIONS.slice(2)
-        .map(
-          (item) =>
-            `<button type="button" class="class-chip${item.id === section ? " active" : ""}" data-tt-section="${item.id}">${item.label}</button>`
-        )
-        .join("")}
-    </div>`;
-}
-
-function weekdaysText(days) {
-  return days.length ? days.map((day) => WEEKDAY_SHORT[day]).join(", ") : "har kuni";
-}
-
-function shiftPeriodsHtml(shift) {
-  return shift.periods
-    .map((period, index) => {
-      const gap = index ? timeToMinutes(period.start) - timeToMinutes(shift.periods[index - 1].end) : 0;
-      return `${gap > 0 ? `<span class="tt-break-chip">☕ ${gap} daq</span>` : ""}<span class="tt-period-chip"><b>${index + 1}</b> ${
-        period.start
-      }–${period.end}</span>`;
-    })
-    .join("");
+  // Asosiy tugma — keyingi ish; qolgan mumkin bo'lgan amallar ostida ikkinchi darajali
+  const setup = !data.shifts.length
+    ? { id: "grid", label: "Qo'ng'iroq vaqtlarini kiritish" }
+    : withShift < total
+    ? { id: "grid", label: "Sinflarga smena tanlash" }
+    : withPlan < total
+    ? { id: "plan", label: "Sinf fanlarini kiritish" }
+    : null;
+  const auto = ready.length ? { id: "auto", label: full < ready.length ? "✨ Avtomatik tuzish" : "Qaytadan tuzish" } : null;
+  const notify = placed ? { id: "notify", label: "📨 O'qituvchilarga yuborish" } : null;
+  const order = auto && full < ready.length ? [auto, notify] : setup ? [setup, notify, auto] : [notify, auto];
+  return { rows, actions: data.can_manage ? order.filter(Boolean) : [] };
 }
 
 function timetablePlanHtml(data) {
-  if (!timetableSection) timetableSection = timetableSteps(data).current === 0 ? "grid" : "plan";
-  let body = "";
-
-  if (timetableSection === "grid") {
-    body = `
-      <p class="subtitle" style="margin:12px 0 0">Smena — ish kunlari va har darsning boshlanish-tugash vaqti. Tanaffus darslar orasidagi bo'sh vaqtdan hisoblanadi.</p>
-      ${data.shifts
+  const { rows, actions } = timetableOverview(data);
+  return `
+    <div class="panel tt-steps">
+      ${rows
         .map(
-          (shift) => `
-            <div class="panel tt-shift">
-              <div class="tt-shift-head">
-                <span><b>${escapeHtml(shift.name)}</b><small>${weekdaysText(shift.weekdays)} · ${shift.periods.length} ta dars</small></span>
-                <button type="button" class="share-pill" data-edit-shift="${shift.id}">✏️ Tahrirlash</button>
-              </div>
-              <div class="tt-shift-periods">${shiftPeriodsHtml(shift)}</div>
-            </div>`
+          (row, index) => `
+            <button type="button" class="tt-step${row.done ? " is-done" : ""}" data-tt-open="${row.id}"${row.off ? " disabled" : ""}>
+              <span class="tt-step-num">${row.done ? "✓" : index + 1}</span>
+              <span class="tt-step-text"><b>${row.title}</b><small>${row.value}</small></span>
+              <span class="attention-arrow">›</span>
+            </button>`
         )
         .join("")}
-      <button class="btn btn-ghost" id="add-shift-button" style="margin-top:12px">+ Smena qo'shish</button>
+    </div>
+    ${actions
+      .map((item, index) => `<button type="button" class="btn${index ? " btn-ghost" : ""} tt-action" data-tt-open="${item.id}">${item.label}</button>`)
+      .join("")}`;
+}
+
+function wireTimetablePlan(data) {
+  const notify = guarded(async () => {
+    if (!(await askConfirm("Har bir o'qituvchiga bot orqali uning haftalik dars jadvali yuborilsinmi?"))) return;
+    const result = await api("/api/schools/timetable/notify", { method: "POST" });
+    showToast(result.sent ? `📨 ${result.sent} ta o'qituvchiga jadval yuborildi` : "Jadvalida darsi bor o'qituvchi topilmadi");
+  });
+  const openSection = guarded((id) => renderTimetableSection(id));
+  document.querySelectorAll("[data-tt-open]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const id = button.dataset.ttOpen;
+      if (id === "auto") return openAutoTimetableSheet(data, () => renderSchedule("plan"));
+      if (id === "notify") return notify();
+      if (id === "check") return renderSchedule("classes");
+      return openSection(id);
+    })
+  );
+}
+
+// Ketma-ket 3 va undan ko'p kun oraliq bo'lib yoziladi: "Du–Sh", "Du–Ch, Ju"
+function weekdaysText(days) {
+  if (!days.length) return "har kuni";
+  const runs = [];
+  [...days]
+    .sort((a, b) => a - b)
+    .forEach((day) => {
+      const run = runs[runs.length - 1];
+      if (run && day === run[run.length - 1] + 1) run.push(day);
+      else runs.push([day]);
+    });
+  return runs
+    .map((run) =>
+      run.length > 2 ? `${WEEKDAY_SHORT[run[0]]}–${WEEKDAY_SHORT[run[run.length - 1]]}` : run.map((day) => WEEKDAY_SHORT[day]).join(", ")
+    )
+    .join(", ");
+}
+
+function timetableSectionHtml(section, data) {
+  if (section === "grid") {
+    const noShift = data.classes.filter((item) => !item.shift_id);
+    return `
       ${
-        data.shifts.length && data.classes.length
-          ? `<p class="section-label" style="margin-top:18px">SINFLAR SMENASI</p>
-             <div class="panel lesson-list">
-               ${data.classes
-                 .map(
-                   (item) => `
-                     <div class="lesson-row">
-                       <span class="lesson-info"><b>${escapeHtml(item.name)}</b></span>
-                       <select class="tt-select tt-select-small" data-class-shift="${item.id}">
-                         <option value="">— Smenasiz —</option>
-                         ${data.shifts
-                           .map((shift) => `<option value="${shift.id}"${shift.id === item.shift_id ? " selected" : ""}>${escapeHtml(shift.name)}</option>`)
-                           .join("")}
-                       </select>
-                     </div>`
-                 )
+        !data.shifts.length
+          ? `<p class="subtitle" style="margin:14px 0 0">Smena — ish kunlari va darslar soat nechada boshlanib, nechada tugashi. Maktab bir smenada o'qisa, bittasi yetadi.</p>`
+          : noShift.length
+          ? `<div class="notice is-info" style="margin:14px 0 0">Smenasiz sinflar: ${escapeHtml(noShift.map((item) => item.name).join(", "))}. Smenani bosib, sinflarni belgilang.</div>`
+          : ""
+      }
+      ${
+        data.shifts.length
+          ? `<div class="panel lesson-list" style="margin-top:14px">
+               ${data.shifts
+                 .map((shift) => {
+                   const count = data.classes.filter((item) => item.shift_id === shift.id).length;
+                   return `
+                     <button type="button" class="lesson-row" data-edit-shift="${shift.id}">
+                       <span class="lesson-info"><b>${escapeHtml(shift.name)}</b><small>${weekdaysText(shift.weekdays)} · ${shift.periods.length} dars · ${
+                         shift.periods[0].start
+                       }–${shift.periods[shift.periods.length - 1].end}</small></span>
+                       <span class="lesson-state">${count} sinf</span>
+                       <span class="attention-arrow">›</span>
+                     </button>`;
+                 })
                  .join("")}
              </div>`
           : ""
-      }`;
-  } else if (timetableSection === "plan") {
-    body = data.classes.length
-      ? `<p class="subtitle" style="margin:12px 0 0">Har sinf uchun: qaysi fan haftasiga necha soat va kim o'tadi (o'quv reja). Sinfni bosing.</p>
-         <div class="panel lesson-list" style="margin-top:10px">
+      }
+      <button class="btn${data.shifts.length ? " btn-ghost" : ""} tt-action" id="add-shift-button">+ Smena qo'shish</button>`;
+  }
+  if (section === "plan") {
+    const missing = subjectsWithoutTeacher(data);
+    return data.classes.length
+      ? `${
+          missing.length
+            ? `<div class="notice is-info" style="margin:14px 0 0">⚠️ O'qituvchi tanlanmagan: ${escapeHtml(
+                missing.map((row) => `${row.subject} (${row.unassigned_hours} soat)`).join(", ")
+              )}</div>`
+            : ""
+        }
+         <div class="panel lesson-list" style="margin-top:14px">
            ${data.classes
              .map(
                (item) => `
                  <button type="button" class="lesson-row" data-edit-plan="${item.id}">
                    <span class="lesson-info"><b>${escapeHtml(item.name)}</b><small>${
-                     item.plan.length ? escapeHtml(item.plan.map((row) => `${row.subject} ${row.hours}`).join(" · ")) : "Reja kiritilmagan"
+                     item.plan.length ? escapeHtml(item.plan.map((row) => `${row.subject} ${row.hours}`).join(" · ")) : "Fanlar kiritilmagan"
                    }</small></span>
-                   <span class="lesson-state${item.planned_hours && item.placed_hours >= item.planned_hours ? " is-ok" : ""}">${
-                     item.planned_hours ? `jadvalda ${item.placed_hours}/${item.planned_hours}` : `jadvalda ${item.placed_hours} · reja yo'q`
-                   }</span>
+                   ${item.planned_hours ? `<span class="lesson-state">${item.planned_hours} soat</span>` : ""}
                    <span class="attention-arrow">›</span>
                  </button>`
              )
              .join("")}
          </div>`
       : `<div class="empty-state"><div style="font-size:42px">🏫</div><p>Maktabda hali sinf yo'q.</p></div>`;
-  } else if (timetableSection === "teachers") {
-    body = `
-      <p class="subtitle" style="margin:12px 0 0">Har o'qituvchiga o'quv rejada biriktirilgan soat / haftalik me'yori (stavka). O'qituvchini bosing.</p>
-      <div class="panel lesson-list" style="margin-top:10px">
-        ${data.teachers
-          .map((item) => {
-            const over = item.weekly_hours != null && item.assigned_hours > item.weekly_hours;
-            const perDay = Object.keys(item.day_hours || {}).length;
-            const time = perDay ? " · har kuni o'z vaqti" : item.work_start ? ` · ${item.work_start}–${item.work_end}` : "";
-            return `
-              <button type="button" class="lesson-row" data-edit-workload="${item.user_id}">
-                <span class="lesson-info"><b>${escapeHtml(item.name)}</b><small>${
-                  item.subjects.length ? escapeHtml(item.subjects.join(", ")) : "Fan belgilanmagan"
-                } · ${weekdaysText(item.work_days)}${time}</small></span>
-                <span class="lesson-state${over ? " is-warn" : ""}">${
-                  item.weekly_hours != null ? `${item.assigned_hours}/${item.weekly_hours} soat` : `${item.assigned_hours} soat · me'yor yo'q`
-                }</span>
-                <span class="attention-arrow">›</span>
-              </button>`;
-          })
-          .join("")}
-      </div>`;
-  } else {
-    const needed = data.subjects.reduce((sum, row) => sum + row.needed_hours, 0);
-    body = data.subjects.length
-      ? `<p class="subtitle" style="margin:12px 0 0">Jami ${data.subjects.length} ta fan, rejada haftasiga ${needed} soat.</p>
-         <div class="panel lesson-list" style="margin-top:10px">
-           ${data.subjects
-             .map(
-               (row) => `
-                 <div class="lesson-row">
-                   <span class="lesson-info"><b>${escapeHtml(row.subject)}</b><small>${
-                     row.teachers.length ? `${row.teachers.length} ta o'qituvchi: ${escapeHtml(row.teachers.join(", "))}` : "⚠️ O'qituvchi yo'q"
-                   }${row.unassigned_hours ? ` · ⚠️ ${row.unassigned_hours} soatga o'qituvchi biriktirilmagan` : ""}</small></span>
-                   <span class="lesson-state">${row.needed_hours} soat</span>
-                 </div>`
-             )
-             .join("")}
-         </div>`
-      : `<div class="empty-state"><div style="font-size:42px">📚</div><p>Hali fanlar yo'q.</p>
-           <p class="subtitle">O'qituvchilar fanlari va sinflarning o'quv rejasi kiritilgach, shu yerda jamlanadi.</p></div>`;
   }
-  const heading = TIMETABLE_SECTIONS.find((item) => item.id === timetableSection);
-  const placed = data.can_manage && data.classes.some((item) => item.placed_hours);
   return `
-    ${timetableStepsHtml(data, timetableSection)}
-    ${
-      placed
-        ? `<button type="button" class="btn btn-ghost tt-notify-button" id="notify-timetable-button">📨 Jadvalni o'qituvchilarga yuborish</button>`
-        : ""
-    }
-    <p class="section-label tt-section-title" id="tt-section">${heading ? escapeHtml(heading.label).toUpperCase() : ""}</p>
-    ${body}`;
+    <p class="subtitle" style="margin:14px 0 0">Kiritilsa, avtomatik tuzishda o'qituvchining ish kunlari, vaqti va haftalik me'yori hisobga olinadi.</p>
+    <div class="panel lesson-list" style="margin-top:10px">
+      ${data.teachers
+        .map((item) => {
+          const over = item.weekly_hours != null && item.assigned_hours > item.weekly_hours;
+          const perDay = Object.keys(item.day_hours || {}).length;
+          const time = perDay ? " · har kuni o'z vaqti" : item.work_start ? ` · ${item.work_start}–${item.work_end}` : "";
+          return `
+            <button type="button" class="lesson-row" data-edit-workload="${item.user_id}">
+              <span class="lesson-info"><b>${escapeHtml(item.name)}</b><small>${
+                item.subjects.length ? escapeHtml(item.subjects.join(", ")) : "Fan belgilanmagan"
+              } · ${weekdaysText(item.work_days)}${time}</small></span>
+              <span class="lesson-state${over ? " is-warn" : ""}">${
+                item.weekly_hours != null ? `${item.assigned_hours}/${item.weekly_hours} soat` : `${item.assigned_hours} soat`
+              }</span>
+              <span class="attention-arrow">›</span>
+            </button>`;
+        })
+        .join("")}
+    </div>`;
 }
 
-function wireTimetablePlan(data) {
-  const reload = () => renderSchedule("plan");
-  /*
-    Smena, o'quv reja yoki yuklama o'zgargach «Reja» qayta chiziladi va sahifa tepaga sakrab
-    ketardi (ayniqsa Telegram'da: oyna/klaviatura yopilayotganda scrollY 0 bo'lib qolardi).
-    Joy amal BOSHLANGANDA (oyna ochilganda, ro'yxat tanlanganda) olinadi va chizilgach qaytariladi.
-  */
+// «Tuzish» bo'limining o'z sahifasi; «←» — 4 qatorli ko'rinishga
+async function renderTimetableSection(section) {
+  const data = await api("/api/schools/timetable");
+  showPage(`
+    <div data-school-tab="schedule">
+      ${schoolSubHeader(TIMETABLE_SECTIONS[section])}
+      ${timetableSectionHtml(section, data)}
+    </div>
+  `);
+  document.querySelector('[data-action="back-school-home"]').addEventListener("click", () => renderSchedule("plan"));
+  // Saqlangach ro'yxat qayta chiziladi, joy esa oyna ochilgandagidek qoladi
   const keepScroll = () => {
     const y = window.scrollY;
     return async () => {
-      await renderSchedule("plan");
+      await renderTimetableSection(section);
       navRestoreScroll(y);
     };
   };
-  // Bo'lim almashganda sahifa shu bo'lim sarlavhasiga suriladi (qadamlar tepada qoladi)
-  const openSection = async (id) => {
-    timetableSection = id;
-    await reload();
-    document.getElementById("tt-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-  document.querySelectorAll("[data-tt-section]").forEach((button) => button.addEventListener("click", () => openSection(button.dataset.ttSection)));
-  document.querySelectorAll("[data-tt-step]").forEach((button) =>
-    button.addEventListener("click", () => {
-      const step = button.dataset.ttStep;
-      if (step === "auto") return openAutoTimetableSheet(data, keepScroll());
-      if (step === "check") return renderSchedule("classes");
-      if (step === timetableSection) {
-        document.getElementById("tt-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        return;
-      }
-      openSection(step);
-    })
-  );
-  document.getElementById("add-shift-button")?.addEventListener("click", () => openShiftSheet(null, keepScroll()));
-  document.getElementById("notify-timetable-button")?.addEventListener(
-    "click",
-    guarded(async () => {
-      if (!(await askConfirm("Har bir o'qituvchiga bot orqali uning haftalik dars jadvali yuborilsinmi?"))) return;
-      const result = await api("/api/schools/timetable/notify", { method: "POST" });
-      showToast(result.sent ? `📨 ${result.sent} ta o'qituvchiga jadval yuborildi` : "Jadvalida darsi bor o'qituvchi topilmadi");
-    })
-  );
-  document.querySelectorAll("[data-edit-shift]").forEach((button) =>
-    button.addEventListener("click", () => openShiftSheet(data.shifts.find((item) => item.id === Number(button.dataset.editShift)), keepScroll()))
-  );
-  document.querySelectorAll("[data-class-shift]").forEach((select) =>
-    select.addEventListener("change", async () => {
-      const restore = keepScroll();
-      try {
-        await api(`/api/classes/${select.dataset.classShift}/shift`, {
-          method: "PUT",
-          body: { shift_id: Number(select.value) || null },
-        });
-        showToast("✅ Sinf smenasi saqlandi");
-      } catch (error) {
-        showToast(error.message);
-      }
-      await restore();
-    })
-  );
-  document.querySelectorAll("[data-edit-plan]").forEach((button) =>
-    button.addEventListener("click", () =>
-      openClassPlanSheet(data, data.classes.find((item) => item.id === Number(button.dataset.editPlan)), keepScroll())
-    )
-  );
-  document.querySelectorAll("[data-edit-workload]").forEach((button) =>
-    button.addEventListener("click", () =>
-      openWorkloadSheet(data.teachers.find((item) => item.user_id === Number(button.dataset.editWorkload)), keepScroll())
-    )
-  );
+  const wire = (selector, open) =>
+    document.querySelectorAll(selector).forEach((button) => button.addEventListener("click", () => open(button.dataset, keepScroll())));
+  wire("#add-shift-button", (_, done) => openShiftSheet(null, data, done));
+  wire("[data-edit-shift]", (set, done) => openShiftSheet(data.shifts.find((item) => item.id === Number(set.editShift)), data, done));
+  wire("[data-edit-plan]", (set, done) => openClassPlanSheet(data, data.classes.find((item) => item.id === Number(set.editPlan)), done));
+  wire("[data-edit-workload]", (set, done) => openWorkloadSheet(data.teachers.find((item) => item.user_id === Number(set.editWorkload)), done));
 }
 
 // ✨ Jadvalni avtomatik tuzish: rejim va sinflar → "Tuzib ko'rish" (bazaga yozilmaydi) → "Jadvalga qo'yish"
@@ -16017,7 +15996,11 @@ function wireWeekdayPicker(container, days) {
   });
 }
 
-function openShiftSheet(shift, onSaved) {
+// Smena: nomi, ish kunlari, sinflari va darslar vaqti — hammasi bitta oynada
+function openShiftSheet(shift, data, onSaved) {
+  // Yangi smenaga hali smenasi yo'q sinflar o'zi belgilanadi
+  const inShift = (item) => (shift ? item.shift_id === shift.id : false);
+  const chosen = new Set(data.classes.filter((item) => (shift ? inShift(item) : !item.shift_id)).map((item) => item.id));
   const periods = shift ? shift.periods.map((period) => ({ ...period })) : [{ start: "08:00", end: "08:45" }];
   const days = shift ? [...shift.weekdays] : [0, 1, 2, 3, 4, 5];
   const { sheet, close } = openSheet(`
@@ -16026,6 +16009,11 @@ function openShiftSheet(shift, onSaved) {
     <input class="input" id="shift-name" maxlength="60" value="${escapeHtml(shift?.name || "")}" placeholder="Masalan: 1-smena" />
     <label class="field-label">Ish kunlari</label>
     ${weekdayPickerHtml("shift-days", days)}
+    ${
+      data.classes.length
+        ? `<label class="field-label" style="margin-top:12px">Qaysi sinflar?</label><div class="class-chips tt-class-picker" id="shift-classes"></div>`
+        : ""
+    }
     <label class="field-label" style="margin-top:12px">Darslar vaqti</label>
     <div id="shift-periods"></div>
     <button type="button" class="lesson-add" id="shift-add-period">+ Dars qo'shish</button>
@@ -16035,6 +16023,33 @@ function openShiftSheet(shift, onSaved) {
     <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
   `);
   wireWeekdayPicker(sheet.querySelector("#shift-days"), days);
+
+  const picker = sheet.querySelector("#shift-classes");
+  const drawClasses = () => {
+    const chip = (key, active, label) =>
+      `<button type="button" class="class-chip${active ? " active" : ""}" aria-pressed="${active}" data-shift-class="${key}">${label}</button>`;
+    picker.innerHTML =
+      (data.classes.length > 1 ? chip("all", chosen.size === data.classes.length, "Hammasi") : "") +
+      data.classes
+        .map((item) => {
+          // Boshqa smenadagi sinf belgilansa, shu smenaga o'tadi — hozirgi smenasi ko'rinib turadi
+          const other = !inShift(item) && !chosen.has(item.id) && data.shifts.find((row) => row.id === item.shift_id);
+          return chip(item.id, chosen.has(item.id), `${escapeHtml(item.name)}${other ? ` <small>· ${escapeHtml(other.name)}</small>` : ""}`);
+        })
+        .join("");
+  };
+  if (picker) {
+    drawClasses();
+    picker.addEventListener("click", (event) => {
+      const key = event.target.closest("[data-shift-class]")?.dataset.shiftClass;
+      if (!key) return;
+      if (key === "all") {
+        const all = chosen.size === data.classes.length;
+        data.classes.forEach((item) => (all ? chosen.delete(item.id) : chosen.add(item.id)));
+      } else if (!chosen.delete(Number(key))) chosen.add(Number(key));
+      drawClasses();
+    });
+  }
 
   const list = sheet.querySelector("#shift-periods");
   const draw = () => {
@@ -16099,10 +16114,24 @@ function openShiftSheet(shift, onSaved) {
         if (!agreed) return;
         result = await api(`/api/schools/shifts/${shift.id}?drop_outside=true`, { method: "PUT", body });
       }
+      // Sinflar smenasi: faqat o'zgarganlari yuboriladi
+      const known = new Set(data.shifts.map((item) => item.id));
+      const shiftId = shift ? shift.id : result.shifts.find((item) => !known.has(item.id)).id;
+      const failed = [];
+      for (const item of data.classes) {
+        if (inShift(item) === chosen.has(item.id)) continue;
+        try {
+          await api(`/api/classes/${item.id}/shift`, { method: "PUT", body: { shift_id: chosen.has(item.id) ? shiftId : null } });
+        } catch (error) {
+          failed.push(`${item.name}: ${error.message}`);
+        }
+      }
       schoolOverviewCache = null;
       close();
       showToast(
-        shift
+        failed.length
+          ? `⚠️ Smena saqlandi, lekin ${failed[0]}${failed.length > 1 ? ` (yana ${failed.length - 1} ta sinf)` : ""}`
+          : shift
           ? `✅ Smena yangilandi${result?.removed_lessons ? ` · ${result.removed_lessons} ta dars jadvaldan olib tashlandi` : ""}`
           : "✅ Smena qo'shildi"
       );
