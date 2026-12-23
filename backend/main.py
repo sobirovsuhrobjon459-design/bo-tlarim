@@ -28448,7 +28448,7 @@ LEGAL_SUPPORT = ", ".join(f"@{name}" for name in SUPPORT_CONTACTS)
 
 
 WITHDRAWAL_DAYS = 3  # o'qituvchi /pul bilan so'rov yuborgach, pul shuncha ish kunida kartasiga o'tkaziladi
-OFERTA_EDITED = "15.11.2026"
+OFERTA_EDITED = "23.12.2026"
 
 
 def _oferta_html(db: Session) -> str:
@@ -28480,7 +28480,7 @@ def _oferta_html(db: Session) -> str:
     sections.append(("Taraflar", f"""
 <p><b>Ijrochi:</b> yakka tartibdagi tadbirkor {value(LEGAL_NAME)}.</p>
 <p><b>Foydalanuvchi:</b> Chittak xizmatidan ({service} Telegram boti va Mini App, Android ilova yoki chittak.uz sayti
-orqali) foydalanayotgan har qanday shaxs — o'qituvchi, ta'lim muassasasi (xususiy maktab, o'quv markazi, to'garak) va uning
+orqali) foydalanayotgan har qanday shaxs — o'qituvchi, ta'lim muassasasi (xususiy maktab, o'quv markazi, repetitor) va uning
 xodimlari, o'quvchi yoki uning ota-onasi.</p>"""))
 
     sections.append(("Xizmatlar", """
