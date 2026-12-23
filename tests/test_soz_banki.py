@@ -35,7 +35,7 @@ def test_reading_lugati_oldindan_tayyorlanadi_va_soz_banki():
     for name, fake in _fake_services(calls).items():
         setattr(main.dictionary, name, fake)
     main.READING_GLOSSARY_PREFETCH = True
-    main._queue_reading_glossary = main._prepare_reading_glossary  # fon ipi o'rniga darhol
+    main._queue_reading_glossary = main._build_assignment_glossary  # fon ipi o'rniga darhol
     try:
         reading = client.post(f"/api/classes/{cid}/assignments", headers=as_user(702), json={
             "kind": "reading", "subject": "Ingliz tili", "title": "My family",

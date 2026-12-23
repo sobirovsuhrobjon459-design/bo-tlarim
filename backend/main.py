@@ -393,7 +393,7 @@ def _add_missing_columns() -> None:
         "assignment_submissions": {"ai_score": "INTEGER", "ai_comment": "TEXT", "ai_paid": "BOOLEAN DEFAULT FALSE"},
         "assignments": {
             "media_file_id": "VARCHAR(300)", "media_kind": "VARCHAR(10)", "media_mime": "VARCHAR(100)",
-            "media_name": "VARCHAR(200)", "media_size": "INTEGER",
+            "media_name": "VARCHAR(200)", "media_size": "INTEGER", "glossary": "TEXT",
         },
         "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "fee_due_day": "INTEGER", "kind": "VARCHAR(10) DEFAULT 'school'",
@@ -23756,7 +23756,7 @@ def create_assignment(class_id: int, body: AssignmentIn, user: User = Depends(ge
     db.add(assignment)
     db.commit()
     if assignment.kind == "reading":
-        _queue_reading_glossary(assignment.body or "")  # so'zlar tarjimasi bir marta, o'quvchilar bosishidan oldin
+        _queue_reading_glossary(assignment.id)  # so'zlar tarjimasi bir marta, o'quvchilar ochishidan oldin
     _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
 
@@ -24064,11 +24064,12 @@ def copy_assignment(assignment_id: int, body: AssignmentCopyIn, user: User = Dep
         due_on=body.due_on, max_score=source.max_score, media_file_id=source.media_file_id,
         media_kind=source.media_kind, media_mime=source.media_mime, media_name=source.media_name,
         media_size=source.media_size,
+        glossary=source.glossary,  # matn o'sha — tayyor lug'at ham o'sha, qayta tarjima qilinmaydi
     )
     db.add(assignment)
     db.commit()
-    if assignment.kind == "reading":
-        _queue_reading_glossary(assignment.body or "")  # so'zlar tarjimasi bir marta, o'quvchilar bosishidan oldin
+    if assignment.kind == "reading" and assignment.glossary is None:
+        _queue_reading_glossary(assignment.id)  # so'zlar tarjimasi bir marta, o'quvchilar ochishidan oldin
     _notify_new_assignment(db, assignment, school_class)
     return _assignment_view(db, assignment, for_teacher=True)
 
@@ -24218,7 +24219,7 @@ def _pupil_assignment_view(db: Session, assignment: Assignment, record: ClassStu
     view = {**_assignment_view(db, assignment), "mine": mine, "watch": _watch_view(watch),
             "watch_required": WATCH_REQUIRED_PERCENT}
     if assignment.kind == "reading":
-        view["glossary"] = _reading_glossary(db, assignment.body or "")
+        view["glossary"] = _assignment_glossary(db, assignment)
     return view
 
 
@@ -24330,9 +24331,9 @@ def _word_lookup(db: Session, word: str) -> WordLookup | None:
     return lookup
 
 
-def _prepare_reading_glossary(text: str) -> int:
+def _prepare_reading_glossary(db: Session, text: str) -> int:
     """
-    O'qituvchi Reading yaratganda (fonda): matndagi keshda yo'q so'zlarning hammasi bir martada tarjima qilinadi.
+    Matndagi keshda (WordLookup) yo'q so'zlarning hammasi bir martada tarjima qilinadi.
     GEMINI_API_KEY bo'lsa — Gemini (bitta so'rovda tarjima + izoh + talaffuz, 120 so'zdan); qolganlari —
     Google Translate (guruhlab) va dictionaryapi.dev. Natija WordLookup'ga yoziladi. Qaytaradi: yangi so'zlar soni.
     """
@@ -24340,8 +24341,7 @@ def _prepare_reading_glossary(text: str) -> int:
     words = dictionary.text_words(text)
     if not words:
         return 0
-    with SessionLocal() as db:
-        known = set(db.scalars(select(WordLookup.word).where(WordLookup.word.in_(words))))
+    known = set(db.scalars(select(WordLookup.word).where(WordLookup.word.in_(words))))
     missing = [word for word in words if word not in known]
     if not missing:
         return 0
@@ -24356,31 +24356,89 @@ def _prepare_reading_glossary(text: str) -> int:
                 found[word] = {"translation": translations[word], "alternatives": [], "phonetic": phonetic,
                                "definitions": items}
     saved = 0
-    with SessionLocal() as db:
-        known = set(db.scalars(select(WordLookup.word).where(WordLookup.word.in_(list(found) or [""]))))
-        for word, item in found.items():
-            if word in known:
-                continue
-            db.add(WordLookup(word=word, translation=item["translation"], phonetic=item["phonetic"],
-                              alternatives=json.dumps(item["alternatives"], ensure_ascii=False),
-                              definitions=json.dumps(item["definitions"], ensure_ascii=False)))
-            saved += 1
-        try:
-            db.commit()
-        except IntegrityError:  # parallel ish shu so'zlarni saqlab ulgurdi — qolganlari o'quvchi bosganda yoziladi
-            db.rollback()
-            saved = 0
+    known = set(db.scalars(select(WordLookup.word).where(WordLookup.word.in_(list(found) or [""]))))
+    for word, item in found.items():
+        if word in known:
+            continue
+        db.add(WordLookup(word=word, translation=item["translation"], phonetic=item["phonetic"],
+                          alternatives=json.dumps(item["alternatives"], ensure_ascii=False),
+                          definitions=json.dumps(item["definitions"], ensure_ascii=False)))
+        saved += 1
+    try:
+        db.commit()
+    except IntegrityError:  # parallel ish shu so'zlarni saqlab ulgurdi — qolganlari o'quvchi bosganda yoziladi
+        db.rollback()
+        saved = 0
     logging.getLogger("backend").info("Reading lug'ati: %d so'zdan %d tasi yangi saqlandi", len(missing), saved)
     return saved
 
 
-# Mahalliy ishga tushirishda (DEV_MODE, testlar) fon tarjimasi o'chiq — o'quvchi bosganda so'raladi
+# Mahalliy ishga tushirishda (DEV_MODE, testlar) tashqi tarjima o'chiq — o'quvchi bosganda so'raladi
 READING_GLOSSARY_PREFETCH = os.getenv("READING_GLOSSARY_PREFETCH", "0" if DEV_MODE else "1") == "1"
+GLOSSARY_RETRY_SECONDS = 300  # tarjima xato bersa — shuncha vaqt qayta urinilmaydi (har o'quvchi AI chaqirmasin)
+_glossary_locks: dict[int, threading.Lock] = {}
+_glossary_locks_guard = threading.Lock()
+_glossary_failed_at: dict[int, float] = {}
 
 
-def _queue_reading_glossary(text: str) -> None:
-    if READING_GLOSSARY_PREFETCH and text and text.strip():
-        threading.Thread(target=_prepare_reading_glossary, args=(text,), name="reading-glossary", daemon=True).start()
+def _glossary_lock(assignment_id: int) -> threading.Lock:
+    with _glossary_locks_guard:
+        return _glossary_locks.setdefault(assignment_id, threading.Lock())
+
+
+def _build_assignment_glossary(assignment_id: int, db: Session | None = None) -> str | None:
+    """
+    Vazifaning lug'atini BIR MARTA yaratib, assignments.glossary ga yozadi va qaytaradi (JSON).
+    Bir vaqtda bir nechta o'quvchi ochsa — bittasi yaratadi, qolganlari kutib o'shani oladi.
+    Tarjima butunlay ishlamasa — None (saqlanmaydi, GLOSSARY_RETRY_SECONDS dan keyin qayta urinadi).
+    """
+
+    if db is None:  # fon ipi — o'z ulanishi bilan
+        with SessionLocal() as own:
+            return _build_assignment_glossary(assignment_id, own)
+    with _glossary_lock(assignment_id):
+        stored = db.scalar(select(Assignment.glossary).where(Assignment.id == assignment_id))
+        if stored is not None:
+            return stored
+        failed_at = _glossary_failed_at.get(assignment_id)
+        if failed_at is not None and time.monotonic() - failed_at < GLOSSARY_RETRY_SECONDS:
+            return None
+        text = db.scalar(select(Assignment.body).where(Assignment.id == assignment_id)) or ""
+        try:
+            _prepare_reading_glossary(db, text)
+        except Exception:  # tarjima xatosi vazifani to'xtatmasin
+            db.rollback()
+            logging.getLogger("backend").exception("Reading lug'ati (vazifa %s) yaratilmadi", assignment_id)
+            _glossary_failed_at[assignment_id] = time.monotonic()
+            return None
+        glossary = _reading_glossary(db, text)
+        if dictionary.text_words(text) and not glossary:  # bitta so'z ham tarjima bo'lmadi — xizmat ishlamadi
+            _glossary_failed_at[assignment_id] = time.monotonic()
+            return None
+        stored = json.dumps(glossary, ensure_ascii=False)
+        db.execute(update(Assignment).where(Assignment.id == assignment_id).values(glossary=stored))
+        db.commit()
+        _glossary_failed_at.pop(assignment_id, None)
+        return stored
+
+
+def _queue_reading_glossary(assignment_id: int) -> None:
+    """Vazifa jo'natilganda: lug'at fonda bir marta yaratiladi (o'qituvchi kutmaydi, xato jo'natishni to'xtatmaydi)."""
+
+    if READING_GLOSSARY_PREFETCH:
+        threading.Thread(target=_build_assignment_glossary, args=(assignment_id,), name="reading-glossary",
+                         daemon=True).start()
+
+
+def _assignment_glossary(db: Session, assignment: Assignment) -> dict:
+    """O'quvchiga beriladigan lug'at: vazifada saqlangani; hali yo'q bo'lsa — shu so'rovda bir marta yaratiladi."""
+
+    stored = assignment.glossary
+    if stored is None and READING_GLOSSARY_PREFETCH:
+        stored = _build_assignment_glossary(assignment.id, db)
+    if stored is None:  # yaratilmadi (xizmat ishlamadi yoki mahalliy rejim) — keshdagi so'zlar
+        return _reading_glossary(db, assignment.body or "")
+    return json.loads(stored)
 
 
 def _reading_glossary(db: Session, text: str) -> dict:

@@ -1747,6 +1747,9 @@ class Assignment(Base):
     media_size: Mapped[int | None] = mapped_column(default=None)
     due_on: Mapped[date | None] = mapped_column(default=None)
     max_score: Mapped[int] = mapped_column(default=5)  # task — o'qituvchi belgilaydi; qolganlari — savollar soni
+    # Reading: matn so'zlarining tayyor lug'ati (JSON {so'z: {translation, phonetic, ...}}) — vazifa jo'natilganda
+    # bir marta yaratiladi va shu vazifani olgan hamma o'quvchiga aynan shu beriladi. None — hali yaratilmagan.
+    glossary: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(default=None)
 
