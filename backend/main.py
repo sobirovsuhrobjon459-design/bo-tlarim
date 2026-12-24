@@ -22826,9 +22826,9 @@ def _pupil_subjects(
     db: Session, school_class: SchoolClass, ids: list[int], slots: list[dict], results: list[dict], groups
 ) -> list[dict]:
     """
-    «Mening fanlarim»: sinfga admin yoki kurator belgilagan fanlar va o'quvchi qatnashadigan fan guruhlari.
+    «Mening fanlarim»: o'quv rejadagi va sinfga qo'lda belgilangan fanlar hamda o'quvchi qatnashadigan fan guruhlari.
     Har fanga jadval, o'quv reja, davomat va natijalardan qo'shiladi: o'qituvchilar, haftalik darslar,
-    davomat foizi, o'rtacha natija. Belgilanmagan fan (jadvalda bo'lsa ham) ro'yxatga kirmaydi.
+    davomat foizi, o'rtacha natija. Ikkalasida ham yo'q fan (jadvalda bo'lsa ham) ro'yxatga kirmaydi.
     """
 
     subjects: dict[str, dict] = {}
@@ -22848,7 +22848,8 @@ def _pupil_subjects(
         if name and name not in item["teachers"]:
             item["teachers"].append(name)
 
-    for name in _read_subjects(school_class):
+    plans = _active_plans(db, class_id=school_class.id)
+    for name in [*_read_subjects(school_class), *(plan.subject for plan in plans)]:
         add(name)
     live_groups = [group for group in groups if group is not None and group.deleted_at is None and group.subject]
     for group in live_groups:
@@ -22861,7 +22862,7 @@ def _pupil_subjects(
         item["groups"].append(group.name)
         teacher = db.get(User, group.curator_user_id) if group.curator_user_id else None
         add_teacher(item, teacher.full_name if teacher else None)
-    for plan in _active_plans(db, class_id=school_class.id):
+    for plan in plans:
         item = entry(plan.subject)
         if item and plan.teacher_user_id:
             teacher = db.get(User, plan.teacher_user_id)

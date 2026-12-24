@@ -4579,15 +4579,77 @@ async function prefetchClassDetails(classes) {
   }
 }
 
-function classHeader(schoolClass, action = "") {
+function classHeader(schoolClass) {
   return `
-    <div class="page-header">
-      <button class="back-button" type="button" data-action="back-classes" style="margin:0">←</button>
-      <h2 style="margin:0;flex:1">${escapeHtml(schoolClass.name)}</h2>
-      ${action}
-      ${schoolClass.is_director ? `<button type="button" class="icon-button" id="class-settings-button" aria-label="Sinf sozlamalari">⚙️</button>` : ""}
+    <div class="page-header cls-head">
+      <button class="back-button" type="button" data-action="back-classes" aria-label="Orqaga" style="margin:0">←</button>
+      <div class="cls-title">
+        <h2>${escapeHtml(schoolClass.name)}</h2>
+        <small>${schoolClass.is_group ? `${escapeHtml(schoolClass.subject)} · ` : ""}${schoolClass.students.length} ta o'quvchi</small>
+      </div>
+      ${
+        classMenuItems(schoolClass).length
+          ? `<button type="button" class="icon-button cls-more" id="class-menu-button" aria-label="Sinf amallari" aria-haspopup="dialog">
+               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+             </button>`
+          : ""
+      }
     </div>
-    <p class="subtitle class-curator-line">${curatorLine(schoolClass)}</p>`;
+    <p class="subtitle cls-curator">${curatorLine(schoolClass)}</p>`;
+}
+
+// Kam ishlatiladigan amallar — «⋯» menyusida, har biri nima qilishi yozilgan
+function classMenuItems(schoolClass) {
+  const { is_director: director, can_manage: manage, is_group: group } = schoolClass;
+  const hasStudents = schoolClass.students.length > 0;
+  return [
+    manage && !group && hasStudents && {
+      id: "logins", icon: "🔑", title: "Login va parollar", note: "O'quvchilar o'z kabinetiga kirishi uchun",
+    },
+    manage && hasStudents && {
+      id: "excel", icon: "📥", title: "O'quvchilar ma'lumotlari", note: "Umumiy ro'yxat Excel faylda",
+    },
+    director && !group && {
+      id: "codes", icon: "🆔", title: "ID raqamlar",
+      note: schoolClass.code_start ? `Hozir ${schoolClass.code_start}–${schoolClass.code_end}` : "Hali berilmagan",
+    },
+    director && {
+      id: "settings", icon: "⚙️", title: `${group ? "Guruh" : "Sinf"} sozlamalari`, note: group ? "Nomi va o'qituvchilari" : "Nomi va kuratori",
+    },
+  ].filter(Boolean);
+}
+
+function openClassMenu(schoolClass, tab) {
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 6px">${escapeHtml(schoolClass.name)}</h3>
+    <div class="cls-menu">${classMenuItems(schoolClass)
+      .map(
+        (item) => `
+          <button type="button" data-class-action="${item.id}">
+            <span class="cls-menu-icon">${item.icon}</span>
+            <span class="cls-menu-text"><b>${item.title}</b><small>${item.note}</small></span>
+          </button>`
+      )
+      .join("")}</div>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:10px">Yopish</button>`);
+  const actions = {
+    logins: guarded(() => renderPupilLogins(schoolClass)),
+    excel: guarded(() =>
+      deliverPdf(
+        `/api/classes/${schoolClass.id}/students/file`,
+        `${schoolClass.name} (umumiy ma'lumotlar).xlsx`,
+        "📥 O'quvchilar ma'lumotlari (Excel) Telegramga yuborildi"
+      )
+    ),
+    codes: () => openCodeRangeSheet(schoolClass),
+    settings: () => openClassSettings(schoolClass, tab),
+  };
+  sheet.querySelectorAll("[data-class-action]").forEach((button) =>
+    button.addEventListener("click", () => {
+      close();
+      actions[button.dataset.classAction]();
+    })
+  );
 }
 
 function wireClassTab(schoolClass, tab) {
@@ -4596,7 +4658,7 @@ function wireClassTab(schoolClass, tab) {
   document.querySelector('[data-action="back-classes"]').addEventListener("click", () =>
     renderSchoolClasses(currentSchool, lastClassesScope)
   );
-  document.getElementById("class-settings-button")?.addEventListener("click", () => openClassSettings(schoolClass, tab));
+  document.getElementById("class-menu-button")?.addEventListener("click", () => openClassMenu(schoolClass, tab));
 }
 
 /* --- Pastdan ochiladigan oyna (bottom sheet) --- */
@@ -5059,7 +5121,7 @@ function initials(name) {
   📚 Sinf fanlari: o'quvchilar kabinetida «Mening fanlarim» bo'lib chiqadi. Ro'yxatdagi fanlar bosib
   tanlanadi, yo'g'i yozib qo'shiladi. Admin, direktor yoki sinf kuratori belgilaydi.
 */
-function openClassSubjectsSheet(schoolClass, onSaved = (updated) => openClassTab(updated, "students")) {
+function openClassSubjectsSheet(schoolClass, onSaved) {
   const chosen = [...(schoolClass.subjects || [])];
   const options = [...chosen];
   for (const subject of schoolSubjectOptions()) {
@@ -5200,16 +5262,6 @@ function openCodeRangeSheet(schoolClass) {
   );
 }
 
-// Sinf reytingi belgisi: 1–3 — medal, qolgani — o'rin (faqat reyting ko'rinishida).
-// Testda qatnashmagan — belgisiz
-function ratingBadge(rating, { medalsOnly = false } = {}) {
-  if (!rating) return "";
-  const medal = ["🥇", "🥈", "🥉"][rating.rank - 1];
-  if (!medal && medalsOnly) return "";
-  return `<span class="rank-badge ${medal ? `top-${rating.rank}` : ""}"
-                title="O'rtacha ${rating.avg}% · ${rating.tests} ta test">${medal ? `${medal} ${rating.rank}` : `${rating.rank}-o'rin`}</span>`;
-}
-
 // O'quvchilar tartibi: "code" — ID/ro'yxat bo'yicha, "rating" — reyting bo'yicha (telefonda eslab qolinadi)
 function classStudentsOrder() {
   try {
@@ -5219,112 +5271,120 @@ function classStudentsOrder() {
   }
 }
 
+// Qidiruv uchun: katta-kichik harf va tutuq belgisi farqi hisobga olinmaydi
+function studentSearchKey(text) {
+  return String(text || "").toLowerCase().replace(/[ʻʼ‘’`']/g, "").replace(/\s+/g, " ").trim();
+}
+
+/*
+  O'quvchi qatori: chapda bitta raqam (ro'yxatda — ID, reytingda — o'rin), o'rtada ism.
+  Reytingda ism ostida o'rtacha natija chizig'i va o'ngda foizi. Holat faqat odatdagidan boshqacha bo'lsa chiqadi.
+*/
+function classStudentRow(student, index, byRating) {
+  const rating = byRating ? student.rating : null;
+  const away = student.away ? STUDENT_STATUS_OPTIONS.find((item) => item.id === student.away) : null;
+  const lead = byRating
+    ? `<span class="cls-lead ${rating && rating.rank <= 3 ? `is-top top-${rating.rank}` : ""}">${rating ? rating.rank : "–"}</span>`
+    : `<span class="cls-lead">${student.code || index + 1}</span>`;
+  const percent = rating ? Math.max(0, Math.min(100, Number(rating.avg) || 0)) : 0;
+  return `
+    <div class="cls-row" data-student-id="${student.id}" data-search="${escapeHtml(studentSearchKey(`${student.full_name} ${student.code || ""}`))}" role="button" tabindex="0">
+      ${lead}
+      <span class="cls-who">
+        <b>${escapeHtml(student.full_name)}</b>
+        ${student.from_class ? `<small>${escapeHtml(student.from_class)}</small>` : ""}
+        ${student.trial ? `<span class="status-chip is-trial">🧪 Sinov darsi</span>` : ""}
+        ${away ? `<span class="status-chip is-${student.away}">${away.icon} ${away.label}</span>` : ""}
+        ${rating ? `<span class="cls-bar" aria-hidden="true"><i style="width:${percent}%"></i></span>` : ""}
+      </span>
+      ${
+        rating
+          ? `<span class="cls-score"><b>${rating.avg}%</b><small>${rating.tests} ta test</small></span>`
+          : `<svg class="cls-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`
+      }
+    </div>`;
+}
+
 function renderClassStudentsTab(schoolClass) {
   currentClass = schoolClass;
-  const hasRating = schoolClass.rating_tests > 0;
+  const total = schoolClass.students.length;
+  const hasRating = schoolClass.rating_tests > 0 && total > 0;
   const byRating = hasRating && classStudentsOrder() === "rating";
-  // Reyting bo'yicha: o'rni bor o'quvchilar yuqorida, testda qatnashmaganlar — oxirida (ro'yxat tartibida)
-  const students = byRating
-    ? [...schoolClass.students].sort((a, b) => (a.rating?.rank ?? Infinity) - (b.rating?.rank ?? Infinity))
-    : schoolClass.students;
-  const rows = students.length
-    ? students
-        .map(
-          (student) => `
-            <div class="student-card" data-student-id="${student.id}" role="button" tabindex="0">
-              <span class="student-avatar">${initials(student.full_name)}</span>
-              <span class="student-info">
-                <b>${student.code ? `<span class="student-number">${student.code}</span> ` : ""}${escapeHtml(student.full_name)}</b>
-                ${student.from_class ? `<small class="subtitle">${escapeHtml(student.from_class)}</small>` : ""}
-                ${student.trial ? `<span class="status-chip is-trial" style="margin-top:4px">🧪 Sinov darsi</span>` : ""}
-                ${
-                  student.away
-                    ? `<span class="status-chip is-${student.away}" style="margin-top:4px">${
-                        STUDENT_STATUS_OPTIONS.find((item) => item.id === student.away).icon
-                      } ${STUDENT_STATUS_OPTIONS.find((item) => item.id === student.away).label}</span>`
-                    : ""
-                }
-              </span>
-              ${ratingBadge(student.rating, { medalsOnly: !byRating })}
-            </div>`
-        )
-        .join("")
-    : `<div class="empty-state">
-         <div style="font-size:42px">👨‍🎓</div>
-         <p>${schoolClass.is_group ? "Guruhda" : "Sinfda"} hali o'quvchi yo'q.</p>
-         <p class="subtitle">${
-           schoolClass.is_group
-             ? "Tepadagi \"+ Qo'shish\" bilan o'quvchilarni maktab ro'yxatidan tanlang — ular o'z sinfida ham qoladi."
-             : schoolClass.can_manage
-             ? "Tepadagi \"+ Qo'shish\" bilan o'quvchilarni qo'shing — bittalab yoki Excel'dan bir yo'la. Ular davomatda va boshqa bo'limlarda o'zi chiqadi."
-             : "Tepadagi \"+ Qo'shish\" bilan o'quvchilarni bittalab qo'shing."
-         }</p>
-       </div>`;
+  const canAdd = !schoolClass.is_group || schoolClass.can_manage;
+  const hasSearch = total > 7;
+  const listHtml = (students) =>
+    `<div class="cls-list">${students.map((student, index) => classStudentRow(student, index, byRating)).join("")}</div>`;
+
+  let body;
+  if (!total) {
+    body = `
+      <div class="cls-empty">
+        <b>${schoolClass.is_group ? "Guruhda" : "Sinfda"} hali o'quvchi yo'q</b>
+        <p>${
+          schoolClass.is_group
+            ? "O'quvchilarni maktab ro'yxatidan tanlang — ular o'z sinfida ham qoladi."
+            : schoolClass.can_manage
+              ? "Bittalab yozing yoki Excel'dan bir yo'la yuklang. Ular davomat va boshqa bo'limlarda o'zi chiqadi."
+              : "O'quvchilarni bittalab qo'shing."
+        }</p>
+        ${canAdd ? `<button type="button" class="btn" id="add-student-pill">+ O'quvchi qo'shish</button>` : ""}
+      </div>`;
+  } else if (byRating) {
+    // O'rni borlar yuqorida, testda qatnashmaganlar alohida — ro'yxat tartibida
+    const rated = schoolClass.students.filter((student) => student.rating).sort((a, b) => a.rating.rank - b.rating.rank);
+    const unrated = schoolClass.students.filter((student) => !student.rating);
+    body = `
+      <p class="cls-note">${schoolClass.rating_tests} ta test va sinovning o'rtacha natijasi</p>
+      ${listHtml(rated)}
+      ${unrated.length ? `<h3 class="cls-group">Hali natijasi yo'q</h3>${listHtml(unrated)}` : ""}`;
+  } else {
+    body = listHtml(schoolClass.students);
+  }
 
   showPage(`
     <div data-class-tab="students">
-      ${classHeader(
-        schoolClass,
-        !schoolClass.is_group || schoolClass.can_manage ? `<button type="button" class="share-pill" id="add-student-pill">+ Qo'shish</button>` : ""
-      )}
-      ${schoolClass.is_group ? `<p class="subtitle" style="margin:0 0 4px">📚 Fan guruhi — ${escapeHtml(schoolClass.subject)}</p>` : ""}
-      <p class="subtitle" style="margin:0 0 10px">${schoolClass.students.length} ta o'quvchi${
-        schoolClass.code_start ? ` · ID: ${schoolClass.code_start}–${schoolClass.code_end}` : ""
-      }${
-        hasRating
-          ? ` · 🏆 reyting — ${schoolClass.rating_tests} ta test va sinov natijasi bo'yicha (o'rtacha foiz)`
-          : " · reyting sinf testlari va sinov natijalaridan chiqadi"
-      }</p>
-      ${(() => {
-        // Ikki tugma bir qatorda, teng yarimdan: 1) ID oralig'i (admin), 2) login va parollar (kurator va rahbariyat)
-        const buttons = [
-          schoolClass.is_director && !schoolClass.is_group
-            ? `<button type="button" class="btn btn-ghost" id="code-range-button" style="margin:0;padding:12px 8px;font-size:14px;line-height:1.25">🆔 ${
-                schoolClass.code_start ? "ID oralig'i" : "ID kiritish"
-              }</button>`
-            : "",
-          schoolClass.can_manage && !schoolClass.is_group && schoolClass.students.length
-            ? `<button type="button" class="btn btn-ghost" id="pupil-logins-button" style="margin:0;padding:12px 8px;font-size:14px;line-height:1.25">🔑 Login va parollar</button>`
-            : "",
-        ].filter(Boolean);
-        return buttons.length
-          ? `<div style="display:grid;grid-template-columns:repeat(${buttons.length},minmax(0,1fr));gap:10px;margin:0 0 12px">${buttons.join("")}</div>`
-          : "";
-      })()}
+      ${classHeader(schoolClass)}
       ${
-        // 📚 Sinf fanlari — o'quvchi kabinetidagi «Mening fanlarim» (admin, direktor yoki kurator belgilaydi)
-        !schoolClass.is_group && (schoolClass.can_manage || (schoolClass.subjects || []).length)
-          ? `<div class="row-between" style="gap:8px;margin:0 0 12px">
-               <p class="subtitle" style="margin:0;flex:1">📚 Fanlar: ${
-                 (schoolClass.subjects || []).length ? `<b>${schoolClass.subjects.map(escapeHtml).join(", ")}</b>` : "belgilanmagan"
-               }</p>
+        hasRating
+          ? `<div class="cls-seg" id="students-order">
+               <button type="button" class="${byRating ? "" : "active"}" aria-pressed="${!byRating}" data-order="code">Ro'yxat</button>
+               <button type="button" class="${byRating ? "active" : ""}" aria-pressed="${byRating}" data-order="rating">Reyting</button>
+             </div>`
+          : ""
+      }
+      ${
+        total && (hasSearch || canAdd)
+          ? `<div class="cls-bar-row">
                ${
-                 schoolClass.can_manage
-                   ? `<button type="button" class="link-button" id="class-subjects-button">${(schoolClass.subjects || []).length ? "O'zgartirish" : "Belgilash"}</button>`
+                 hasSearch
+                   ? `<input class="input is-search" id="class-student-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="Ism yoki ID" aria-label="O'quvchini qidirish" />`
                    : ""
                }
+               ${canAdd ? `<button type="button" class="cls-add" id="add-student-pill">+ Qo'shish</button>` : ""}
              </div>`
           : ""
       }
-      ${
-        // O'quvchilarning umumiy ma'lumotlari (tug'ilgan kun, manzil, sinf, telefon) — Excel ro'yxat
-        schoolClass.can_manage && schoolClass.students.length
-          ? `<button type="button" class="btn btn-ghost" id="students-excel-button" style="margin:0 0 12px;padding:12px 8px;font-size:14px">📥 O'quvchilar ma'lumotlari (Excel)</button>`
-          : ""
-      }
-      ${
-        hasRating
-          ? `<div class="choice-toggle" id="students-order" style="margin:0 0 12px">
-               <button type="button" class="${byRating ? "" : "active"}" data-order="code">📋 Ro'yxat</button>
-               <button type="button" class="${byRating ? "active" : ""}" data-order="rating">🏆 Reyting</button>
-             </div>`
-          : ""
-      }
-      <div class="student-list">${rows}</div>
+      ${body}
+      <p class="cls-none" id="class-search-empty" hidden>Bunday o'quvchi topilmadi</p>
     </div>
   `);
 
   wireClassTab(schoolClass, "students");
+  document.getElementById("class-student-search")?.addEventListener("input", (event) => {
+    const query = studentSearchKey(event.target.value);
+    let found = 0;
+    document.querySelectorAll(".cls-list").forEach((list) => {
+      let shown = 0;
+      list.querySelectorAll(".cls-row").forEach((row) => {
+        row.hidden = !row.dataset.search.includes(query);
+        if (!row.hidden) shown += 1;
+      });
+      list.hidden = !shown;
+      if (list.previousElementSibling?.classList.contains("cls-group")) list.previousElementSibling.hidden = !shown;
+      found += shown;
+    });
+    document.getElementById("class-search-empty").hidden = found > 0;
+  });
   document.querySelectorAll("#students-order [data-order]").forEach((button) =>
     button.addEventListener("click", () => {
       try {
@@ -5339,19 +5399,6 @@ function renderClassStudentsTab(schoolClass) {
   );
   document.getElementById("add-student-pill")?.addEventListener("click", () =>
     schoolClass.is_group ? openGroupAddSheet(schoolClass) : openAddStudentSheet(schoolClass)
-  );
-  document.getElementById("code-range-button")?.addEventListener("click", () => openCodeRangeSheet(schoolClass));
-  document.getElementById("pupil-logins-button")?.addEventListener("click", guarded(() => renderPupilLogins(schoolClass)));
-  document.getElementById("class-subjects-button")?.addEventListener("click", () => openClassSubjectsSheet(schoolClass));
-  document.getElementById("students-excel-button")?.addEventListener(
-    "click",
-    guarded(() =>
-      deliverPdf(
-        `/api/classes/${schoolClass.id}/students/file`,
-        `${schoolClass.name} (umumiy ma'lumotlar).xlsx`,
-        "📥 O'quvchilar ma'lumotlari (Excel) Telegramga yuborildi"
-      )
-    )
   );
   document.querySelectorAll("[data-student-id]").forEach((card) => {
     card.addEventListener(
@@ -30486,9 +30533,9 @@ const GUIDES = {
   ],
   class: [
     { el: "#take-attendance-button", title: "Davomat", text: "Darsda kim bor, kim yo'qligini belgilang." },
-    { el: '#class-nav-host [data-class-nav="students"]', title: "O'quvchilar", text: "Ro'yxat, profillar, Excel va login-parollar." },
+    { el: '#class-nav-host [data-class-nav="students"]', title: "O'quvchilar", text: "Ro'yxat, reyting va har bir o'quvchi profili." },
     { el: '#class-nav-host [data-class-nav="results"]', title: "Sinov", text: "Sinf testlari va imtihon natijalari." },
-    { el: "#class-settings-button", title: "Sozlamalar", text: "Sinf nomi, kurator va boshqa sozlamalar." },
+    { el: "#class-menu-button", title: "Sinf amallari", text: "Login-parollar, Excel ro'yxat, ID raqamlar va sinf sozlamalari." },
   ],
   "student-home": [
     { el: "#student-results-chart", title: "Natijalar grafigi", text: "Oxirgi testlaringizdagi foizlar. Natija test yopilgach qo'shiladi." },

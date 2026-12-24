@@ -55,3 +55,11 @@ def test_oquvchi_kabinetida_mening_fanlarim():
     client.put(f"/api/classes/{cid}/subjects", json={"subjects": []}, headers=as_user(701))
     me = client.get("/api/pupil/me", headers={"X-Pupil-Session": session["token"]}).json()
     assert me["subjects"] == []
+
+    # O'quv reja kiritilsa — fanlar qo'lda belgilanmasa ham kabinetda o'qituvchisi bilan chiqadi
+    plan = client.put(f"/api/classes/{cid}/plan", headers=as_user(701),
+                      json={"items": [{"subject": "Tarix", "hours": 2, "teacher_user_id": bobur}]})
+    assert plan.status_code == 200, plan.text
+    me = client.get("/api/pupil/me", headers={"X-Pupil-Session": session["token"]}).json()
+    assert [item["name"] for item in me["subjects"]] == ["Tarix"]
+    assert "Bobur" in me["subjects"][0]["teachers"][0]
