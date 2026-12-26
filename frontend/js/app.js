@@ -1604,7 +1604,7 @@ function stopTopLoader() {
 function fieldError(inputId, message) {
   const input = document.getElementById(inputId);
   if (!input) return new Error(message);
-  const anchor = input.closest(".date-field") || input;
+  const anchor = input.closest(".date-field, .phone-field, .subject-row-main") || input;
   input.classList.add("is-invalid");
   input.setAttribute("aria-invalid", "true");
   const errorId = `${inputId}-error`;
@@ -1625,10 +1625,42 @@ function fieldError(inputId, message) {
     input.removeAttribute("aria-invalid");
     note.remove();
   };
-  input.addEventListener("input", clear, { once: true });
+  // Tugmalar guruhi (masalan dars shakli) yozilmaydi — bosilganda tozalanadi
+  input.addEventListener(input.matches("input, select, textarea") ? "input" : "click", clear, { once: true });
   const error = new Error(message);
   error.shownInField = true;
   return error;
+}
+
+/*
+  Butun forma bir yo'la tekshiriladi: to'ldirilmagan HAMMA maydon qizil bo'ladi, ekran esa eng
+  yuqoridagisiga qaytadi (tugma pastda, bo'sh maydon tepada — ko'rinmay qolardi).
+  Har bir reader qiymat qaytaradi yoki fieldError tashlaydi; natija — qiymatlar shu tartibda.
+*/
+function readFormOrThrow(...readers) {
+  const errors = [];
+  const values = readers.map((read) => {
+    try {
+      return read();
+    } catch (error) {
+      errors.push(error);
+      return null;
+    }
+  });
+  if (!errors.length) return values;
+  const first = appElement.querySelector(".is-invalid");
+  if (first) {
+    first.scrollIntoView({ behavior: "smooth", block: "center" });
+    first.focus({ preventScroll: true });
+  }
+  throw errors.find((error) => !error.shownInField) || errors[0];
+}
+
+// Bitta majburiy maydon yoki ro'yxat: bo'sh bo'lsa — qizil
+function readRequired(inputId, message, minLength = 1) {
+  const value = document.getElementById(inputId).value.trim();
+  if (value.length < minLength) throw fieldError(inputId, message);
+  return value;
 }
 
 /*
@@ -9472,7 +9504,12 @@ function readSelectedSubjects() {
 function readSubjectsOrThrow() {
   const subjects = readSelectedSubjects();
   if (!subjects.length) {
-    throw new Error("Qaysi fandan dars berishingizni tanlang — bu majburiy");
+    // «Boshqa fan» tanlanib, nomi yozilmagan bo'lsa — nom maydoni, aks holda ro'yxatning o'zi
+    const row = document.querySelector("#subject-selects .subject-row");
+    const isOther = row.querySelector(".subject-select").value === OTHER_SUBJECT;
+    const field = row.querySelector(isOther ? ".subject-custom" : ".subject-select");
+    field.id = isOther ? "subject-custom-first" : "subject-select-first";
+    throw fieldError(field.id, isOther ? "Fan nomini yozing" : "Qaysi fandan dars berishingizni tanlang — bu majburiy");
   }
   return subjects;
 }
@@ -9508,9 +9545,9 @@ function phoneFieldHtml(value = "", { birthDate = "" } = {}) {
 
 // Telefon va tug'ilgan sana — formadan o'qib, tekshiradi
 function readStaffFieldsOrThrow() {
-  const phone = readPhoneOrThrow();
-  const birthDate = document.getElementById("profile-birth-date")?.value || "";
-  if (!birthDate) throw new Error("Tug'ilgan sanangizni kiriting");
+  const [phone, birthDate] = readFormOrThrow(readPhoneOrThrow, () =>
+    readRequired("profile-birth-date", "Tug'ilgan sanangizni kiriting")
+  );
   return { phone, birth_date: birthDate };
 }
 
@@ -9533,7 +9570,7 @@ function readPhoneOrThrow() {
   let digits = (document.getElementById("profile-phone")?.value || "").replace(/\D/g, "");
   if (digits.length === 9) digits = `998${digits}`;
   if (digits.length !== 12 || !digits.startsWith("998")) {
-    throw new Error("Telefon raqamingizni to'g'ri kiriting (masalan +998 90 123 45 67)");
+    throw fieldError("profile-phone", "Telefon raqamingizni to'g'ri kiriting (masalan +998 90 123 45 67)");
   }
   return `+${digits}`;
 }
@@ -9546,6 +9583,7 @@ document.addEventListener("click", (event) => {
     const input = document.getElementById("profile-phone");
     if (shared && phone && input) {
       input.value = formatPhone(phone.startsWith("+") ? phone : `+${phone}`);
+      input.dispatchEvent(new Event("input", { bubbles: true })); // qizil belgi ham tozalanadi
       markUnsaved();
     } else if (!shared) {
       showToast("Raqamni qo'lda yozing");
@@ -9553,10 +9591,21 @@ document.addEventListener("click", (event) => {
   });
 });
 
+function readProfileNameOrThrow() {
+  return readFormOrThrow(
+    () => readRequired("profile-first-name", "Ismingizni to'liq kiriting", 2),
+    () => readRequired("profile-last-name", "Familiyangizni to'liq kiriting", 2)
+  );
+}
+
+function readPlaceOrThrow() {
+  // Tuman ro'yxati viloyat tanlanmaguncha yopiq — unda faqat viloyat belgilanadi
+  const region = readRequired("place-region", "Viloyatni tanlang");
+  return { region, district: readRequired("place-district", "Tumanni tanlang") };
+}
+
 async function saveProfileName() {
-  const firstName = document.getElementById("profile-first-name").value.trim();
-  const lastName = document.getElementById("profile-last-name").value.trim();
-  if (firstName.length < 2 || lastName.length < 2) throw new Error("Ism va familiyangizni to'liq kiriting");
+  const [firstName, lastName] = readProfileNameOrThrow();
   const result = await api("/api/me/name", { method: "POST", body: { first_name: firstName, last_name: lastName } });
   if (homeSnapshot) homeSnapshot.full_name = result.full_name;
 }
@@ -9593,7 +9642,7 @@ function wireLessonFormat() {
 
 function readLessonFormatOrThrow() {
   const format = document.querySelector("#lesson-format .active")?.dataset.format;
-  if (!format) throw new Error("Qanday dars o'tishingizni tanlang: onlayn, oflayn yoki ikkalasi");
+  if (!format) throw fieldError("lesson-format", "Qanday dars o'tishingizni tanlang: onlayn, oflayn yoki ikkalasi");
   return format;
 }
 
@@ -9625,13 +9674,9 @@ async function renderCreateTutor() {
   document.getElementById("create-school-button").addEventListener(
     "click",
     guarded(async () => {
-      const subjects = readSubjectsOrThrow();
-      const lessonFormat = readLessonFormatOrThrow();
-      const region = document.getElementById("place-region").value;
-      const district = document.getElementById("place-district").value;
-      if (!region) throw new Error("Viloyatni tanlang");
-      if (!district) throw new Error("Tumanni tanlang");
-      const staff = readStaffFieldsOrThrow();
+      const [, subjects, lessonFormat, { region, district }, staff] = readFormOrThrow(
+        readProfileNameOrThrow, readSubjectsOrThrow, readLessonFormatOrThrow, readPlaceOrThrow, readStaffFieldsOrThrow
+      );
       await saveProfileName();
       const fullName = ["profile-first-name", "profile-last-name"].map((id) => document.getElementById(id).value.trim()).join(" ");
       const { school } = await api("/api/schools", {
@@ -9654,7 +9699,7 @@ async function renderCreateSchool() {
   const nameFields = await profileNameFieldsHtml();
 
   showPage(`
-    ${schoolPageHeader("Maktabni ro'yxatdan o'tkazish", "back-start")}
+    ${schoolPageHeader("Maktab ochish", "back-start")}
     ${locationSelectsHtml()}
     <div id="existing-schools"></div>
 
@@ -9711,17 +9756,19 @@ async function renderCreateSchool() {
   document.getElementById("create-school-button").addEventListener(
     "click",
     guarded(async () => {
-      const region = document.getElementById("place-region").value;
-      const district = document.getElementById("place-district").value;
-      if (!region) throw new Error("Viloyatni tanlang");
-      if (!district) throw new Error("Tumanni tanlang");
-      const name = document.getElementById("school-name-input").value.trim();
-      if (name.length < 2) throw new Error("Maktab nomini kiriting");
-      const staff = readStaffFieldsOrThrow();
+      const [{ region, district }, name, , staff] = readFormOrThrow(
+        readPlaceOrThrow,
+        () => readRequired("school-name-input", "Maktab nomini kiriting", 2),
+        readProfileNameOrThrow,
+        readStaffFieldsOrThrow
+      );
       await saveProfileName();
       const { school } = await api("/api/schools", {
         method: "POST",
         body: { region, district, name, subjects: [], ...staff },
+      }).catch((error) => {
+        // Bu tumanda shu nomli maktab bor — nom maydonining o'zida ko'rsatiladi
+        throw error.status === 409 ? fieldError("school-name-input", error.message) : error;
       });
 
       showToast(`✅ Maktab ochildi! Kodi: ${school.code}`);
@@ -9868,11 +9915,15 @@ async function renderJoinSchool({ onBack = renderPrivateSchoolStart, prefillCode
     guarded(async () => {
       const code = document.getElementById("school-code-input").value.trim().toUpperCase();
       if (code.length < 4) throw new Error("Maktab kodini kiriting");
-      const subjects = isCurator ? readSelectedSubjects() : readSubjectsOrThrow();
-      const classSelect = document.getElementById("curator-class-select");
-      const curatorClassId = isCurator && classSelect ? Number(classSelect.value) || null : null;
-      if (isCurator && classSelect && !curatorClassId) throw new Error("Qaysi sinfning kuratori ekaningizni tanlang");
-      const staff = readStaffFieldsOrThrow();
+      const [, staff, curatorClassId, subjects] = readFormOrThrow(
+        readProfileNameOrThrow,
+        readStaffFieldsOrThrow,
+        () =>
+          isCurator && document.getElementById("curator-class-select")
+            ? Number(readRequired("curator-class-select", "Qaysi sinfning kuratori ekaningizni tanlang"))
+            : null,
+        isCurator ? readSelectedSubjects : readSubjectsOrThrow
+      );
 
       const confirmed = await askConfirm(
         "Maktabga qo'shilasizmi? Siz shu maktabda qolasiz — chiqish uchun ham maktab kodi kerak bo'ladi."
@@ -10026,6 +10077,11 @@ function renderMySchool(school, { refresh = true } = {}) {
   setSchoolId(school.id);
   currentSchool = school;
   schoolMembershipKnown = true;
+  // Maktab ochdi yoki qo'shildi — roli bor (server ham uni o'qituvchi deb biladi): «rolingizni tanlang» endi chiqmaydi
+  if (homeSnapshot?.needs_survey) {
+    homeSnapshot = { ...homeSnapshot, needs_survey: false, is_teacher: true };
+    isTeacher = true;
+  }
 
   showPage(`
     <div data-school-tab="school">
@@ -17558,11 +17614,15 @@ async function renderInviteJoin(token, info = null) {
   document.getElementById("accept-invite-button").addEventListener(
     "click",
     guarded(async () => {
-      const subjects = isCurator ? readSelectedSubjects() : readSubjectsOrThrow();
-      const classSelect = document.getElementById("curator-class-select");
-      const curatorClassId = isCurator && classSelect ? Number(classSelect.value) || null : null;
-      if (isCurator && classSelect && !curatorClassId) throw new Error("Qaysi sinfning kuratori ekaningizni tanlang");
-      const staff = readStaffFieldsOrThrow();
+      const [, staff, curatorClassId, subjects] = readFormOrThrow(
+        readProfileNameOrThrow,
+        readStaffFieldsOrThrow,
+        () =>
+          isCurator && document.getElementById("curator-class-select")
+            ? Number(readRequired("curator-class-select", "Qaysi sinfning kuratori ekaningizni tanlang"))
+            : null,
+        isCurator ? readSelectedSubjects : readSubjectsOrThrow
+      );
 
       await saveProfileName();
       const { school } = await api(`/api/schools/invites/${encodeURIComponent(token)}/accept`, {
@@ -17748,9 +17808,13 @@ async function renderSchoolProfileEdit(school) {
   document.getElementById("save-school-profile").addEventListener(
     "click",
     guarded(async () => {
-      const subjects = isOwner(school) && !isTutor() ? [] : readSubjectsOrThrow();
-      const staff = readStaffFieldsOrThrow();
-      if (isTutor() && isOwner(school)) staff.lesson_format = readLessonFormatOrThrow();
+      const [, staff, subjects, lessonFormat] = readFormOrThrow(
+        readProfileNameOrThrow,
+        readStaffFieldsOrThrow,
+        isOwner(school) && !isTutor() ? () => [] : readSubjectsOrThrow,
+        isTutor() && isOwner(school) ? readLessonFormatOrThrow : () => null
+      );
+      if (lessonFormat) staff.lesson_format = lessonFormat;
 
       await saveProfileName();
       const { school: updated } = await api("/api/schools/me/profile", { method: "PUT", body: { subjects, ...staff } });

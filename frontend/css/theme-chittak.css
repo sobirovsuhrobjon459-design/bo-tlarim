@@ -5705,6 +5705,8 @@ html:root .hero-actions .btn-ghost {
 /* ---------- Test formasi: maydon ostidagi xato, sana maydoni, 44px tugmalar ---------- */
 
 .input.is-invalid,
+select.is-invalid,
+.choice-toggle.is-invalid button,
 .date-field:has(.is-invalid) {
   border-color: #b3261e;
   box-shadow: 0 0 0 3px rgba(179, 38, 30, 0.14);

@@ -16294,7 +16294,7 @@ def create_school(body: SchoolCreateIn, user: User = Depends(get_current_user), 
 
     # Bitta tumanda bir xil nomli ikki maktab o'qituvchilarni chalg'itadi
     same_name = db.scalar(
-        select(PrivateSchool.id).where(
+        select(PrivateSchool).where(
             PrivateSchool.region == body.region,
             PrivateSchool.district == body.district,
             PrivateSchool.kind == kind,
@@ -16307,7 +16307,10 @@ def create_school(body: SchoolCreateIn, user: User = Depends(get_current_user), 
     if same_name:
         raise HTTPException(
             status_code=409,
-            detail=f"«{body.name}» bu tumanda allaqachon ochilgan. Uni ro'yxatdan tanlab, kod bilan kiring.",
+            # Begona maktabga faqat taklif havolasi bilan qo'shiladi (ro'yxatdan tanlab, kod yozib emas)
+            detail=(f"«{body.name}» nomli maktabingiz bu tumanda allaqachon bor. Boshqa nom yozing."
+                    if same_name.owner_user_id == user.id else
+                    f"«{body.name}» bu tumanda allaqachon ochilgan. Maktab adminidan taklif havolasini so'rang."),
         )
 
     school = PrivateSchool(
