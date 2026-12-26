@@ -18,4 +18,5 @@ openpyxl==3.1.5  # o'quvchilar ro'yxatini Excel'dan import qilish
 opencv-python-headless==5.0.0.93  # javoblar varaqasini suratdan o'qish (OMR)
 pypdfium2==4.30.0  # PDF hisobot sahifasini rasmga aylantirish (natijalar rasmi)
 numpy==2.5.4
+cryptography==51.0.1  # Android push (Firebase): Google kalitini imzolash — FIREBASE_SERVICE_ACCOUNT bo'lsa
 anthropic==2.5.0  # yozma javoblarni AI (Claude) bilan o'qish — ANTHROPIC_API_KEY bo'lsa

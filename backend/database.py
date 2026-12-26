@@ -1425,6 +1425,24 @@ class AppSession(Base):
     user_agent: Mapped[str] = mapped_column(String(300), default="")
 
 
+class PushDevice(Base):
+    """
+    Android ilovaning push manzili (Firebase Cloud Messaging tokeni) — qaysi seansga tegishli.
+    Bitta telefon bir nechta seansga yozilishi mumkin: Telegram orqali kirgan foydalanuvchi va/yoki
+    maktab o'quvchisi (ota-onada bir nechta farzand). Seans yopilsa (chiqish, parol almashishi,
+    qurilmadan chiqarish), uning push xabarlari ham to'xtaydi — yuborishda revoked_at tekshiriladi.
+    """
+
+    __tablename__ = "push_devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(300), index=True)
+    platform: Mapped[str] = mapped_column(String(10), default="android")
+    app_session_id: Mapped[int | None] = mapped_column(ForeignKey("app_sessions.id"), default=None, index=True)
+    pupil_session_id: Mapped[int | None] = mapped_column(ForeignKey("pupil_sessions.id"), default=None, index=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 # Shuncha vaqt ishlatilmagan ilova/sayt seansi o'zi tugaydi — qurilmadan avtomatik chiqiladi
 APP_SESSION_IDLE_LIMIT = timedelta(days=90)
 
@@ -3040,6 +3058,14 @@ class AppLoginStartIn(BaseModel):
     """Bot orqali kirishni boshlash: sayt ("web") yoki Android ilova ("app")."""
 
     source: Literal["web", "app"] = "web"
+
+
+class PushSyncIn(BaseModel):
+    """Ilova push tokenini shu telefondagi seanslarga yozadi (X-App-Session sarlavhasi + o'quvchi seanslari)."""
+
+    token: str = Field(min_length=20, max_length=300)
+    platform: str = Field(default="android", max_length=10)
+    pupil_sessions: list[str] = Field(default_factory=list, max_length=10)
 
 
 class AppLoginVerifyIn(BaseModel):
