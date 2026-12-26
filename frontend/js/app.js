@@ -6245,10 +6245,10 @@ async function renderUnassigned(school) {
 // manual — o'qituvchi baholaydi; unit / meaning — so'z kartochkalaridagi atamalar (fanga qarab almashadi)
 const ASSIGNMENT_KINDS = [
   { id: "task", icon: "📝", ph: "note-pencil", label: "Topshiriq", hint: "Matnli vazifa, rasm yoki PDF. O'quvchi javobini yozadi.", manual: true },
-  { id: "test", icon: "📋", ph: "list-checks", label: "Test", hint: "Variantli yoki qisqa javobli savollar. Rasm yoki PDF qo'shsa bo'ladi." },
+  { id: "test", icon: "📋", ph: "list-checks", label: "Test", hint: "Variantli yoki qisqa javobli savollar. Rasm yoki PDF bersangiz, savolsiz ham bo'ladi." },
   { id: "vocab", icon: "🔤", ph: "text-aa", label: "Vocabulary", hint: "So'zlar va tarjimasi: avval yodlaydi, keyin savollarga javob beradi.", unit: "so'z", meaning: "tarjimasi", sample: "apple — olma\nbook — kitob\nfamily — oila" },
-  { id: "reading", icon: "📖", ph: "book-open", label: "Reading", hint: "Matn, PDF yoki rasm va unga savollar." },
-  { id: "listening", icon: "🎧", ph: "headphones", label: "Listening", hint: "Audio fayl (MP3, M4A) va unga savollar." },
+  { id: "reading", icon: "📖", ph: "book-open", label: "Reading", hint: "Matn, PDF yoki rasm. Savol qo'shish ixtiyoriy." },
+  { id: "listening", icon: "🎧", ph: "headphones", label: "Listening", hint: "Audio fayl (MP3, M4A). Savol qo'shish ixtiyoriy." },
   { id: "video", icon: "🎬", ph: "play-circle", label: "Video", hint: "YouTube havolasi yoki video fayl. Savol qo'shish ixtiyoriy." },
   { id: "truefalse", icon: "✅", ph: "check-circle", label: "To'g'ri yoki noto'g'ri", hint: "Fikrlar beriladi, o'quvchi to'g'ri yoki noto'g'riligini belgilaydi." },
   { id: "gaps", icon: "🧩", ph: "puzzle-piece", label: "Bo'sh joyni to'ldirish", hint: "Gapda tushib qolgan so'z yoki sonni yozadi.", sample: "Water boils at [100] degrees.\nShe [goes; walks] to school every day." },
@@ -6823,7 +6823,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
         <button type="button" class="tpq-drop" id="add-statement-button">＋ Fikr qo'shish</button>
       </div>
       <div data-for="test reading listening video" hidden>
-        <p class="section-label tpq-group">SAVOLLAR</p>
+        <p class="section-label tpq-group">SAVOLLAR (IXTIYORIY)</p>
         <div id="assignment-questions" class="tpq-questions"></div>
         <button type="button" class="tpq-drop" id="add-question-button">＋ Savol qo'shish</button>
       </div>
@@ -7076,7 +7076,11 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
         if (!body.questions.length) throw new Error("Kamida bitta fikr qo'shing");
       }
       if (["test", "reading", "listening", "video"].includes(kind)) {
-        body.questions = [...questions.querySelectorAll("[data-question]")].map((block, index) => {
+        // Savol qo'shish ixtiyoriy: ochilib, umuman to'ldirilmagan savol hisobga olinmaydi
+        const blocks = [...questions.querySelectorAll("[data-question]")];
+        const isBlank = (block) => [...block.querySelectorAll("[data-question-text], [data-option], [data-accept]")].every((input) => !input.value.trim());
+        body.questions = blocks.flatMap((block, index) => {
+          if (isBlank(block)) return [];
           const text = block.querySelector("[data-question-text]").value.trim();
           if (!text) throw new Error(`${index + 1}-savol matnini yozing`);
           if (!block.querySelector("[data-question-options]").hidden) {
@@ -7092,7 +7096,10 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
           if (!accept.length) throw new Error(`${index + 1}-savolning to'g'ri javobini yozing`);
           return { text, accept };
         });
-        if (kind !== "video" && !body.questions.length) throw new Error("Kamida bitta savol qo'shing");
+        if (!body.questions.length && !body.media_token && !body.body.trim()) {
+          if (kind === "test") throw new Error("Fayl yuklang, ko'rsatma yozing yoki savol qo'shing");
+          if (kind === "reading") throw new Error("Matnni yozing yoki PDF/rasm yuklang");
+        }
       }
       return body;
   };
@@ -7154,7 +7161,7 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       ? `${body.questions.length} ta savol`
       : info.manual
       ? `${body.max_score} ballik vazifa${body.min_words ? `, kamida ${body.min_words} ta so'z` : ""}`
-      : "—";
+      : "Savolsiz";
     const classes = [schoolClass.name, ...extraClasses.values()];
     return `
       <div class="wizard-summary-kind">${assignmentKindIcon(info)}<div><small>${info.label}</small><b>${escapeHtml(body.title)}</b></div></div>
@@ -13029,7 +13036,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   } else {
     const videoId = data.kind === "video" && !data.media ? youtubeId(data.video_url) : "";
     const media = data.media
-      ? `${assignmentMediaHtml(data.media)}${data.kind === "listening" ? `<p class="asg-note">🎧 Diqqat bilan tinglang, keyin savollarga javob bering.</p>` : ""}`
+      ? `${assignmentMediaHtml(data.media)}${data.kind === "listening" ? `<p class="asg-note">🎧 Diqqat bilan tinglang${data.questions.length ? ", keyin savollarga javob bering" : ""}.</p>` : ""}`
       : data.kind === "video"
         ? videoId
           ? `<div class="asg-video">
@@ -13056,7 +13063,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
           ? `<p class="section-label" style="margin:18px 2px 8px">${isOrder ? "HAR BIRIGA TARTIB RAQAMINI TANLANG" : `${data.kind === "truefalse" ? "FIKRLAR" : "SAVOLLAR"} (${data.questions.length})`}${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
           : ""
       }
-      ${barHtml(data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : "✅ Ko'rdim")}`;
+      ${barHtml(data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : { test: "✅ Bajardim", reading: "✅ O'qidim", listening: "✅ Tingladim" }[data.kind] || "✅ Ko'rdim")}`;
   }
 
   showPage(`

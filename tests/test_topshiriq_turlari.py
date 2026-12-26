@@ -62,3 +62,22 @@ def test_esse_oz_soni_tekshiriladi_va_oqituvchi_baholaydi():
     assert graded.status_code == 200, graded.text
     assert client.get(f"/api/classes/{cid}/assignments", headers=as_user(702)).json()["to_review"] == 0
     assert _submit(essay, pupil, text="Endi boshqa javob yozib ko'raman").status_code == 409
+
+
+def test_savolsiz_test_va_reading_beriladi():
+    """Savol qo'shish ixtiyoriy: material o'zi yetarli, o'quvchi «Bajardim» deb belgilaydi, ball hisoblanmaydi."""
+    cid, pupil = _setup()
+    for kind in ("test", "reading"):
+        created = _create(cid, kind=kind, body="Nazorat ishi: 1-16 misollar")
+        assert created.status_code == 200, created.text
+        assert created.json()["points"] == 0 and created.json()["questions"] == []
+        done = _submit(created, pupil, answers=[])
+        assert done.status_code == 200, done.text
+        assert done.json()["mine"]["marks"] == []
+        detail = client.get(f"/api/assignments/{created.json()['id']}", headers=as_user(702))
+        assert detail.status_code == 200, detail.text
+        assert _create(cid, kind=kind).status_code == 422  # materialsiz va savolsiz — bo'sh topshiriq
+    assert client.get(f"/api/classes/{cid}/assignments", headers=as_user(702)).status_code == 200
+    assert client.get(f"/api/classes/{cid}/assignments/stats", headers=as_user(702)).status_code == 200
+    # Audiosiz listening baribir berilmaydi
+    assert _create(cid, kind="listening", body="Tinglang").status_code == 422

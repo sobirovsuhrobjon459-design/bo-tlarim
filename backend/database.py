@@ -2814,7 +2814,11 @@ class AssignmentIn(BaseModel):
             self.words, self.questions = [], []
         elif self.kind in ("test", "truefalse", "gaps", "order"):
             if not self.questions:
-                raise ValueError("Kamida bitta savol qo'shing")
+                # Test savolsiz ham beriladi (savollari fayl yoki ko'rsatmada) — faqat butunlay bo'sh bo'lmasin
+                if self.kind != "test":
+                    raise ValueError("Kamida bitta savol qo'shing")
+                if not self.body and not self.media_token:
+                    raise ValueError("Fayl yuklang, ko'rsatma yozing yoki savol qo'shing")
             if self.kind == "order":
                 size = len(self.questions)
                 if not 3 <= size <= 6:
@@ -2829,14 +2833,10 @@ class AssignmentIn(BaseModel):
         elif self.kind == "reading":
             if not self.body and not self.media_token:
                 raise ValueError("O'qish uchun matnni kiriting yoki PDF/rasm yuklang")
-            if not self.questions:
-                raise ValueError("Matnga kamida bitta savol qo'shing")
             self.words = []
         elif self.kind == "listening":
             if not self.media_token:
                 raise ValueError("Audio faylni yuklang")
-            if not self.questions:
-                raise ValueError("Audioga kamida bitta savol qo'shing")
             self.words = []
         else:
             if self.media_token:
