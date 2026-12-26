@@ -828,7 +828,7 @@ def test_natija_oquvchiga_korsatilmaydi_oqituvchiga_boradi():
 
     # O'qituvchiga bitta xabar: uning chatiga, ism-familiya va natija bilan
     assert len(sent) == 1, sent
-    chat_id, text = sent[0]
+    chat_id, text = sent[0][:2]
     assert chat_id == 555, chat_id
     assert "Vali Karimov" in text and created["code"] in text and "%" in text, text
 

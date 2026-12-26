@@ -392,6 +392,9 @@ class Test(Base):
     results_sent_at: Mapped[datetime | None] = mapped_column(default=None)
     # O'qituvchi testni bot foydalanuvchilarining barchasiga e'lon qilgan vaqt (bir marta)
     broadcast_at: Mapped[datetime | None] = mapped_column(default=None)
+    # O'qituvchi chatidagi umumiy natijalar ro'yxati xabarlari — JSON: {"chat": 555, "ids": [101, 102]}.
+    # Yangi natija kelganda yangi ro'yxat yuboriladi va shu xabarlar o'chiriladi
+    results_messages: Mapped[str | None] = mapped_column(Text, default=None)
 
     # Majburiy obuna: shu kanalga obuna bo'lmagan o'quvchi testni boshlay olmaydi.
     # "@kanal_nomi" ko'rinishida saqlanadi; bo'sh bo'lsa, tekshiruv yo'q.

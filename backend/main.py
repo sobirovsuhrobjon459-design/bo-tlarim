@@ -348,6 +348,7 @@ def _add_missing_columns() -> None:
             "required_channel": "VARCHAR(100)",
             "results_sent_at": "TIMESTAMP",
             "broadcast_at": "TIMESTAMP",
+            "results_messages": "TEXT",
             "deleted_at": "TIMESTAMP",
             # Eski testlar — eski varaq ko'rinishi (raqamsiz), chop etilganlari to'g'ri skanerlansin
             "sheet_version": "INTEGER DEFAULT 1",
@@ -8319,9 +8320,21 @@ async def _flush_pending_credits_loop() -> None:
             logging.getLogger("backend").warning("Kutilayotgan tokenlarni yechib bo'lmadi", exc_info=True)
 
 
-def _result_notice(db: Session, attempt: Attempt, test: Test, total_questions: int) -> tuple[int, str] | None:
+class ResultNotice(NamedTuple):
     """
-    O'quvchi testni yakunlaganda o'qituvchiga boradigan xabar: (chat_id, matn).
+    Onlayn test natijasi haqidagi xabar. O'qituvchiga test bo'yicha umumiy ro'yxat boradi
+    (test_id bo'yicha, yuborish paytida bazadan yig'iladi); text — faqat ro'yxatni
+    tuzib bo'lmasa yuboriladigan zaxira matn.
+    """
+
+    chat_id: int
+    text: str
+    test_id: int
+
+
+def _result_notice(db: Session, attempt: Attempt, test: Test, total_questions: int) -> ResultNotice | None:
+    """
+    O'quvchi testni yakunlaganda o'qituvchiga boradigan xabar.
 
     Natija o'quvchining o'ziga ko'rsatilmaydi (pullik va bepul testda ham) —
     uni faqat o'qituvchi ko'radi: shu xabarda va Mini App'dagi natijalarda.
@@ -8343,7 +8356,7 @@ def _result_notice(db: Session, attempt: Attempt, test: Test, total_questions: i
         f"✅ To'g'ri javoblar: {attempt.correct} / {total_questions}\n"
         f"📊 Natija: {attempt.percent}%"
     )
-    return teacher_user.tg_id, text
+    return ResultNotice(teacher_user.tg_id, text, test.id)
 
 
 # ---------- O'qituvchiga natija xabarlari: navbat orqali ----------
@@ -8354,11 +8367,15 @@ def _result_notice(db: Session, attempt: Attempt, test: Test, total_questions: i
 # Endi: bitta yuboruvchi ip, bir lahzada kelganlar bitta xabarga birlashtiriladi
 # (4096 belgi chegarasida), har chatga ≥1.1 s oraliq, 429 kelsa — kutib qayta urinadi.
 # (Natijalarning o'zi bazada; bu faqat xabar.)
+#
+# Onlayn test natijalari (ResultNotice) alohida-alohida emas, har test uchun BITTA umumiy ro'yxat
+# bo'lib boradi: yangi natija kelganda yangilangan ro'yxat yuboriladi, eskisi o'chiriladi.
 
 NOTICE_BATCH_WINDOW = 1.0   # bir lahzada kelganlarni yig'ish (soniya)
 NOTICE_CHAT_INTERVAL = 1.1  # bitta chatga xabarlar orasidagi eng kam vaqt
 NOTICE_MAX_CHARS = 3800     # Telegram chegarasi 4096
-_notice_queue: "queue.Queue[tuple[int, str]]" = queue.Queue()
+RESULTS_LIST_MAX_PARTS = 5  # juda katta testda ro'yxat ko'pi bilan shuncha xabarga bo'linadi (~300+ o'quvchi)
+_notice_queue: "queue.Queue[tuple[int, str] | ResultNotice]" = queue.Queue()
 _notice_worker_lock = threading.Lock()
 _notice_worker: threading.Thread | None = None
 
@@ -8373,6 +8390,15 @@ def _telegram_send_status(
     chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = None
 ) -> tuple[int, str]:
     """sendMessage: Telegram javobining kodi va izohi (200 — yetkazildi, 0 — ulanib bo'lmadi)."""
+
+    response = _telegram_post_message(chat_id, text, reply_markup, parse_mode)
+    return (response.status_code, response.text[:200]) if response is not None else (0, "")
+
+
+def _telegram_post_message(
+    chat_id: int, text: str, reply_markup: dict | None = None, parse_mode: str | None = None
+) -> httpx.Response | None:
+    """sendMessage so'rovi va Telegram javobi (None — ulanib bo'lmadi)."""
 
     logger = logging.getLogger("backend")
     body = {"chat_id": chat_id, "text": text}
@@ -8397,8 +8423,122 @@ def _telegram_send_status(
         if response.status_code != 200:
             # 400/403 — chat yo'q yoki botni bloklagan: qayta urinishdan foyda yo'q
             logger.warning("Xabar yetmadi (%s): %s", response.status_code, response.text[:200])
-        return response.status_code, response.text[:200]
-    return 0, ""
+        return response
+    return None
+
+
+def _telegram_send_get_id(chat_id: int, text: str, reply_markup: dict | None = None) -> int | None:
+    """Xabar yuboradi va uning raqamini qaytaradi (keyin o'chirish uchun). Yetmasa — None."""
+
+    response = _telegram_post_message(chat_id, text, reply_markup)
+    if response is None or response.status_code != 200:
+        return None
+    return response.json()["result"]["message_id"]
+
+
+def _telegram_remove_message(chat_id: int, message_id: int) -> None:
+    """
+    Eski ro'yxat xabarini chatdan o'chiradi. Telegram botga 48 soatdan eski xabarni
+    o'chirishga ruxsat bermaydi — unda matni qisqa izohga almashtiriladi (eski ro'yxat adashtirmasin).
+    """
+
+    api = f"https://api.telegram.org/bot{BOT_TOKEN}"
+    target = {"chat_id": chat_id, "message_id": message_id}
+    try:
+        if httpx.post(f"{api}/deleteMessage", json=target, timeout=10).status_code != 200:
+            httpx.post(f"{api}/editMessageText", timeout=10,
+                       json={**target, "text": "⬇️ Bu ro'yxat eskirgan — yangilangani pastda."})
+    except Exception:
+        logging.getLogger("backend").warning("Eski natijalar ro'yxatini o'chirib bo'lmadi", exc_info=True)
+
+
+def _results_list_messages(db: Session, test: Test) -> list[str]:
+    """
+    Test natijalarining umumiy ro'yxati, yuqori baldan pastga. Tartib va ball ilovadagi
+    natijalar sahifasi va PDF hisobot bilan bir xil. Uzun ro'yxat bir nechta xabarga bo'linadi.
+    """
+
+    report = build_rasch_report(db, test)
+    rows = report["rows"]
+    if not rows:
+        return []
+
+    lines = []
+    for row in rows:
+        line = f"{row['rank']}. {row['name'][:80]} — {row['correct']}/{row['total']} ({row['percent']:g}%)"
+        if report["dtm_max"]:
+            line += f" · {row['dtm_ball']:g} ball"
+        elif report["uses_rasch"]:
+            line += f" · {row['ball']:g} ball"
+        if row["essay_pending"]:
+            line += " · ⏳ esse baholanmagan"
+        lines.append(line)
+
+    messages = []
+    current = (f"📊 Natijalar ro'yxati\n📚 Test: {test.title} (kod: {test.code})\n"
+               f"👥 Topshirdi: {len(rows)} ta o'quvchi\n")
+    for index, line in enumerate(lines):
+        if len(current) + 1 + len(line) > NOTICE_MAX_CHARS:
+            if len(messages) == RESULTS_LIST_MAX_PARTS - 1:
+                current += f"\n… va yana {len(lines) - index} ta o'quvchi — to'liq ro'yxat ilovada"
+                break
+            messages.append(current)
+            current = line
+        else:
+            current += "\n" + line
+    return [*messages, current]
+
+
+def _saved_results_messages(test: Test, chat_id: int) -> list[int]:
+    """Shu chatdagi oldingi ro'yxat xabarlarining raqamlari."""
+
+    try:
+        saved = json.loads(test.results_messages or "{}")
+    except ValueError:
+        return []
+    return saved.get("ids", []) if saved.get("chat") == chat_id else []
+
+
+def _send_results_list(chat_id: int, test_id: int, footer: str, before_send) -> bool:
+    """
+    Yangilangan umumiy ro'yxatni yuboradi va eskisini o'chiradi. Avval yangisi yuboriladi:
+    u yetmasa, eskisi joyida qoladi. before_send — chatga xabarlar oralig'ini saqlaydi.
+    Xabar raqamlari bazada — server qayta yoqilsa ham eski ro'yxat topiladi.
+    """
+
+    with SessionLocal() as db:
+        test = db.get(Test, test_id)
+        if not test or test.deleted_at is not None:
+            return True  # test o'chirilgan — ro'yxat kerak emas
+        messages = _results_list_messages(db, test)
+        old_ids = _saved_results_messages(test, chat_id)
+    if not messages:
+        return True
+
+    new_ids = []
+    for index, message in enumerate(messages):
+        markup = None
+        if footer and index == len(messages) - 1:
+            message, markup = message + footer, _payments_button()
+        before_send()
+        message_id = _telegram_send_get_id(chat_id, message, markup)
+        if message_id is None:
+            break
+        new_ids.append(message_id)
+    if not new_ids:
+        return False
+
+    complete = len(new_ids) == len(messages)
+    # Ro'yxatning bir qismi yetmagan bo'lsa, eskisi ham qoladi — keyingi yangilanishda hammasi o'chiriladi
+    keep = new_ids if complete else old_ids + new_ids
+    with SessionLocal() as db:
+        db.execute(update(Test).where(Test.id == test_id)
+                   .values(results_messages=json.dumps({"chat": chat_id, "ids": keep})))
+        db.commit()
+    if complete:
+        for message_id in old_ids:
+            _telegram_remove_message(chat_id, message_id)
+    return complete
 
 
 def _notice_chunks(texts: list[str]) -> list[str]:
@@ -8427,22 +8567,42 @@ def _notice_worker_loop() -> None:
                 batch.append(_notice_queue.get_nowait())
             except queue.Empty:
                 break
-        by_chat: dict[int, list[str]] = {}
-        for chat_id, text in batch:
-            by_chat.setdefault(chat_id, []).append(text)
-        for chat_id, texts in by_chat.items():
-            chunks = _notice_chunks(texts)
-            footer = _pending_payments_footer(chat_id)
-            for index, chunk in enumerate(chunks):
+        by_chat: dict[int, list] = {}
+        for notice in batch:
+            by_chat.setdefault(notice[0], []).append(notice)
+        for chat_id, notices in by_chat.items():
+
+            def keep_interval(chat_id: int = chat_id) -> None:
                 wait = NOTICE_CHAT_INTERVAL - (time.monotonic() - last_sent.get(chat_id, 0.0))
                 if wait > 0:
                     time.sleep(wait)
+                last_sent[chat_id] = time.monotonic()
+
+            footer = _pending_payments_footer(chat_id)
+            texts = [notice[1] for notice in notices if not isinstance(notice, ResultNotice)]
+            # Bir lahzada bir nechta o'quvchi tugatsa ham, test ro'yxati bir marta yangilanadi
+            by_test: dict[int, list[str]] = {}
+            for notice in notices:
+                if isinstance(notice, ResultNotice):
+                    by_test.setdefault(notice.test_id, []).append(notice.text)
+
+            for position, (test_id, fallback) in enumerate(by_test.items(), start=1):
+                is_last = position == len(by_test) and not texts
+                try:
+                    if not _send_results_list(chat_id, test_id, footer if is_last else "", keep_interval):
+                        logging.getLogger("backend").warning("Natijalar ro'yxati yetmadi (chat %s)", chat_id)
+                except Exception:
+                    logging.getLogger("backend").warning("Natijalar ro'yxati tuzilmadi (test %s)", test_id, exc_info=True)
+                    texts.extend(fallback)  # ro'yxat chiqmasa ham, natijaning o'zi yetib borsin
+
+            chunks = _notice_chunks(texts)
+            for index, chunk in enumerate(chunks):
                 markup = None
                 if footer and index == len(chunks) - 1:  # oxirgi xabarga — chek eslatmasi
                     chunk, markup = chunk + footer, _payments_button()
+                keep_interval()
                 if not _telegram_send_message(chat_id, chunk, markup):
                     logging.getLogger("backend").warning("Natija xabari o'qituvchiga yetmadi (chat %s)", chat_id)
-                last_sent[chat_id] = time.monotonic()
 
 
 def _pending_count_for_chat(db: Session, chat_id: int) -> int:
@@ -8469,7 +8629,7 @@ def _pending_payments_footer(chat_id: int) -> str:
             "Chatda qadalgan chekni oching yoki pastdagi tugmani bosing.")
 
 
-def _send_result_notice(notice: tuple[int, str] | None) -> None:
+def _send_result_notice(notice: tuple[int, str] | ResultNotice | None) -> None:
     """Natija xabarini navbatga qo'yadi (darhol qaytadi). Yuborilmasa ham natija bazada saqlanib qoladi."""
 
     global _notice_worker
@@ -8482,7 +8642,7 @@ def _send_result_notice(notice: tuple[int, str] | None) -> None:
     _notice_queue.put(notice)
 
 
-def _send_result_notice_in_background(notice: tuple[int, str] | None) -> None:
+def _send_result_notice_in_background(notice: tuple[int, str] | ResultNotice | None) -> None:
     """So'rov ichidan chaqiriladi — navbatga qo'yadi, o'quvchi Telegram'ni kutmaydi."""
 
     _send_result_notice(notice)
