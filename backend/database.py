@@ -380,11 +380,8 @@ class Test(Base):
     enrollment_type: Mapped[str] = mapped_column(String(10), default="open")  # "open" | "closed"
     start_time: Mapped[datetime | None] = mapped_column(default=None)
     end_time: Mapped[datetime | None] = mapped_column(default=None)
-    # Jonli test: hamma bir vaqtda boshlaydi (start_time), kirish entry_minutes daqiqadan keyin yopiladi
-    # (bo'sh — end_time gacha ochiq), test end_time da hammaga birdan tugaydi va natija o'shanda ochiladi.
-    # O'quvchilar oldindan «Qatnashaman» deb yoziladi (LiveRegistration) — bot ularga eslatadi.
+    # Ishlatilmaydi: jonli test funksiyasi olib tashlangan. Ustun qoldi, chunki ayrim bazalarda u NOT NULL
     live: Mapped[bool] = mapped_column(default=False)
-    entry_minutes: Mapped[int | None] = mapped_column(default=None)
 
     # "active" — test jarayonda (o'quvchi qo'shish/javob kiritish mumkin)
     # "closed" — o'qituvchi yakunlagan, natijalar olingan
@@ -446,19 +443,6 @@ class Test(Base):
     key_questions: Mapped[list["KeyQuestion"]] = relationship(
         back_populates="test", cascade="all, delete-orphan", order_by="KeyQuestion.number"
     )
-
-
-class LiveRegistration(Base):
-    """O'quvchi jonli testga «Qatnashaman» deb yozilgan. Bot boshlanishidan oldin eslatadi (reminded_at)."""
-
-    __tablename__ = "live_registrations"
-    __table_args__ = (UniqueConstraint("test_id", "user_id", name="uq_live_registration"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    test_id: Mapped[int] = mapped_column(ForeignKey("tests.id"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    created_at: Mapped[datetime] = mapped_column(default=utcnow)
-    reminded_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class MistakeCard(Base):
@@ -1983,7 +1967,7 @@ class HomeBanner(Base):
     """
     Bosh sahifa tepasidagi aylanuvchi banner (reklama, yangilik, e'lon) — admin paneldan qo'shiladi.
 
-    action: bosilganda nima ochiladi — "test" (action_value = test kodi, jonli test ham shu),
+    action: bosilganda nima ochiladi — "test" (action_value = test kodi),
     "pro", "market", "advisor", "link" (action_value = https havola) yoki "none".
     audience: "all" | "pupil" | "teacher" — qaysi bosh sahifa rejimida chiqadi.
     """
@@ -2383,9 +2367,6 @@ class TestIn(BaseModel):
     enrollment_type: str = Field("open", pattern="^(open|closed)$")
     start_time: datetime | None = None
     end_time: datetime | None = None
-    # Jonli test: boshlanish va tugash vaqti majburiy; kirish boshlanishdan entry_minutes daqiqa o'tib yopiladi
-    live: bool = False
-    entry_minutes: int | None = Field(None, ge=5, le=600)
 
     questions: list[QuestionIn] = Field(default_factory=list, max_length=300)
     key_questions: list[KeyQuestionIn] = Field(default_factory=list, max_length=300)

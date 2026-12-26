@@ -94,16 +94,10 @@ def test_banner_rasmi_alohida_manzildan_keshlanib_beriladi():
     assert client.get(url).status_code == 404
 
 
-def test_jonli_test_bannerida_sanoq_malumoti():
+def test_test_banneri_kodi_katta_harfga_otadi():
     reset_database()
     register_teacher()
-    start = utcnow() + timedelta(hours=2)
-    live = create_test(
-        live=True,
-        start_time=start.replace(microsecond=0).isoformat(),
-        end_time=(start + timedelta(hours=1)).replace(microsecond=0).isoformat(),
-    )
-    _banner(title="Jonli", action="test", action_value=live["code"].lower())
+    created = create_test()
+    _banner(title="Test", action="test", action_value=created["code"].lower())
     listed = client.get("/api/banners?mode=pupil", headers=as_user(901)).json()["banners"][0]
-    assert listed["action_value"] == live["code"]  # kod katta harfga o'tadi
-    assert listed["live"]["start_time"]
+    assert listed["action_value"] == created["code"] and "live" not in listed

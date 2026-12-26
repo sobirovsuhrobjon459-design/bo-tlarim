@@ -201,7 +201,6 @@ from .database import (
     ExpenseIn,
     SalaryIn,
     KeyQuestion,
-    LiveRegistration,
     NameUpdateIn,
     Payment,
     PriceUpdate,
@@ -364,7 +363,6 @@ def _add_missing_columns() -> None:
             "archive_tried_at": "TIMESTAMP",
             "auto_deleted_at": "TIMESTAMP",
             "live": "BOOLEAN DEFAULT FALSE",
-            "entry_minutes": "INTEGER",
         },
         "test_attempts": {
             "offline_name": "VARCHAR(200)", "saved_answers": "TEXT", "sheet_number": "INTEGER", "variant": "VARCHAR(2)",
@@ -1625,11 +1623,8 @@ def send_results_to_teacher(db: Session, test: Test) -> bool:
 
 
 def _attempt_time_over(attempt: Attempt, test: Test) -> bool:
-    """Urinish vaqti tugaganmi: davomiylik o'tgan yoki jonli test hammaga yopilgan."""
-    now = utcnow()
-    if (now - attempt.started_at).total_seconds() >= test.duration * 60:
-        return True
-    return bool(test.live and test.end_time and now >= test.end_time)
+    """Urinish vaqti tugaganmi: davomiylik o'tgan."""
+    return (utcnow() - attempt.started_at).total_seconds() >= test.duration * 60
 
 
 def _finish_expired_attempts(db: Session) -> list:
@@ -1692,10 +1687,6 @@ async def _finish_expired_tests_loop() -> None:
             await asyncio.to_thread(_teacher_digests_once)
         except Exception:
             logging.getLogger("backend").warning("O'qituvchilarga kunlik xabar yuborilmadi", exc_info=True)
-        try:
-            await asyncio.to_thread(_live_reminders_once)
-        except Exception:
-            logging.getLogger("backend").warning("Jonli test eslatmalari yuborilmadi", exc_info=True)
         try:
             await asyncio.to_thread(_daily_missions_once)
         except Exception:
@@ -8680,22 +8671,11 @@ def home_summary(user: User = Depends(get_current_user), db: Session = Depends(g
         in_progress.append({"code": test.code, "title": test.title, "subject": test.subject})
         if len(in_progress) == 3:
             break
-    # Yozilgan jonli testlar (hali tugamagan) — bosh sahifada sanoq bilan
-    live_tests = [
-        _live_card(db, test, user)
-        for test in db.scalars(
-            select(Test).join(LiveRegistration, LiveRegistration.test_id == Test.id)
-            .where(LiveRegistration.user_id == user.id, Test.live.is_(True), Test.deleted_at.is_(None),
-                   Test.status == "active", Test.end_time > now)
-            .order_by(Test.start_time).limit(3)
-        ).all()
-    ]
     return {
         "today": local_now.date(),
         "weekday_label": WEEKDAYS[local_now.weekday()],
         "places": places,
         "in_progress": in_progress,
-        "live_tests": live_tests,
         "streak": _home_streak(db, user),
         "mistakes": _home_mistakes(db, user),
         "league": _home_league(db, user),
@@ -11137,10 +11117,6 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
             status_code=422,
             detail=f"Tugash vaqti ({_local_time(end_time)}) boshlanish vaqtidan ({_local_time(start_time)}) keyin bo'lishi kerak",
         )
-    live = body.live and body.enrollment_type == "open"
-    entry_minutes = body.entry_minutes if live else None
-    if live:
-        _check_live_window(start_time, end_time, entry_minutes)
 
     # Majburiy obuna so'ralgan bo'lsa, bot kanalni haqiqatan tekshira olishini
     # SHU YERDA aniqlaymiz. Aks holda o'qituvchi testni tarqatib yuborgandan
@@ -11185,8 +11161,6 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
         enrollment_type=body.enrollment_type,
         start_time=start_time,
         end_time=end_time,
-        live=live,
-        entry_minutes=entry_minutes,
         essay_max=essay_max(body.subject) if body.essay else None,
         essay_ai=essay_by_ai,
         essay_fee_payer=essay_fee_payer,
@@ -11655,9 +11629,6 @@ def test_detail(test_id: int, teacher: Teacher = Depends(get_current_teacher), d
         "duration": test.duration,
         "start_time": test.start_time,
         "end_time": test.end_time,
-        "live": test.live,
-        "entry_until": _live_entry_until(test),
-        "live_registered": _live_count(db, test.id) if test.live else 0,
         "has_attempts": _test_has_attempts(db, test),
         "broadcast_at": test.broadcast_at,
         "broadcast_price": _broadcast_price(db),
@@ -11733,11 +11704,6 @@ def edit_test(test_id: int, body: TestEditIn, teacher: Teacher = Depends(get_cur
         raise HTTPException(status_code=422, detail="Tugash vaqti kelajakda bo'lishi kerak")
     if start_time and end_time and end_time <= start_time:
         raise HTTPException(status_code=422, detail="Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak")
-    if test.live:
-        _check_live_window(start_time, end_time, test.entry_minutes)
-        if start_time != test.start_time:
-            # Vaqt ko'chdi — yozilganlarga eslatma yangi vaqtga qarab qayta boradi
-            db.execute(update(LiveRegistration).where(LiveRegistration.test_id == test.id).values(reminded_at=None))
 
     if "title" in fields and body.title:
         test.title = " ".join(body.title.split())
@@ -14900,86 +14866,6 @@ def test_subscriptions(
     return {"channels": result}
 
 
-# ---------- Jonli test: hamma bir vaqtda, oldindan yozilish, natija birdan ----------
-#
-# Jonli test — oddiy test, faqat: boshlanish va tugash vaqti majburiy, yangi o'quvchi faqat kirish oynasida
-# (boshlanishdan entry_minutes daqiqa ichida) kira oladi, kech kirgan kamroq vaqt oladi (test end_time da
-# hammaga yopiladi). Natija test yopilganda ochiladi — bu oddiy testlarda ham shunday (my_attempt_review).
-
-
-def _check_live_window(start_time: datetime | None, end_time: datetime | None, entry_minutes: int | None) -> None:
-    if not start_time or not end_time:
-        raise HTTPException(status_code=422, detail="Jonli testda boshlanish va tugash vaqtini kiriting")
-    if entry_minutes and start_time + timedelta(minutes=entry_minutes) > end_time:
-        raise HTTPException(status_code=422, detail="Kirish test tugashidan oldin yopilishi kerak — kirish oynasini qisqartiring")
-
-
-def _live_entry_until(test: Test) -> datetime | None:
-    """Jonli testga yangi o'quvchi shu vaqtgacha kira oladi."""
-    if not test.live or not test.start_time:
-        return None
-    if test.entry_minutes:
-        until = test.start_time + timedelta(minutes=test.entry_minutes)
-        return min(until, test.end_time) if test.end_time else until
-    return test.end_time
-
-
-def _live_count(db: Session, test_id: int) -> int:
-    return db.scalar(select(func.count(LiveRegistration.id)).where(LiveRegistration.test_id == test_id)) or 0
-
-
-def _live_registered(db: Session, test_id: int, user_id: int) -> bool:
-    return db.scalar(select(LiveRegistration.id).where(
-        LiveRegistration.test_id == test_id, LiveRegistration.user_id == user_id)) is not None
-
-
-def _live_register(db: Session, test: Test, user: User) -> None:
-    """Yozib qo'yadi (bor bo'lsa — hech narsa qilmaydi). Ikki so'rov bir vaqtda kelsa, noyoblik cheklovi ushlaydi."""
-    if _live_registered(db, test.id, user.id):
-        return
-    db.add(LiveRegistration(test_id=test.id, user_id=user.id))
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-
-
-@app.post("/api/tests/{code}/live")
-def join_live_test(code: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """«Qatnashaman»: o'quvchi jonli testga yoziladi — bot boshlanishidan bir soat oldin eslatadi."""
-    test = _get_test_by_code(db, code, user)
-    if not test.live:
-        raise HTTPException(status_code=400, detail="Bu jonli test emas")
-    if test.status == "closed" or (test.end_time and test.end_time <= utcnow()):
-        raise HTTPException(status_code=409, detail="Jonli test tugagan")
-    _live_register(db, test, user)
-    return {"registered": True, "registered_count": _live_count(db, test.id)}
-
-
-@app.delete("/api/tests/{code}/live")
-def leave_live_test(code: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Yozilishni bekor qilish (eslatma kelmaydi)."""
-    test = _get_test_by_code(db, code, user)
-    db.execute(delete(LiveRegistration).where(LiveRegistration.test_id == test.id, LiveRegistration.user_id == user.id))
-    db.commit()
-    return {"registered": False, "registered_count": _live_count(db, test.id)}
-
-
-def _live_card(db: Session, test: Test, user: User | None = None) -> dict:
-    """Jonli test kartasi (bosh sahifa va test sahifasi uchun)."""
-    return {
-        "code": test.code,
-        "title": test.title,
-        "subject": test.subject,
-        "duration": test.duration,
-        "start_time": test.start_time,
-        "entry_until": _live_entry_until(test),
-        "end_time": test.end_time,
-        "registered_count": _live_count(db, test.id),
-        "registered": bool(user and _live_registered(db, test.id, user.id)),
-    }
-
-
 @app.get("/api/tests/{code}")
 def get_test(code: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """O'quvchi test kodini kiritganda, testning umumiy ma'lumotini qaytaradi."""
@@ -15013,7 +14899,6 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "wallet_balance": _advisor_balance(_advisor_wallet(db, user), user) if test.price > 0 or _student_pays_essay(test) else None,
         "start_time": test.start_time,
         "end_time": test.end_time,
-        "live": _live_card(db, test, user) if test.live else None,
     }
 
 
@@ -15514,13 +15399,6 @@ def start_test(code: str, user: User = Depends(get_current_user), db: Session = 
             detail="Siz bu testni allaqachon ishlab bo'lgansiz. Natijangiz o'qituvchingizga yuborilgan.",
         )
 
-    if not attempt and test.live:
-        # Jonli testga kirish oynasi yopilgach yangi o'quvchi kira olmaydi (boshlaganlar davom etadi)
-        entry_until = _live_entry_until(test)
-        if entry_until and utcnow() > entry_until:
-            raise HTTPException(status_code=403, detail=f"Jonli testga kirish {_local_time(entry_until)} da yopilgan")
-        _live_register(db, test, user)
-
     if not attempt:
         # Bepul testda har bir natija o'qituvchidan 1 token oladi —
         # tokeni bo'lmasa, yangi urinish boshlanmaydi.
@@ -15535,9 +15413,6 @@ def start_test(code: str, user: User = Depends(get_current_user), db: Session = 
         db.commit()
 
     remaining_seconds = max(0, int(test.duration * 60 - (utcnow() - attempt.started_at).total_seconds()))
-    if test.live and test.end_time:
-        # Jonli test hammaga bir vaqtda tugaydi: kech kirgan o'quvchining vaqti kamroq
-        remaining_seconds = min(remaining_seconds, max(0, int((test.end_time - utcnow()).total_seconds())))
 
     if test.mode == "key":
         # Savol matni yuborilmaydi — faqat raqami, turi va nechta variant borligi.
@@ -16646,26 +16521,12 @@ def _teacher_digests_once(now: datetime | None = None) -> list[tuple[int, str, d
     return messages
 
 
-# ---------- Jonli test eslatmasi va o'quvchiga har tongi «Bugungi missiya» ----------
+# ---------- O'quvchiga har tongi «Bugungi missiya» ----------
 #
-# Eslatma: jonli testga yozilganlarga boshlanishidan bir soat oldin (yoki kech yozilgan bo'lsa — darhol), bir marta.
-# Missiya: 08:00–10:00 da bir marta — bugungi jonli testlar, ustozining yaqin jonli testi, tugallanmagan test,
-# chiqqan natijalar. Aytadigan narsa bo'lmasa — yuborilmaydi. Xabardagi tugma bilan o'chiriladi.
+# 08:00–10:00 da bir marta — tugallanmagan testlar va chiqqan natijalar.
+# Aytadigan narsa bo'lmasa — yuborilmaydi. Xabardagi tugma bilan o'chiriladi.
 
-LIVE_REMIND_BEFORE = timedelta(hours=1)
 MISSION_HOURS = (8, 10)
-
-
-def _clock(moment: datetime) -> str:
-    return (moment + TASHKENT_OFFSET).strftime("%H:%M")
-
-
-def _day_word(moment: datetime, today: date) -> str:
-    """«bugun 20:00», «ertaga 20:00», «shanba 20:00»."""
-    local = moment + TASHKENT_OFFSET
-    days = (local.date() - today).days
-    word = "bugun" if days == 0 else "ertaga" if days == 1 else WEEKDAYS[local.weekday()].lower()
-    return f"{word} {local:%H:%M}"
 
 
 def _webapp_markup(text: str, query: str = "", extra: list | None = None) -> dict | None:
@@ -16678,67 +16539,9 @@ def _webapp_markup(text: str, query: str = "", extra: list | None = None) -> dic
     return {"inline_keyboard": rows} if rows else None
 
 
-def _live_reminder_text(test: Test, now: datetime) -> str:
-    entry_until = _live_entry_until(test)
-    started = test.start_time <= now
-    lines = [
-        f"🔴 Jonli test boshlandi!" if started else f"⏰ Jonli test {_clock(test.start_time)} da boshlanadi",
-        "",
-        f"📘 {test.title}",
-        f"📚 {test.subject} · {_question_count(test)} ta savol · {test.duration} daqiqa",
-    ]
-    if entry_until and entry_until < test.end_time:
-        lines.append(f"🚪 Kirish {_clock(entry_until)} gacha ochiq. Kech kirsangiz, vaqtingiz kamroq qoladi.")
-    lines.append(f"🏁 Test {_clock(test.end_time)} da hammaga birdan tugaydi, natija shundan keyin chiqadi.")
-    return "\n".join(lines)
-
-
-def _live_reminders_once(now: datetime | None = None) -> list[tuple[int, str, dict | None]]:
-    """Fon jarayoni: yaqinlashgan jonli testlar haqida yozilganlarga bir marta (yuborilganlar qaytadi — testlar uchun)."""
-    now = now or utcnow()
-    messages = []
-    with SessionLocal() as db:
-        rows = db.execute(
-            select(LiveRegistration, Test, User)
-            .join(Test, Test.id == LiveRegistration.test_id)
-            .join(User, User.id == LiveRegistration.user_id)
-            .where(LiveRegistration.reminded_at.is_(None), Test.live.is_(True), Test.deleted_at.is_(None),
-                   Test.status == "active", Test.start_time <= now + LIVE_REMIND_BEFORE, Test.end_time > now)
-        ).all()
-        for registration, test, user in rows:
-            # Belgilash avval — boshqa jarayon bir vaqtda ikkinchi marta yubormasin
-            claimed = db.execute(update(LiveRegistration).where(
-                LiveRegistration.id == registration.id, LiveRegistration.reminded_at.is_(None)
-            ).values(reminded_at=now)).rowcount
-            db.commit()
-            if not claimed or user.tg_id <= 0:
-                continue
-            entry_until = _live_entry_until(test)
-            if entry_until and now > entry_until:
-                continue  # kirish yopilgan — eslatmadan foyda yo'q
-            if db.scalar(select(Attempt.id).where(Attempt.test_id == test.id, Attempt.user_id == user.id)):
-                continue  # allaqachon boshlagan
-            messages.append((user.tg_id, _live_reminder_text(test, now), _broadcast_button(test.code)))
-    _pupil_dispatch(messages)
-    return messages
-
-
-def _mission_tasks(db: Session, user: User, now: datetime, today: date) -> list[tuple[str, str]]:
+def _mission_tasks(db: Session, user: User, now: datetime) -> list[tuple[str, str]]:
     """Bugungi ishlar: (matn, test kodi). Kod — tugma shu testni ochishi uchun (bitta ish bo'lsa)."""
-    day_end = datetime.combine(today + timedelta(days=1), datetime.min.time()) - TASHKENT_OFFSET
     tasks: list[tuple[str, str]] = []
-
-    registered = db.scalars(
-        select(Test).join(LiveRegistration, LiveRegistration.test_id == Test.id)
-        .where(LiveRegistration.user_id == user.id, Test.live.is_(True), Test.deleted_at.is_(None),
-               Test.status == "active", Test.start_time < day_end, Test.end_time > now)
-        .order_by(Test.start_time)
-    ).all()
-    for test in registered:
-        entry_until = _live_entry_until(test)
-        if entry_until and now > entry_until:
-            continue
-        tasks.append((f"Jonli test «{test.title}» — {_day_word(test.start_time, today)}", test.code))
 
     for attempt, test in db.execute(
         select(Attempt, Test).join(Test, Test.id == Attempt.test_id)
@@ -16747,18 +16550,6 @@ def _mission_tasks(db: Session, user: User, now: datetime, today: date) -> list[
     ).all():
         if not _attempt_time_over(attempt, test) and not (test.end_time and test.end_time <= now):
             tasks.append((f"«{test.title}» testini oxiriga yetkazing", test.code))
-
-    # Ustozining yaqin 7 kundagi jonli testi (hali yozilmagan) — shu o'qituvchining testini ilgari ishlagan bo'lsa
-    teacher_ids = select(Test.teacher_id).join(Attempt, Attempt.test_id == Test.id).where(Attempt.user_id == user.id)
-    joined_ids = select(LiveRegistration.test_id).where(LiveRegistration.user_id == user.id)
-    upcoming = db.scalars(
-        select(Test).where(Test.live.is_(True), Test.deleted_at.is_(None), Test.status == "active",
-                           Test.teacher_id.in_(teacher_ids), Test.id.not_in(joined_ids),
-                           Test.start_time > now, Test.start_time < now + timedelta(days=7))
-        .order_by(Test.start_time).limit(2)
-    ).all()
-    for test in upcoming:
-        tasks.append((f"Ustozingizning jonli testi «{test.title}» — {_day_word(test.start_time, today)}. Yozilib qo'ying", test.code))
 
     # Kecha-bugun chiqqan natijalar
     for test in db.scalars(
@@ -16795,17 +16586,11 @@ def _daily_missions_once(now: datetime | None = None) -> list[tuple[int, str, di
     today = local.date()
     messages = []
     with SessionLocal() as db:
-        # Nomzodlar: jonli testga yozilganlar, testi tugallanmaganlar, ustozi jonli test e'lon qilganlar va natijasi chiqqanlar
-        live_teachers = select(Test.teacher_id).where(
-            Test.live.is_(True), Test.deleted_at.is_(None), Test.status == "active",
-            Test.end_time > now, Test.start_time < now + timedelta(days=7))
-        candidates = set(db.scalars(select(LiveRegistration.user_id).join(Test, Test.id == LiveRegistration.test_id)
-                                    .where(Test.end_time > now)).all())
-        candidates |= set(db.scalars(select(Attempt.user_id).where(Attempt.status == "in_progress",
-                                                                   Attempt.user_id.is_not(None))).all())
+        # Nomzodlar: testi tugallanmaganlar va natijasi chiqqanlar
+        candidates = set(db.scalars(select(Attempt.user_id).where(Attempt.status == "in_progress",
+                                                                  Attempt.user_id.is_not(None))).all())
         candidates |= set(db.scalars(select(Attempt.user_id).join(Test, Test.id == Attempt.test_id).where(
-            Attempt.user_id.is_not(None),
-            or_(Test.teacher_id.in_(live_teachers), Test.closed_at > now - timedelta(days=1)))).all())
+            Attempt.user_id.is_not(None), Test.closed_at > now - timedelta(days=1))).all())
         for user_id in sorted(candidates):
             claimed = db.execute(update(User).where(
                 User.id == user_id, User.mission_off.is_(False), User.tg_id > 0,
@@ -16815,7 +16600,7 @@ def _daily_missions_once(now: datetime | None = None) -> list[tuple[int, str, di
             if not claimed:
                 continue
             user = db.get(User, user_id)
-            tasks = _mission_tasks(db, user, now, today)
+            tasks = _mission_tasks(db, user, now)
             if tasks:
                 messages.append((user.tg_id, _mission_text(user, tasks), _mission_markup(tasks)))
     _pupil_dispatch(messages)
@@ -28397,21 +28182,7 @@ def home_banners(mode: str = "pupil", user: User = Depends(get_current_user), db
         )
         .order_by(HomeBanner.sort_order, HomeBanner.id)
     ).all()
-    views = [_banner_view(banner) for banner in banners]
-    # Jonli test banneri: boshlanishigacha sanoq ko'rsatiladi
-    codes = {view["action_value"] for view in views if view["action"] == "test"}
-    if codes:
-        tests = {
-            test.code: test
-            for test in db.scalars(select(Test).where(Test.code.in_(codes), Test.deleted_at.is_(None), Test.live.is_(True)))
-        }
-        for view in views:
-            test = tests.get(view["action_value"]) if view["action"] == "test" else None
-            if test and test.start_time and test.end_time:
-                view["live"] = {
-                    "start_time": test.start_time, "entry_until": _live_entry_until(test), "end_time": test.end_time,
-                }
-    return {"banners": views}
+    return {"banners": [_banner_view(banner) for banner in banners]}
 
 
 @app.get("/api/banners/{banner_id}/image")
@@ -28969,37 +28740,9 @@ def _bundle_card(db: Session, bundle: TestBundle, sales: dict, owned: set[int]) 
     }
 
 
-MARKET_LIVE_LIMIT = 30
-
-
-def _market_live_tests(db: Session, user: User, subject: str = "") -> list[dict]:
-    """Bozordagi «Jonli testlar»: barcha o'qituvchilarning hali tugamagan jonli online testlari, eng yaqini oldinda.
-    Offline (yopiq) testlar chiqmaydi — ularga o'quvchi o'zi kira olmaydi. Pullik/to'plamdagi test ham chiqadi:
-    narxi kartada ko'rinadi, to'lov test sahifasida (oddiy kod bilan kirgandagidek)."""
-    now = utcnow()
-    query = select(Test).where(
-        Test.live.is_(True), Test.deleted_at.is_(None), Test.status == "active",
-        Test.enrollment_type != "closed", Test.end_time > now)
-    if subject:
-        query = query.where(Test.subject == subject)
-    tests = db.scalars(query.order_by(Test.start_time, Test.id).limit(MARKET_LIVE_LIMIT)).all()
-    ids = [test.id for test in tests] or [-1]
-    counts = dict(db.execute(
-        select(LiveRegistration.test_id, func.count(LiveRegistration.id))
-        .where(LiveRegistration.test_id.in_(ids)).group_by(LiveRegistration.test_id)).all())
-    mine = set(db.scalars(select(LiveRegistration.test_id).where(
-        LiveRegistration.test_id.in_(ids), LiveRegistration.user_id == user.id)).all())
-    return [{
-        "code": test.code, "title": test.title, "subject": test.subject, "duration": test.duration,
-        "start_time": test.start_time, "entry_until": _live_entry_until(test), "end_time": test.end_time,
-        "registered_count": counts.get(test.id, 0), "registered": test.id in mine,
-        "author": _author_name(test.teacher), "price": _student_price(test),
-    } for test in tests]
-
-
 @app.get("/api/market")
 def market_catalog(subject: str = "", user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Bozor katalogi: barcha ustozlarning jonli testlari (yaqini oldinda) va sotuvdagi to'plamlar (ko'p sotilgani oldinda)."""
+    """Bozor katalogi: sotuvdagi to'plamlar (ko'p sotilgani oldinda)."""
 
     query = select(TestBundle).where(TestBundle.published.is_(True), TestBundle.deleted_at.is_(None))
     if subject:
@@ -29013,13 +28756,7 @@ def market_catalog(subject: str = "", user: User = Depends(get_current_user), db
     subjects = {subject for (subject,) in db.execute(
         select(TestBundle.subject).where(TestBundle.published.is_(True), TestBundle.deleted_at.is_(None),
                                          TestBundle.subject != "")).all()}
-    live_tests = _market_live_tests(db, user, subject)
-    # Fan tugmalari jonli testlar fanlarini ham o'z ichiga oladi (filtrsiz ro'yxatdan)
-    subjects |= {subject for (subject,) in db.execute(
-        select(Test.subject).where(Test.live.is_(True), Test.deleted_at.is_(None), Test.status == "active",
-                                   Test.enrollment_type != "closed", Test.end_time > utcnow(), Test.subject != "")
-        .distinct()).all()}
-    return {"bundles": cards, "subjects": sorted(subjects), "live_tests": live_tests}
+    return {"bundles": cards, "subjects": sorted(subjects)}
 
 
 @app.get("/api/market/{bundle_id}")

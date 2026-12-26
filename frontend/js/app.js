@@ -2037,25 +2037,6 @@ async function renderStreakPage() {
   );
 }
 
-// "Jonli testlar": o'quvchi yozilgan, hali tugamagan jonli testlar — sanoq bilan; bosilsa test sahifasi ochiladi
-function homeLiveHtml(data) {
-  const items = data?.live_tests || [];
-  if (!items.length) return "";
-  const cards = items.map((live) => {
-    const stage = liveStage(live);
-    const when = stage
-      ? `${stage.label}: <b data-countdown="${escapeHtml(stage.target)}">${countdownText(parseUtc(stage.target) - new Date())}</b>`
-      : "Tugadi";
-    return homeCard(
-      `<span class="live-dot" aria-hidden="true"></span>`,
-      escapeHtml(live.title),
-      `${escapeHtml(live.subject || "Test")} · ${when}`,
-      `data-live-code="${escapeHtml(live.code)}"`
-    );
-  });
-  return `<p class="section-label">JONLI TESTLAR</p><div class="home-list home-live">${cards.join("")}</div>`;
-}
-
 // "Mening maktabim": har bir muassasa — nomi, lavozimi, sinflari (rahbarga) va kuratorlik sinfi
 function homePlacesHtml(data) {
   const places = data?.places || [];
@@ -2724,33 +2705,11 @@ function bundleCardHtml(item) {
     </button>`;
 }
 
-// Bozordagi jonli test kartasi: barcha ustozlarniki, sanoq bilan; bosilsa test sahifasi («Qatnashaman») ochiladi
-function marketLiveCardHtml(live) {
-  const stage = liveStage(live);
-  const when = stage
-    ? `${stage.label}: <b data-countdown="${escapeHtml(stage.target)}">${countdownText(parseUtc(stage.target) - new Date())}</b>`
-    : "Tugadi";
-  const meta = [live.author, live.subject].filter(Boolean).map(escapeHtml).join(" · ");
-  const people = live.registered_count ? ` · ${live.registered_count} kishi yozilgan` : "";
-  return `
-    <button type="button" class="market-card" data-market-live="${escapeHtml(live.code)}">
-      <span class="market-card-icon market-live-icon"><span class="live-dot" aria-hidden="true"></span></span>
-      <span class="market-card-body">
-        <b>${escapeHtml(live.title)}</b>
-        ${meta ? `<small>${meta}</small>` : ""}
-        <small>${when}${people}</small>
-      </span>
-      <span class="market-price${live.registered ? " is-owned" : ""}">${
-        live.registered ? "Yozilgansiz" : live.price ? `${formatNumber(live.price)} so'm` : "Bepul"
-      }</span>
-    </button>`;
-}
-
 async function renderMarket(subject = "") {
   const data = await api(`/api/market${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`);
   showPage(`
     ${pageHeader("Test bozori")}
-    <p class="subtitle" style="margin:-6px 0 12px">Barcha ustozlarning jonli testlari va test to'plamlari</p>
+    <p class="subtitle" style="margin:-6px 0 12px">Barcha ustozlarning test to'plamlari</p>
     ${
       data.subjects.length > 1
         ? `<div class="wizard-pills" style="margin:0 0 12px">
@@ -2761,29 +2720,12 @@ async function renderMarket(subject = "") {
            </div>`
         : ""
     }
-    ${
-      data.live_tests?.length
-        ? `<p class="section-label">JONLI TESTLAR</p>
-           <div class="market-list" style="margin-bottom:16px">${data.live_tests.map(marketLiveCardHtml).join("")}</div>
-           <p class="section-label">TEST TO'PLAMLARI</p>`
-        : ""
-    }
     <div class="market-list">
       ${data.bundles.length ? data.bundles.map(bundleCardHtml).join("") : `<div class="panel" style="text-align:center">Hozircha to'plam yo'q</div>`}
     </div>
   `);
-  if (data.live_tests?.length) startCountdowns();
   document.querySelectorAll("[data-market-subject]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderMarket(button.dataset.marketSubject)))
-  );
-  document.querySelectorAll("[data-market-live]").forEach((button) =>
-    button.addEventListener(
-      "click",
-      guarded(() => {
-        const code = button.dataset.marketLive;
-        return withChannelGate(() => renderTestByCode(code));
-      })
-    )
   );
   document.querySelectorAll("[data-bundle]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderBundle(Number(button.dataset.bundle))))
@@ -3651,7 +3593,7 @@ function homeQuickHtml(quick) {
 
 /*
   Test yechuvchining bosh sahifasi (o'qituvchi emas). Foydalanuvchilarning ko'pi shu: shuning uchun
-  birinchi qatorda test kodi, keyin tugallanmagan va jonli testlar, bugungi progress (seriya, xatolar,
+  birinchi qatorda test kodi, keyin tugallanmagan testlar, bugungi progress (seriya, xatolar,
   liga) va oxirgi natijalar. Boshqa bo'limlar sahifa oxirida ixcham ro'yxatda.
 */
 function solverCodeHtml() {
@@ -3745,7 +3687,6 @@ function solverBodyHtml() {
     ${solverCodeHtml()}
     ${homeQuickHtml(homeQuickActions(false, true))}
     ${homeResumeHtml(homeData)}
-    ${homeLiveHtml(homeData)}
     ${homeTodayBlockHtml(homeData)}
     ${isTeacher ? "" : homePlacesHtml(homeData)}
     ${homePupilPlacesHtml()}
@@ -3870,7 +3811,6 @@ function homeBodyHtml() {
   return `
     ${teacherCreateHtml()}
     ${homeQuickHtml(quick)}
-    ${homeLiveHtml(homeData)}
     ${homeResumeHtml(homeData)}
     ${homePlacesHtml(homeData)}
     <p class="section-label">BARCHA BO'LIMLAR</p>
@@ -3881,7 +3821,6 @@ function drawHomeBody(container) {
   const typed = document.getElementById("home-code-input")?.value || "";
   container.innerHTML = homeBodyHtml();
   placeHomeBanners(container);
-  if (homeData?.live_tests?.length) startCountdowns();
   const input = document.getElementById("home-code-input");
   if (input) input.value = typed; // fonda yangilansa ham yozilgan kod o'chib ketmasin
   const dateLine = document.getElementById("home-date");
@@ -3904,11 +3843,6 @@ function wireHomeBody(container) {
       if (newTestType) return withChannelGate(async () => renderNewTestKindChoice({}, newTestType.dataset.newTestType));
       const resume = event.target.closest("[data-resume-code]");
       if (resume) return withChannelGate(() => startTest(resume.dataset.resumeCode));
-      const live = event.target.closest("[data-live-code]");
-      if (live) {
-        const code = live.dataset.liveCode;
-        return withChannelGate(() => renderTestByCode(code));
-      }
       const target = event.target.closest("[data-action]");
       if (target && HOME_ACTIONS[target.dataset.action]) await HOME_ACTIONS[target.dataset.action]();
     })
@@ -3973,7 +3907,6 @@ function homeBannerMode() {
 }
 
 function homeBannerSlideHtml(banner) {
-  const stage = banner.live ? liveStage(banner.live) : null;
   const clickable = banner.action !== "none";
   const button = banner.button || (clickable ? "Batafsil" : "");
   return `
@@ -3981,14 +3914,7 @@ function homeBannerSlideHtml(banner) {
       banner.image_url ? " has-image" : ""
     }" data-banner="${banner.id}">
       ${banner.image_url ? `<img class="promo-img" src="${escapeHtml(banner.image_url)}" alt="" loading="lazy" />` : ""}
-      ${
-        banner.tag || stage
-          ? `<span class="promo-tag">${stage ? `<span class="promo-live" aria-hidden="true"></span>` : ""}${escapeHtml(
-              banner.tag || "Jonli test"
-            )}</span>`
-          : ""
-      }
-      ${stage ? `<span class="promo-count" data-countdown="${escapeHtml(stage.target)}">${countdownText(parseUtc(stage.target) - new Date())}</span>` : ""}
+      ${banner.tag ? `<span class="promo-tag">${escapeHtml(banner.tag)}</span>` : ""}
       <span class="promo-body">
         <b class="promo-title">${escapeHtml(banner.title)}</b>
         ${banner.text ? `<span class="promo-text">${escapeHtml(banner.text)}</span>` : ""}
@@ -4008,7 +3934,6 @@ function drawHomeBanners(box, banners) {
   box.innerHTML = `
     <div class="promo-track">${banners.map(homeBannerSlideHtml).join("")}</div>
     ${banners.length > 1 ? `<div class="promo-dots" aria-hidden="true">${banners.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}`;
-  if (banners.some((banner) => banner.live)) startCountdowns();
 
   const track = box.querySelector(".promo-track");
   const slides = [...track.children];
@@ -19201,7 +19126,7 @@ function adminBannerRowsHtml(banners) {
 function adminBannersHtml(banners) {
   return `
     <h3>🖼 Bosh sahifa bannerlari</h3>
-    ${adminHint("O'quvchi va o'qituvchi bosh sahifasining tepasida aylanib turadi: yangilik, jonli test, Pro reklamasi.")}
+    ${adminHint("O'quvchi va o'qituvchi bosh sahifasining tepasida aylanib turadi: yangilik, test, Pro reklamasi.")}
     <div class="card" style="cursor:default;display:block">${adminBannerRowsHtml(banners)}</div>
     <button class="btn" type="button" id="admin-banner-add" style="margin:8px 0 22px">＋ Banner qo'shish</button>`;
 }
@@ -19292,7 +19217,7 @@ function openBannerSheet(banner, onSaved) {
     sheet.querySelector("#banner-color-box").hidden = Boolean(state.preview);
     const needsValue = state.action === "test" || state.action === "link";
     valueInput.hidden = !needsValue;
-    valueInput.placeholder = state.action === "link" ? "https://t.me/..." : "Test kodi (jonli test ham bo'ladi)";
+    valueInput.placeholder = state.action === "link" ? "https://t.me/..." : "Test kodi";
     sheet.querySelector("#banner-button").hidden = state.action === "none";
     sheet.querySelector("[data-banner-button-label]").hidden = state.action === "none";
   };
@@ -20914,15 +20839,9 @@ function renderTestFound(test) {
 
   const now = new Date();
   let blockedMessage = "";
-  const live = test.live;
-  const liveEntryUntil = live?.entry_until ? parseUtc(live.entry_until) : null;
 
   if (test.enrollment_type === "closed") {
     blockedMessage = "🔒 Bu offline test — ichki imtihon, javoblar titulda belgilanadi.";
-  } else if (live && test.start_time && now < parseUtc(test.start_time)) {
-    blockedMessage = "⏳ Jonli test hali boshlanmagan — boshlanganda tugma ochiladi.";
-  } else if (live && liveEntryUntil && now > liveEntryUntil && !(test.end_time && now > parseUtc(test.end_time))) {
-    blockedMessage = `🚪 Jonli testga kirish ${formatDateTime(live.entry_until)} da yopilgan.`;
   } else if (test.start_time && now < parseUtc(test.start_time)) {
     blockedMessage = `⏳ Test hali boshlanmagan. Boshlanish vaqti: ${formatDateTime(test.start_time)}`;
   } else if (test.end_time && now > parseUtc(test.end_time)) {
@@ -20956,7 +20875,6 @@ function renderTestFound(test) {
           <span class="hero-chip is-sun">${priceLabel}</span>
         </div>
       </div>
-      ${live ? liveBoxHtml(test) : ""}
       ${blockedMessage ? `<p class="test-blocked">${blockedMessage}</p>` : ""}
       <div class="hero-light">
         ${channelRowsHtml(test)}
@@ -20966,7 +20884,6 @@ function renderTestFound(test) {
   `;
 
   wireChannelRows(test);
-  if (live) wireLiveBox(test);
   document.getElementById("open-bundle-button")?.addEventListener("click", guarded(() => renderBundle(test.bundle.id)));
 
   document.getElementById("start-test-button")?.addEventListener(
@@ -21051,105 +20968,6 @@ function openTestPaySheet(test) {
       showToast("💳 To'lov sahifasi ochildi. To'lagach, \"To'lovni tekshirish\" ni bosing");
     })
   ));
-}
-
-/* ---------- Jonli test: sanoq, «Qatnashaman» ---------- */
-
-// Qolgan vaqt: "2 kun 04:12:09" yoki "04:12:09"
-function countdownText(ms) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const days = Math.floor(total / 86400);
-  const pad = (value) => String(value).padStart(2, "0");
-  const clock = `${pad(Math.floor((total % 86400) / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
-  return days ? `${days} kun ${clock}` : clock;
-}
-
-/*
-  Sahifadagi barcha [data-countdown="ISO"] har soniya yangilanadi. Bitta taymer: sanoq qolmasa o'zi to'xtaydi.
-  Vaqt yetganda data-countdown-done dagi hodisa chaqiriladi (masalan, test sahifasi qayta chiziladi).
-*/
-let countdownTimer = null;
-const countdownDone = new WeakMap();
-
-function startCountdowns() {
-  const tick = () => {
-    const items = document.querySelectorAll("[data-countdown]");
-    if (!items.length) {
-      clearInterval(countdownTimer);
-      countdownTimer = null;
-      return;
-    }
-    const now = Date.now();
-    items.forEach((item) => {
-      const left = parseUtc(item.dataset.countdown) - now;
-      item.textContent = countdownText(left);
-      if (left <= 0) {
-        item.removeAttribute("data-countdown");
-        countdownDone.get(item)?.();
-      }
-    });
-  };
-  tick();
-  if (!countdownTimer) countdownTimer = setInterval(tick, 1000);
-}
-
-// Jonli test bloki: nima sanalayotgani (boshlanishiga / kirish yopilishiga / tugashiga) va yozilganlar
-function liveStage(live) {
-  const now = new Date();
-  if (now < parseUtc(live.start_time)) return { label: "Boshlanishiga", target: live.start_time };
-  if (live.entry_until && now < parseUtc(live.entry_until) && live.entry_until !== live.end_time) {
-    return { label: "Kirish yopilishiga", target: live.entry_until };
-  }
-  if (now < parseUtc(live.end_time)) return { label: "Tugashiga", target: live.end_time };
-  return null;
-}
-
-function liveBoxHtml(test) {
-  const live = test.live;
-  const stage = liveStage(live);
-  const before = new Date() < parseUtc(live.start_time);
-  const joinButton = before
-    ? `<button type="button" class="btn ${live.registered ? "btn-ghost" : ""}" id="live-join-button">
-         ${live.registered ? "✓ Yozilgansiz — bekor qilish" : "🙋 Qatnashaman"}</button>`
-    : "";
-  return `
-    <div class="live-box">
-      <div class="live-box-top">
-        <span class="live-dot" aria-hidden="true"></span>
-        <b>Jonli test</b>
-        <span class="live-box-count">${live.registered_count} kishi yozildi</span>
-      </div>
-      ${
-        stage
-          ? `<div class="live-box-timer"><small>${stage.label}</small>
-               <b data-countdown="${escapeHtml(stage.target)}">${countdownText(parseUtc(stage.target) - new Date())}</b></div>`
-          : ""
-      }
-      <p class="live-box-note">
-        Boshlanadi: ${formatDateTime(live.start_time)}<br />
-        Tugaydi: ${formatDateTime(live.end_time)}<br />
-        Natija hammaga test tugagach birdan chiqadi.
-      </p>
-      ${joinButton}
-    </div>`;
-}
-
-function wireLiveBox(test) {
-  const timer = document.querySelector(".live-box [data-countdown]");
-  // Bosqich almashganda (boshlandi, kirish yopildi) sahifa yangi holat bilan qayta chiziladi
-  if (timer) countdownDone.set(timer, () => document.querySelector(".live-box") && renderTestFound(test));
-  startCountdowns();
-  document.getElementById("live-join-button")?.addEventListener(
-    "click",
-    guarded(async () => {
-      const result = await api(`/api/tests/${encodeURIComponent(test.code)}/live`, {
-        method: test.live.registered ? "DELETE" : "POST",
-      });
-      showToast(result.registered ? "✅ Yozildingiz — bot boshlanishidan oldin eslatadi" : "Yozilish bekor qilindi");
-      renderTestFound({ ...test, live: { ...test.live, ...result } });
-      homeData = null; // bosh sahifadagi jonli testlar ro'yxati qayta olinsin
-    })
-  );
 }
 
 /*
@@ -24583,19 +24401,6 @@ function renderNewTestForm(testType, draft = {}) {
       </div>
       <p class="subtitle" style="margin:6px 0 0">Ixtiyoriy — bo'sh qoldirsa ham bo'ladi.</p>
 
-      <div class="setting-card" style="margin-top:12px">
-        <label class="setting-row">
-          <input type="checkbox" id="field-live" ${draft.live ? "checked" : ""} />
-          <span>
-            <b><span class="live-dot" aria-hidden="true"></span> Jonli test</b>
-            <p class="subtitle" style="margin:4px 0 0">
-              Hamma bir vaqtda boshlaydi, test tugash vaqtida hammaga birdan yopiladi va natija shunda chiqadi.
-              O'quvchilar oldindan «Qatnashaman» deb yoziladi — bot ularga bir soat oldin eslatadi.
-            </p>
-          </span>
-        </label>
-      </div>
-
       <label class="field-label" for="field-duration">Davomiyligi (daqiqa)</label>
       <input class="input" id="field-duration" type="number" min="1"
              value="${draft.duration ?? (offline || ownRashFormat ? 60 : structure.duration || preset.duration)}" />
@@ -24603,22 +24408,21 @@ function renderNewTestForm(testType, draft = {}) {
   `;
 
   const channelSettings = `
-    <h3 style="margin-top:22px">Qo'shimcha sozlamalar</h3>
+    <h3 style="margin:24px 0 12px">Qo'shimcha sozlamalar</h3>
     <div class="setting-card">
       <label class="setting-row">
-        <input type="checkbox" id="field-require-channel" ${draft.channel ? "checked" : ""} />
+        <input type="checkbox" id="field-require-channel" style="margin-left:0" ${draft.channel ? "checked" : ""} />
         <span>
-          <b>O'z kanalingizga ham majburiy obuna</b>
+          <b>Kanalingizga majburiy obuna</b>
           <p class="subtitle" style="margin:4px 0 0">
-            Yoqilsa, o'quvchi sizning kanalingiz yoki guruhingizga ham obuna bo'lmaguncha testni boshlay olmaydi.
+            O'quvchi kanal yoki guruhingizga obuna bo'lmaguncha testni boshlay olmaydi.
           </p>
         </span>
       </label>
-      <div id="channel-input-wrapper" style="display:${draft.channel ? "block" : "none"};margin-top:10px">
+      <div id="channel-input-wrapper" style="display:${draft.channel ? "block" : "none"};margin-top:14px">
         <input class="input" id="field-channel" placeholder="@kanalingiz yoki -100… (guruh ID)" value="${escapeHtml(draft.channel || "")}" style="margin:0" />
-        <p class="subtitle" style="margin:6px 0 0;color:var(--color-primary)">
-          Avval botni shu kanal yoki guruhga <b>administrator</b> qilib qo'shing — saqlashda bot buni
-          tekshiradi, admin bo'lmasa test saqlanmaydi.
+        <p class="subtitle" style="margin:8px 0 0">
+          Avval botni u yerga <b>administrator</b> qilib qo'shing, aks holda test saqlanmaydi.
         </p>
       </div>
     </div>
@@ -24935,7 +24739,6 @@ function collectTestFormDraft() {
     enrollment: document.getElementById("enrollment-toggle").dataset.value,
     startTime: document.getElementById("field-start-time").value,
     endTime: document.getElementById("field-end-time").value,
-    live: Boolean(document.getElementById("field-live")?.checked),
     paid: document.getElementById("price-toggle").dataset.value === "paid",
     price: document.getElementById("field-price").value,
     duration: document.getElementById("field-duration").value,
@@ -25032,8 +24835,6 @@ function buildKeyQuestionRows(savedAnswers, { resetOptions = false } = {}) {
     ? `<p class="section-label">1–${testCount}: TO'G'RI JAVOBLAR</p>
        <div class="panel">
          <div class="answer-grid">${cells.join("")}</div>
-         <p class="subtitle" style="margin:10px 0 0">Katakchani bosing: — → A → B … Javoblarni hozir kiritmasangiz ham bo'ladi —
-           keyin «Kalit → Kalitni tuzatish» da kiritasiz.</p>
        </div>`
     : "";
 
@@ -25200,7 +25001,6 @@ async function saveNewTest() {
     enrollment_type: document.getElementById("enrollment-toggle").dataset.value,
     start_time: localTimeToUtcIso(document.getElementById("field-start-time").value),
     end_time: localTimeToUtcIso(document.getElementById("field-end-time").value),
-    live: Boolean(document.getElementById("field-live")?.checked),
     questions: [],
     key_questions: [],
     // Hisoblash usuli: Rash test — Rasch modeli, Oddiy test — to'g'ri javoblar soni va foiz
@@ -25210,10 +25010,6 @@ async function saveNewTest() {
     essay_fee_payer: essayFeePayer,
     essay_topic: essayShown && (essayByTeacher || essayByAi) ? essayTopic : null,
   };
-
-  if (body.live && body.enrollment_type === "open" && (!body.start_time || !body.end_time)) {
-    throw fieldError("field-start-time", "Jonli testda boshlanish va tugash vaqtini kiriting");
-  }
 
   const keyRows = [...document.querySelectorAll("#key-questions-container .key-row")];
   if (!keyRows.length) {
@@ -28732,8 +28528,11 @@ async function renderTestDetail(testId) {
     processScanQueue(); // telefonda tekshirilib, hali yuborilmagan natijalar bo'lsa
   }
   const isFinished = test.status === "closed";
-  // «Jonli» yozuvi — test hali yopilmagan va vaqti tugamagan bo'lsagina
-  const isLiveNow = test.live && !isFinished && (!test.end_time || new Date() < parseUtc(test.end_time));
+  // «Jonli» yozuvi — oddiy belgi: test boshlangan, yopilmagan va vaqti tugamagan (davom etyapti)
+  const isOngoing =
+    !isFinished &&
+    (!test.start_time || new Date() >= parseUtc(test.start_time)) &&
+    (!test.end_time || new Date() < parseUtc(test.end_time));
   const menuGroups = testMenuGroups(test, isClosedTest, isFinished);
 
   const studentRow = (student) => `
@@ -28766,7 +28565,7 @@ async function renderTestDetail(testId) {
         <div class="hero-hello">${escapeHtml(test.title)}</div>
         <div class="hero-chips">${testBadges(test)}${
           test.enrollment_type === "closed" ? "" : `<span class="hero-chip">⏱ ${test.duration} daqiqa</span>`
-        }${isLiveNow ? `<span class="hero-chip is-sun"><span class="live-dot" aria-hidden="true"></span> Jonli · ${test.live_registered} kishi yozildi</span>` : ""}</div>
+        }${isOngoing ? `<span class="hero-chip is-sun"><span class="live-dot" aria-hidden="true"></span> Jonli</span>` : ""}</div>
       </div>
       <div class="hero-code-row">
         <span>Test kodi</span>
@@ -28777,8 +28576,6 @@ async function renderTestDetail(testId) {
           ? `<div class="hero-meta">
                ${test.start_time ? `<span>🕒 Boshlanish: ${formatDateTime(test.start_time)}</span>` : ""}
                ${test.end_time ? `<span>⏳ Tugash: <b>${formatDateTime(test.end_time)}</b></span>` : ""}
-               ${test.live && test.entry_until && test.entry_until !== test.end_time
-                 ? `<span>🚪 Kirish: <b>${formatDateTime(test.entry_until)}</b> gacha</span>` : ""}
                ${testChannels(test).length ? `<span>📢 Obuna: <b>${testChannels(test).map(escapeHtml).join(", ")}</b></span>` : ""}
              </div>`
           : ""
