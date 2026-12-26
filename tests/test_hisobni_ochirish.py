@@ -72,6 +72,9 @@ def test_hisob_ochirilsa_qurilmadagi_eski_maktab_ham_unutiladi():
 
     confirm = source[source.index('await api("/api/me/delete", {'):]
     assert "forgetAllPupils();" in confirm[:confirm.index("renderAccountDeleted();")]
+    # Oddiy «Chiqish»da ham: qurilmaga kirgan keyingi odam eski maktabni ko'rmasin
+    logout = source[source.index("async function appLogout()"):]
+    assert "forgetAllPupils();" in logout[:logout.index("renderAppLogin();")]
 
 
 def test_hisob_ochirilsa_oquvchi_kabineti_hamma_qurilmada_yopiladi():

@@ -11190,7 +11190,7 @@ function setPupilSession(value) {
   }
 }
 
-// Hisob o'chirilganda: shu qurilmadagi o'quvchi kabinetlari ham yopiladi — aks holda eski maktab
+// Hisob o'chirilganda yoki undan chiqilganda: shu qurilmadagi o'quvchi kabinetlari ham yopiladi — aks holda eski maktab
 // bosh sahifadagi «Mening maktabim»da qolardi. So'rovda Telegram ma'lumoti yo'q — yangi hisob ochilmaydi.
 function forgetAllPupils() {
   const tokens = new Set(pupilChildren().map((child) => child.token));
@@ -31176,13 +31176,15 @@ function renderAccountDeleted() {
 }
 
 async function appLogout() {
-  if (!(await askConfirm("Akkauntdan chiqasizmi?"))) return;
+  const withPupils = pupilSession || pupilChildren().length;
+  if (!(await askConfirm(`Akkauntdan chiqasizmi?${withPupils ? " Shu qurilmadagi o'quvchi kabinetidan ham chiqiladi." : ""}`))) return;
   try {
     await api("/api/app-logout", { method: "POST", body: {} });
   } catch (_) {
     /* internet bo'lmasa ham — telefondagi seans o'chiriladi */
   }
   setAppSession("");
+  forgetAllPupils(); // keyingi odamga oldingisining maktabi va kabineti ko'rinmasin
   homeSnapshot = null;
   homeData = null; // keyingi akkauntga oldingisining testlari ko'rinmasin
   schoolId = null;
