@@ -20706,7 +20706,7 @@ async function renderMyAttemptReview(attemptId) {
     ${
       sections.length
         ? `<div class="panel section-bars">
-             <p class="section-label" style="margin:0 0 10px">BO'LIMLAR BO'YICHA</p>
+             <p class="section-label" style="margin:0 0 10px">FANLAR BO'YICHA</p>
              ${sections
                .map(
                  ([name, value]) => `
@@ -20728,7 +20728,7 @@ async function renderMyAttemptReview(attemptId) {
 
   document.querySelector('[data-action="back"]').addEventListener("click", guarded(renderStudentHome));
   if (review.ball != null) countUp(document.getElementById("review-ball"), review.ball, review.test_ball != null ? 2 : 1);
-  // Bo'lim chiziqlari 0 dan o'sib chiqadi
+  // DTM fanlari chiziqlari 0 dan o'sib chiqadi
   requestAnimationFrame(() =>
     document.querySelectorAll(".section-bars .progress-fill").forEach((bar) => {
       bar.style.width = `${bar.dataset.width}%`;
@@ -21762,7 +21762,6 @@ function renderKeyQuizQuestion() {
 
 // Esse (Ona tili 45) — o'quvchi ilovada yozadi, o'qituvchi 0–24 ball qo'yadi
 const ESSAY_KEY = "essay";
-const ESSAY_SECTION = "Esse";
 
 function countWords(text) {
   return String(text || "").trim().split(/\s+/).filter(Boolean).length;
@@ -24219,7 +24218,7 @@ const SUBJECTS_BY_TYPE = {
 
 // Milliy sertifikatda har bir fanning o'z tuzilishi bor. U BITTA joyda —
 // serverdagi backend/subjects.py — va sahifaga window.SUBJECTS_CONFIG bo'lib keladi
-// (savollar soni, A–F savollar, yozma savollar, vaqt, klaviatura, bo'limlar).
+// (savollar soni, A–F savollar, yozma savollar, vaqt, klaviatura).
 const SUBJECT_PRESETS = Object.fromEntries(
   Object.entries(window.SUBJECTS_CONFIG || {}).map(([name, config]) => [
     name,
@@ -24234,39 +24233,10 @@ const SUBJECT_PRESETS = Object.fromEntries(
       optionalWork: config.optional_work || 0,
       duration: config.duration,
       keyboard: config.keyboard,
-      sections: config.sections || [],
       note: config.note,
     },
   ])
 );
-
-// "1-10, 36-38" → [1..10, 36, 37, 38]
-function rangesToNumbers(ranges) {
-  return String(ranges || "")
-    .split(",")
-    .map((chunk) => chunk.trim())
-    .filter(Boolean)
-    .flatMap((chunk) => {
-      const [low, high] = chunk.split("-").map((value) => Number(value.trim()));
-      return Array.from({ length: (high || low) - low + 1 }, (_, index) => low + index);
-    });
-}
-
-// Fan shablonidagi bo'limlar → [{name, numbers}] ("qolgani" — boshqalarga kirmagan savollar)
-function subjectSections(subject, numbers) {
-  const sections = SUBJECT_PRESETS[subject]?.sections || [];
-  const explicit = sections.filter((section) => section.ranges).flatMap((section) => rangesToNumbers(section.ranges));
-  return sections.map((section) => ({
-    name: section.name,
-    numbers: section.ranges
-      ? rangesToNumbers(section.ranges).filter((number) => numbers.includes(number)) // yozma ishsiz testda 41–43 yo'q
-      : numbers.filter((number) => !explicit.includes(number)),
-  }));
-}
-
-function sectionsToText(sections) {
-  return sections.map((section) => `${section.name}: ${compressNumbers(section.numbers)}`).join("\n");
-}
 
 function subjectStructure(subject, typePreset) {
   const preset = SUBJECT_PRESETS[subject] || {};
@@ -24624,14 +24594,6 @@ function renderNewTestForm(testType, draft = {}) {
             </p>
           </span>
         </label>
-        <div id="live-entry-wrapper" style="display:${draft.live ? "block" : "none"};margin-top:10px">
-          <label class="field-label" for="field-entry-minutes" style="margin-top:0">Kirish oynasi (daqiqa)</label>
-          <input class="input" id="field-entry-minutes" type="number" min="5" max="600" style="margin:0"
-                 placeholder="Bo'sh — tugashigacha ochiq" value="${escapeHtml(draft.entryMinutes ?? "")}" />
-          <p class="subtitle" style="margin:6px 0 0">
-            Boshlanishdan shuncha daqiqa o'tgach yangi o'quvchi kira olmaydi. Kech kirgan kamroq vaqt oladi.
-          </p>
-        </div>
       </div>
 
       <label class="field-label" for="field-duration">Davomiyligi (daqiqa)</label>
@@ -24642,7 +24604,6 @@ function renderNewTestForm(testType, draft = {}) {
 
   const channelSettings = `
     <h3 style="margin-top:22px">Qo'shimcha sozlamalar</h3>
-    <p class="subtitle" id="default-channels-note" style="margin:0 0 10px"></p>
     <div class="setting-card">
       <label class="setting-row">
         <input type="checkbox" id="field-require-channel" ${draft.channel ? "checked" : ""} />
@@ -24695,13 +24656,7 @@ function renderNewTestForm(testType, draft = {}) {
     <div id="key-questions-container" data-default-parts="${structure.textParts}"
          data-part-overrides='${JSON.stringify(structure.partOverrides || {})}'
          data-fixed-parts='${JSON.stringify(structure.fixedParts || {})}'
-         data-option-overrides='${JSON.stringify(structure.options)}'></div>
-    <div class="panel" style="margin-top:12px;padding:10px 14px">
-      <div class="row-between" style="gap:10px">
-        <span style="min-width:0"><b>🧩 Bo'limlar:</b> <span id="geometry-summary"></span></span>
-        <button class="btn btn-ghost" id="pick-geometry-button" style="width:auto;padding:6px 12px;margin:0">Belgilash</button>
-      </div>
-    </div>`;
+         data-option-overrides='${JSON.stringify(structure.options)}'></div>`;
 
   showPage(`
     ${header}
@@ -24907,63 +24862,11 @@ function renderNewTestForm(testType, draft = {}) {
     document.getElementById("channel-input-wrapper").style.display = channelCheckbox.checked ? "block" : "none";
   });
 
-  const liveCheckbox = document.getElementById("field-live");
-  liveCheckbox?.addEventListener("change", () => {
-    document.getElementById("live-entry-wrapper").style.display = liveCheckbox.checked ? "block" : "none";
-  });
-
-  // Adminlar kanali har bir testda majburiy — o'qituvchi buni oldindan bilsin
-  api("/api/me")
-    .then((me) => {
-      const note = document.getElementById("default-channels-note");
-      if (note && me.default_channels?.length) {
-        note.innerHTML = `📢 Barcha testlarda majburiy obuna: <b>${me.default_channels.map(escapeHtml).join(", ")}</b>. Xohlasangiz, pastda o'z kanalingizni ham qo'shing.`;
-      }
-    })
-    .catch(() => {});
-
   document.getElementById("save-test-button").addEventListener("click", guarded(saveNewTest));
 
-  // Bo'limlar — fanning Milliy sertifikat bo'limlari (pasportdan). Test tuzilishi
-  // shablonga mos bo'lsa, o'qituvchi hech narsa bosmaydi: server bo'limlarni o'zi
-  // qo'llaydi (bu yerda faqat ko'rsatiladi). Ikki bo'limli fanda (Matematika) —
-  // raqamlarni bosib belgilash oynasi, ko'p bo'limlida — matn muharriri.
-  newTestSections = { text: "", picked: [], pickedName: "Geometriya", restName: "Algebra" };
-  const geometrySummary = document.getElementById("geometry-summary");
-  const geometryButton = document.getElementById("pick-geometry-button");
-  const keyNumbers = () =>
-    [...new Set(
-      [...document.querySelectorAll("#key-questions-container .key-row")]
-        .map((row) => parseInt(row.dataset.label, 10))
-        .filter((number) => number > 0)
-    )].sort((a, b) => a - b);
-  const templateSections = () => {
-    const preset = SUBJECT_PRESETS[subjectSelect.value];
-    if (!preset?.sections?.length) return [];
-    const numbers = keyNumbers();
-    if (numbers.length !== preset.testCount + preset.textCount) return [];
-    return subjectSections(subjectSelect.value, numbers);
-  };
-  const refreshGeometrySummary = () => {
-    const template = templateSections();
-    if (newTestSections.text) {
-      geometrySummary.textContent = newTestSections.summary || compressNumbers(newTestSections.picked);
-      geometryButton.textContent = "O'zgartirish";
-    } else if (template.length && !newTestSections.cleared) {
-      geometrySummary.textContent = `avtomatik ✅ (${template.map((section) => section.name).join(", ")})`;
-      geometryButton.textContent = "O'zgartirish";
-    } else {
-      geometrySummary.textContent = "yo'q";
-      geometryButton.textContent = "Belgilash";
-    }
-  };
-  refreshGeometrySummary();
-  subjectSelect.addEventListener("change", () => {
-    newTestSections = { text: "", picked: [], pickedName: "Geometriya", restName: "Algebra" };
-    refreshGeometrySummary();
-  });
-
-  // DTM: asosiy fanlar tanlansa — bo'limlar shu nomlar bilan ("Fizika: 31-60"), natijada ustun sarlavhasi bo'ladi
+  // DTM: asosiy fanlar tanlansa — fan bloklari shu nomlar bilan ("Fizika: 31-60") saqlanadi:
+  // titulda, kalitda va natijada shu nomlar chiqadi
+  newTestDtmBlocks = "";
   const dtmBox = document.getElementById("dtm-main-subjects");
   const dtmFirst = document.getElementById("dtm-first-subject");
   const dtmSecond = document.getElementById("dtm-second-subject");
@@ -24973,13 +24876,7 @@ function renderNewTestForm(testType, draft = {}) {
       showToast("1- va 2-asosiy fan bir xil bo'lmasin");
       dtmSecond.value = "";
     }
-    if (!dtmFirst.value && !dtmSecond.value) {
-      newTestSections = { text: "", picked: [], pickedName: "Geometriya", restName: "Algebra" };
-    } else {
-      const text = dtmSectionsText(dtmFirst.value, dtmSecond.value);
-      newTestSections = { text, multi: true, summary: text.split("\n").map((line) => line.split(":")[0]).join(", ") };
-    }
-    refreshGeometrySummary();
+    newTestDtmBlocks = dtmFirst.value || dtmSecond.value ? dtmSectionsText(dtmFirst.value, dtmSecond.value) : "";
   };
   dtmFirst.addEventListener("change", applyDtmSubjects);
   dtmSecond.addEventListener("change", applyDtmSubjects);
@@ -24987,37 +24884,7 @@ function renderNewTestForm(testType, draft = {}) {
     dtmBox.hidden = subjectSelect.value !== DTM_SUBJECT;
     dtmFirst.value = "";
     dtmSecond.value = "";
-  });
-  new MutationObserver(refreshGeometrySummary).observe(document.getElementById("key-questions-container"), { childList: true, subtree: true });
-  geometryButton.addEventListener("click", () => {
-    const numbers = keyNumbers();
-    if (!numbers.length) {
-      showToast("Avval savollar sonini kiriting");
-      return;
-    }
-    const template = newTestSections.text || newTestSections.cleared ? [] : templateSections();
-    const onSave = async (choice) => {
-      // "Bo'limsiz" ataylab tanlansa — server shablonni ham qo'llamasligi uchun eslab qolinadi
-      newTestSections = { ...choice, cleared: !choice.text };
-      refreshGeometrySummary();
-    };
-
-    if (template.length > 2 || newTestSections.multi) {
-      openSectionsTextSheet({
-        text: newTestSections.text || sectionsToText(template),
-        onSave: async (text) =>
-          onSave({ text, multi: true, summary: text ? text.split("\n").map((line) => line.split(":")[0]).join(", ") : "" }),
-      });
-      return;
-    }
-    openNumberPicker({
-      numbers,
-      // Shablon bo'yicha oyna belgilangan holda ochiladi — o'qituvchi faqat farqini o'zgartiradi
-      picked: (template.length === 2 ? template[1].numbers : newTestSections.picked).filter((number) => numbers.includes(number)),
-      pickedName: template.length === 2 ? template[1].name : newTestSections.pickedName,
-      restName: template.length === 2 ? template[0].name : newTestSections.restName,
-      onSave,
-    });
+    newTestDtmBlocks = "";
   });
   document.getElementById("build-key-rows-button").addEventListener("click", () => buildKeyQuestionRows());
 
@@ -25069,7 +24936,6 @@ function collectTestFormDraft() {
     startTime: document.getElementById("field-start-time").value,
     endTime: document.getElementById("field-end-time").value,
     live: Boolean(document.getElementById("field-live")?.checked),
-    entryMinutes: document.getElementById("field-entry-minutes")?.value || "",
     paid: document.getElementById("price-toggle").dataset.value === "paid",
     price: document.getElementById("field-price").value,
     duration: document.getElementById("field-duration").value,
@@ -25269,8 +25135,8 @@ function handleAnswerCellTap(event) {
   telegram?.HapticFeedback?.selectionChanged?.();
 }
 
-// Test yaratish formasida tanlangan bo'limlar (saqlashda testga yoziladi)
-let newTestSections = { text: "", picked: [], pickedName: "Geometriya", restName: "Algebra" };
+// DTM testi: tanlangan asosiy fanlar bilan fan bloklari (saqlashda testga yoziladi)
+let newTestDtmBlocks = "";
 let newTestCanSell = false; // pullik test sotish mumkinmi (Payme/Click ulangan)
 
 async function saveNewTest() {
@@ -25335,7 +25201,6 @@ async function saveNewTest() {
     start_time: localTimeToUtcIso(document.getElementById("field-start-time").value),
     end_time: localTimeToUtcIso(document.getElementById("field-end-time").value),
     live: Boolean(document.getElementById("field-live")?.checked),
-    entry_minutes: Number(document.getElementById("field-entry-minutes")?.value) || null,
     questions: [],
     key_questions: [],
     // Hisoblash usuli: Rash test — Rasch modeli, Oddiy test — to'g'ri javoblar soni va foiz
@@ -25385,12 +25250,11 @@ async function saveNewTest() {
   });
 
   const result = await api("/api/teacher/tests", { method: "POST", body });
-  // Bo'sh matn ("Bo'limsiz") ham yuboriladi — aks holda 45 savolli matematikada shablon qo'llanardi
-  if (newTestSections.text || newTestSections.cleared) {
+  if (newTestDtmBlocks && body.subject === DTM_SUBJECT) {
     try {
-      await api(`/api/teacher/tests/${result.id}/sections`, { method: "PUT", body: { text: newTestSections.text } });
+      await api(`/api/teacher/tests/${result.id}/sections`, { method: "PUT", body: { text: newTestDtmBlocks } });
     } catch (_) {
-      showToast("Bo'limlarni saqlab bo'lmadi — natijalar sahifasida qayta belgilang");
+      showToast("Asosiy fanlar nomini saqlab bo'lmadi");
     }
   }
   showToast(
@@ -28868,6 +28732,8 @@ async function renderTestDetail(testId) {
     processScanQueue(); // telefonda tekshirilib, hali yuborilmagan natijalar bo'lsa
   }
   const isFinished = test.status === "closed";
+  // «Jonli» yozuvi — test hali yopilmagan va vaqti tugamagan bo'lsagina
+  const isLiveNow = test.live && !isFinished && (!test.end_time || new Date() < parseUtc(test.end_time));
   const menuGroups = testMenuGroups(test, isClosedTest, isFinished);
 
   const studentRow = (student) => `
@@ -28900,7 +28766,7 @@ async function renderTestDetail(testId) {
         <div class="hero-hello">${escapeHtml(test.title)}</div>
         <div class="hero-chips">${testBadges(test)}${
           test.enrollment_type === "closed" ? "" : `<span class="hero-chip">⏱ ${test.duration} daqiqa</span>`
-        }${test.live ? `<span class="hero-chip is-sun"><span class="live-dot" aria-hidden="true"></span> Jonli · ${test.live_registered} kishi yozildi</span>` : ""}</div>
+        }${isLiveNow ? `<span class="hero-chip is-sun"><span class="live-dot" aria-hidden="true"></span> Jonli · ${test.live_registered} kishi yozildi</span>` : ""}</div>
       </div>
       <div class="hero-code-row">
         <span>Test kodi</span>
@@ -29897,11 +29763,6 @@ const RASCH_SCORE_NOTE =
 // Rasch balli; natija hali yo'q bo'lsa (o'rtacha / eng yuqori — null) — chiziqcha
 const ballText = (value) => (value == null ? "—" : Number(value).toFixed(2));
 
-// Savollar bo'limlari (esseli testda bo'limlar yo'q — Milliy sertifikatdagidek test va yozma ish bali)
-function testSectionNames(results) {
-  return (results.section_names || []).filter((name) => name !== ESSAY_SECTION);
-}
-
 // Milliy sertifikatdagi "umumiy ballga nisbatan foiz ko'rsatkichi" (ball / 65 × 100)
 function certPercentText(value) {
   return value == null ? "—" : `${Number(value).toFixed(2)}%`;
@@ -30018,175 +29879,6 @@ async function renderQuestionStatsPage(testId, mode, onBack) {
   draw();
 }
 
-/*
-  Bo'limlar: savollarni Algebra / Geometriya kabi qismlarga ajratish.
-  Natijalar, PDF va sertifikatda har bo'lim alohida ko'rsatiladi.
-*/
-// Raqamlar ro'yxatini qisqa yozuvga: [1,2,3,7,9,10] → "1-3, 7, 9-10"
-function compressNumbers(numbers) {
-  const parts = [];
-  let start = null;
-  numbers.forEach((number, index) => {
-    if (start === null) start = number;
-    if (index + 1 === numbers.length || numbers[index + 1] !== number + 1) {
-      parts.push(start === number ? `${number}` : `${start}-${number}`);
-      start = null;
-    }
-  });
-  return parts.join(", ");
-}
-
-/*
-  Bo'limlar — tugmachalar bilan: o'qituvchi geometriya savollarini bosib
-  belgilaydi, belgilanmaganlari Algebra bo'ladi. Bu oyna test YARATISHDA ham,
-  natijalar sahifasida ham ishlatiladi.
-*/
-function openNumberPicker({ numbers, picked: initial = [], pickedName = "Geometriya", restName = "Algebra", onSave, allowClear = true }) {
-  const picked = new Set(initial);
-  const { sheet, close } = openSheet(`
-    <h3 style="margin:0 0 4px">🧩 Bo'limlar</h3>
-    <p class="subtitle" style="margin:0 0 10px">Geometriya savollarini bosib belgilang — qolganlari o'zi Algebra bo'ladi.</p>
-    <div class="two-fields">
-      <label class="field-label" style="margin:0">Belgilanganlar
-        <input class="input" id="picked-name" maxlength="30" value="${escapeHtml(pickedName)}" style="margin:4px 0 0" /></label>
-      <label class="field-label" style="margin:0">Qolganlari
-        <input class="input" id="rest-name" maxlength="30" value="${escapeHtml(restName)}" style="margin:4px 0 0" /></label>
-    </div>
-    ${
-      numbers.length >= 44
-        ? `<button type="button" class="share-pill" id="sections-preset" style="margin-top:10px">📐 Milliy sertifikat (matematika): 24–30, 33–35, 41–44</button>`
-        : ""
-    }
-    <div class="number-grid" id="number-grid">
-      ${numbers
-        .map((number) => `<button type="button" class="number-chip${picked.has(number) ? " is-picked" : ""}" data-number="${number}">${number}</button>`)
-        .join("")}
-    </div>
-    <p class="subtitle" id="sections-summary" style="margin:8px 0 0"></p>
-    <button class="btn" id="sections-save" style="margin-top:10px">💾 Saqlash</button>
-    <div class="contact-actions" style="margin-top:8px">
-      ${allowClear ? `<button class="btn btn-ghost" id="sections-clear">Bo'limsiz</button>` : ""}
-      <button class="btn btn-ghost" data-sheet-close>Yopish</button>
-    </div>
-  `);
-
-  const summary = sheet.querySelector("#sections-summary");
-  const pickedInput = sheet.querySelector("#picked-name");
-  const restInput = sheet.querySelector("#rest-name");
-  const chips = () => sheet.querySelectorAll("[data-number]");
-  const updateSummary = () => {
-    summary.textContent = picked.size
-      ? `${pickedInput.value.trim() || "Geometriya"}: ${picked.size} ta savol · ${restInput.value.trim() || "Algebra"}: ${numbers.length - picked.size} ta`
-      : "Hali hech qaysi savol belgilanmagan";
-  };
-  sheet.querySelector("#number-grid").addEventListener("click", (event) => {
-    const chip = event.target.closest("[data-number]");
-    if (!chip) return;
-    const number = Number(chip.dataset.number);
-    if (picked.has(number)) picked.delete(number);
-    else picked.add(number);
-    chip.classList.toggle("is-picked", picked.has(number));
-    telegram?.HapticFeedback?.selectionChanged?.();
-    updateSummary();
-  });
-  pickedInput.addEventListener("input", updateSummary);
-  restInput.addEventListener("input", updateSummary);
-  updateSummary();
-
-  // UZBMB matematika spetsifikatsiyasi (45 savol): geometriya — 24–30, 33–35, 41–44
-  sheet.querySelector("#sections-preset")?.addEventListener("click", () => {
-    const geometry = [24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 41, 42, 43, 44];
-    picked.clear();
-    geometry.filter((number) => numbers.includes(number)).forEach((number) => picked.add(number));
-    chips().forEach((chip) => chip.classList.toggle("is-picked", picked.has(Number(chip.dataset.number))));
-    pickedInput.value = "Geometriya";
-    restInput.value = "Algebra";
-    updateSummary();
-  });
-
-  sheet.querySelector("#sections-save").addEventListener(
-    "click",
-    guarded(async () => {
-      if (!picked.size) throw new Error(allowClear ? "Kamida bitta savolni belgilang (yoki «Bo'limsiz» ni bosing)" : "Kamida bitta savolni belgilang");
-      const pickedLabel = pickedInput.value.trim() || "Geometriya";
-      const restLabel = restInput.value.trim() || "Algebra";
-      if (pickedLabel.toLowerCase() === restLabel.toLowerCase()) throw new Error("Ikki bo'lim nomi har xil bo'lsin");
-      const rest = numbers.filter((number) => !picked.has(number));
-      const pickedList = numbers.filter((number) => picked.has(number));
-      const lines = [];
-      if (rest.length) lines.push(`${restLabel}: ${compressNumbers(rest)}`);
-      lines.push(`${pickedLabel}: ${compressNumbers(pickedList)}`);
-      await onSave({ text: lines.join("\n"), picked: pickedList, pickedName: pickedLabel, restName: restLabel });
-      close();
-    })
-  );
-  sheet.querySelector("#sections-clear")?.addEventListener(
-    "click",
-    guarded(async () => {
-      await onSave({ text: "", picked: [], pickedName: pickedInput.value.trim(), restName: restInput.value.trim() });
-      close();
-    })
-  );
-}
-
-// Natijalar sahifasidan — saqlangan testning bo'limlari
-/*
-  Ko'p bo'limli fanlar (Fizika — 6 ta) uchun: har qator "Nomi: 1-10, 36-38".
-  Server qatorlarni tekshiradi (noto'g'ri bo'lsa — tushunarli xabar).
-*/
-function openSectionsTextSheet({ text, onSave, allowClear = true }) {
-  const { sheet, close } = openSheet(`
-    <h3 style="margin:0 0 4px">🧩 Bo'limlar</h3>
-    <p class="subtitle" style="margin:0 0 10px">Har qatorda bitta bo'lim: <b>Nomi: savollar</b> (masalan, <i>Mexanika: 1-10, 36-38</i>).</p>
-    <textarea class="input" id="sections-text" rows="8" style="font-family:inherit;line-height:1.5">${escapeHtml(text)}</textarea>
-    <button class="btn" id="sections-text-save" style="margin-top:10px">💾 Saqlash</button>
-    <div class="contact-actions" style="margin-top:8px">
-      ${allowClear ? `<button class="btn btn-ghost" id="sections-text-clear">Bo'limsiz</button>` : ""}
-      <button class="btn btn-ghost" data-sheet-close>Yopish</button>
-    </div>
-  `);
-  sheet.querySelector("#sections-text-save").addEventListener(
-    "click",
-    guarded(async () => {
-      const value = sheet.querySelector("#sections-text").value.trim();
-      if (!value) throw new Error("Kamida bitta bo'lim yozing (yoki «Bo'limsiz» ni bosing)");
-      await onSave(value);
-      close();
-    })
-  );
-  sheet.querySelector("#sections-text-clear")?.addEventListener(
-    "click",
-    guarded(async () => {
-      await onSave("");
-      close();
-    })
-  );
-}
-
-function openSectionsSheet(testId, results) {
-  const saved = results.sections || [];
-  const saveText = async (text) => {
-    await api(`/api/teacher/tests/${testId}/sections`, { method: "PUT", body: { text } });
-    showToast(text ? "✅ Bo'limlar saqlandi" : "Bo'limlar olib tashlandi");
-    setTimeout(() => renderTestResults(testId), 0);
-  };
-  if (saved.length > 2) {
-    openSectionsTextSheet({ text: results.sections_text || "", onSave: saveText });
-    return;
-  }
-  openNumberPicker({
-    numbers: results.question_numbers || [],
-    picked: saved.length >= 2 ? saved[1].numbers : [],
-    pickedName: saved.length >= 2 ? saved[1].name : "Geometriya",
-    restName: saved.length >= 2 ? saved[0].name : "Algebra",
-    onSave: async ({ text }) => {
-      await api(`/api/teacher/tests/${testId}/sections`, { method: "PUT", body: { text } });
-      showToast(text ? "✅ Bo'limlar saqlandi" : "Bo'limlar olib tashlandi");
-      setTimeout(() => renderTestResults(testId), 0);
-    },
-  });
-}
-
 async function renderTestResults(testId) {
   const results = await api(`/api/teacher/tests/${testId}/results`);
   const isDtm = Boolean(results.summary.dtm_max) && results.section_names?.length > 0;
@@ -30287,7 +29979,6 @@ async function renderTestResults(testId) {
       <button class="btn" id="pdf-button">📄 PDF hisobot</button>
       <button class="btn btn-ghost" id="image-button">🖼 Rasm</button>
       <button class="btn btn-ghost" id="excel-button">📊 Excel</button>
-      <button class="btn btn-ghost" id="results-sections-button">🧩 Bo'limlar${testSectionNames(results).length ? ` (${testSectionNames(results).length})` : ""}</button>
       <button class="btn btn-ghost" id="results-certificates-button">🎓 Sertifikatlar</button>
     </div>
     <button class="btn btn-ghost" id="results-send-students-button" style="margin-top:8px">📨 Sertifikatlarni o'quvchilarga yuborish</button>
@@ -30339,7 +30030,7 @@ async function renderTestResults(testId) {
       await deliverPdf(`/api/teacher/tests/${testId}/certificates`, "sertifikatlar.pdf", "🎓 Sertifikatlar Telegram chatga yuborildi");
     })
   );
-  document.getElementById("results-sections-button").addEventListener("click", () => openSectionsSheet(testId, results));
+
   // Har bir o'quvchiga o'z sertifikati bot chatiga boradi — qaytarib bo'lmaydi, shuning uchun so'raladi
   document.getElementById("results-send-students-button").addEventListener(
     "click",

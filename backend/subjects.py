@@ -254,7 +254,6 @@ def frontend_config() -> dict:
             "options": {str(number): count for number, count in config["options"].items()},
             "part_overrides": {str(number): count for number, count in config.get("part_overrides", {}).items()},
             "fixed_parts": {str(number): count for number, count in config.get("fixed_parts", {}).items()},
-            "sections": [{"name": name_, "ranges": ranges} for name_, ranges in config["sections"]],
         }
         for name, config in SUBJECTS.items()
     }

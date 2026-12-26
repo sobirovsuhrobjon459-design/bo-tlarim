@@ -976,11 +976,11 @@ def test_rasch_balli_orin_va_daraja():
     assert grade_for(30) == "NC" and grade_for(46) == "C"
 
 
-def test_bolimlar_va_sertifikat():
-    """Bo'limlar (Algebra/Geometriya) — har bo'lim bo'yicha foiz; sertifikat PDF."""
-    assert main.parse_sections("Algebra: 1-2\nGeometriya: 3, 4") == [
-        {"name": "Algebra", "numbers": [1, 2]}, {"name": "Geometriya", "numbers": [3, 4]}]
-    for bad in ("Algebra 1-2", "Algebra: x", "Algebra: 5-2"):
+def test_bolimlar_faqat_dtm_testida():
+    """Bo'limlar (Algebra/Geometriya) olib tashlangan: oddiy testda saqlanmaydi, eskidan saqlangani ham chiqmaydi."""
+    assert main.parse_sections("Fizika: 1-2\nKimyo: 3, 4") == [
+        {"name": "Fizika", "numbers": [1, 2]}, {"name": "Kimyo", "numbers": [3, 4]}]
+    for bad in ("Fizika 1-2", "Fizika: x", "Fizika: 5-2"):
         try:
             main.parse_sections(bad)
             raise AssertionError(bad)
@@ -990,60 +990,25 @@ def test_bolimlar_va_sertifikat():
 
     reset_database()
     register_teacher()
-    created = create_test()  # 4 savol: 1-B, 2-C, 3-A,C, 4-yozma
-    assert client.put(f"/api/teacher/tests/{created['id']}/sections", json={"text": "Algebra 1-2"},
+    key = [{"number": n, "question_type": "single", "option_count": 4, "correct": "A"} for n in range(1, 46)]
+    created = create_test(key_questions=key)  # 45 savolli matematika — ilgari shablon o'zi qo'llanardi
+    assert client.put(f"/api/teacher/tests/{created['id']}/sections", json={"text": "Algebra: 1-45"},
                       headers=as_user(555)).status_code == 422
-    saved = client.put(f"/api/teacher/tests/{created['id']}/sections", json={"text": "Algebra: 1-2\nGeometriya: 3-4"},
-                       headers=as_user(555)).json()
-    assert saved["text"] == "Algebra: 1-2\nGeometriya: 3-4", saved
+    with main.SessionLocal() as session:  # eski testda saqlanib qolgan bo'limlar
+        session.get(main.Test, created["id"]).sections = '[{"name": "Algebra", "numbers": [1, 2]}]'
+        session.commit()
     sent, restore = _capture_result_notices()
     try:
-        for tg_id, answers in ((901, {"1": "B", "2": "C"}), (902, {"1": "B", "3": "A,C"})):
-            started = client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(tg_id)).json()
-            client.post(f"/api/attempts/{started['attempt_id']}/finish", json={"answers": answers}, headers=as_user(tg_id))
+        started = client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(901)).json()
+        client.post(f"/api/attempts/{started['attempt_id']}/finish", json={"answers": {"1": "A"}}, headers=as_user(901))
     finally:
         restore()
 
     results = client.get(f"/api/teacher/tests/{created['id']}/results", headers=as_user(555)).json()
-    assert results["section_names"] == ["Algebra", "Geometriya"], results["section_names"]
-    assert results["question_numbers"] == [1, 2, 3, 4], results["question_numbers"]
-    by_name = {row["name"]: row["sections"] for row in results["rows"]}
-    assert sorted(by_name.values(), key=lambda v: v["Algebra"]) == [{"Algebra": 50.0, "Geometriya": 50.0}, {"Algebra": 100.0, "Geometriya": 0.0}], by_name
-
-    pdf = client.get(f"/api/teacher/tests/{created['id']}/pdf", headers=as_user(555))
-    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
-    certs = client.get(f"/api/teacher/tests/{created['id']}/certificates", headers=as_user(555))
-    assert certs.status_code == 200 and certs.content.startswith(b"%PDF")
-    one = client.get(f"/api/teacher/tests/{created['id']}/certificates", params={"attempt_id": results["rows"][0]["attempt_id"]},
-                     headers=as_user(555))
-    assert one.status_code == 200
-
-    # "Bo'limsiz" ataylab tanlansa — bo'limlar chiqmaydi
-    client.put(f"/api/teacher/tests/{created['id']}/sections", json={"text": ""}, headers=as_user(555))
-    cleared = client.get(f"/api/teacher/tests/{created['id']}/results", headers=as_user(555)).json()
-    assert cleared["section_names"] == [], cleared["section_names"]
-
-
-def test_milliy_sertifikat_matematika_bolimlari_ozi_qollanadi():
-    """45 savolli matematika testida bo'lim belgilanmasa — Algebra/Geometriya shablon bo'yicha, foizda."""
-    reset_database()
-    register_teacher()
-    key = [{"number": n, "question_type": "single", "option_count": 4, "correct": "A"} for n in range(1, 46)]
-    created = create_test(key_questions=key)
-    answers = {str(n): "A" for n in range(1, 24)}  # faqat 1-23 (hammasi Algebra) to'g'ri
-    started = client.post(f"/api/tests/{created['code']}/start", json={}, headers=as_user(901)).json()
-    client.post(f"/api/attempts/{started['attempt_id']}/finish", json={"answers": answers}, headers=as_user(901))
-
-    results = client.get(f"/api/teacher/tests/{created['id']}/results", headers=as_user(555)).json()
-    assert results["section_names"] == ["Algebra", "Geometriya"], results["section_names"]
-    row = results["rows"][0]
-    assert row["sections"] == {"Algebra": round(23 / 31 * 100, 1), "Geometriya": 0.0}, row["sections"]
-
-    # Pasporti yo'q fan yoki savollar soni boshqa bo'lsa — shablon qo'llanmaydi
-    other = create_test(subject="Informatika", key_questions=key)
-    assert client.get(f"/api/teacher/tests/{other['id']}/results", headers=as_user(555)).json()["section_names"] == []
-    short = create_test(subject="Fizika", key_questions=key[:30])
-    assert client.get(f"/api/teacher/tests/{short['id']}/results", headers=as_user(555)).json()["section_names"] == []
+    assert results["section_names"] == [] and results["rows"][0]["sections"] == {}, results["section_names"]
+    for url in ("pdf", "certificates", f"certificates?attempt_id={results['rows'][0]['attempt_id']}"):
+        pdf = client.get(f"/api/teacher/tests/{created['id']}/{url}", headers=as_user(555))
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF"), url
 
 
 def test_pdf_hisobot_kirill_ismlar_va_yopilgan_test():
@@ -4869,11 +4834,10 @@ def test_yozma_ish_har_bandi_kalitga_solishtiriladi():
     full, one, none = rows["Dev 7101"], rows["Dev 7102"], rows["Dev 7103"]
     assert full["ball"] > one["ball"] > none["ball"], (full["ball"], one["ball"], none["ball"])
     assert full["correct"] == 1 and one["correct"] == 0  # foizda: savol butun to'g'ri bo'lsagina
-    assert full["sections"]["Umumiy kimyo"] > one["sections"]["Umumiy kimyo"] > 0  # bo'limda — qisman
 
 
 def test_har_fan_milliy_sertifikat_pasporti_boyicha_ishlaydi():
-    """Har bir fan: bo'limlar shablondan, natija/PDF/sertifikat bo'limlar bilan, klaviatura fanga mos."""
+    """Har bir fan: natija/PDF/sertifikat chiqadi, bo'limlar faqat DTM testida (fanlar), klaviatura fanga mos."""
     from backend.subjects import SUBJECTS
 
     reset_database()
@@ -4896,10 +4860,10 @@ def test_har_fan_milliy_sertifikat_pasporti_boyicha_ishlaydi():
             restore()
 
         results = client.get(f"/api/teacher/tests/{created['id']}/results", headers=as_user(555)).json()
-        assert results["section_names"] == [name for name, _ in config["sections"]], (subject, results["section_names"])
+        blocks = [name for name, _ in config["sections"]] if subject == "DTM testi" else []
+        assert results["section_names"] == blocks, (subject, results["section_names"])
         row = results["rows"][0]
-        assert set(row["sections"]) == set(results["section_names"]) and row["grade"], (subject, row)
-        assert sum(1 for value in row["sections"].values() if value > 0) >= 1, (subject, row["sections"])
+        assert set(row["sections"]) == set(blocks) and row["grade"], (subject, row)
 
         for url in (f"/api/teacher/tests/{created['id']}/pdf", f"/api/teacher/tests/{created['id']}/certificates"):
             pdf = client.get(url, headers=as_user(555))
@@ -4912,11 +4876,6 @@ def test_har_fan_milliy_sertifikat_pasporti_boyicha_ishlaydi():
 
         questions = client.get(f"/api/teacher/tests/{created['id']}/questions", headers=as_user(555)).json()
         assert questions["keyboard"] == expected_keyboard[subject], subject
-
-    # Ko'p bo'limni qo'lda ham saqlash mumkin (Fizikada 6 ta)
-    saved = client.put(f"/api/teacher/tests/{created['id']}/sections", headers=as_user(555),
-                       json={"text": "\n".join(f"{name}: {n}-{n + 4}" for name, n in zip("ABCDEF", range(1, 31, 5)))})
-    assert saved.status_code == 200 and len(saved.json()["sections"]) == 6, saved.text
 
 
 def test_sahifada_fanlar_pasporti_bor():

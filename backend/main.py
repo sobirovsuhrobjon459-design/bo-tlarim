@@ -2585,18 +2585,15 @@ def parse_sections(text: str) -> list[dict]:
     return sections
 
 
-def _default_sections(test: Test) -> list[dict]:
-    """
-    O'qituvchi bo'limlarni belgilamagan bo'lsa — fanning Milliy sertifikat
-    bo'limlari (backend/subjects.py), test tuzilishi shablonga mos kelsa.
-    """
-    return default_sections(test.subject, _question_count(test))
-
-
 def _test_sections(test: Test) -> list[dict]:
-    # "" — hali belgilanmagan (shablon ishlaydi), "[]" — o'qituvchi ataylab "Bo'limsiz" tanlagan
+    """
+    DTM testining fan bloklari ("Fizika": 31–60): titul, kalit, DTM bali va sertifikat shunga tayanadi.
+    Boshqa testlarda bo'limlar yo'q (olib tashlangan) — bazada eskidan saqlangani ham hisobga olinmaydi.
+    """
+    if test.test_type != "dtm" and not score_weights(test.subject, _question_count(test)):
+        return []
     if not test.sections:
-        return _default_sections(test)
+        return default_sections(test.subject, _question_count(test))
     try:
         return json.loads(test.sections)
     except ValueError:
@@ -2671,7 +2668,7 @@ def build_rasch_report(db: Session, test: Test) -> dict:
         for test_score, essay in zip(test_scores, essay_balls)
     ]
 
-    # Bo'limlar (Algebra / Geometriya ...): har savol qaysi bo'limda
+    # DTM fan bloklari: har savol qaysi fanda (boshqa testlarda bo'sh)
     sections = _test_sections(test)
     section_names = [section["name"] for section in sections]
     item_section: list[str | None] = []
@@ -2687,7 +2684,7 @@ def build_rasch_report(db: Session, test: Test) -> dict:
         section_names = []
 
     def split_sections(row_matrix: list[int]) -> dict:
-        """Har bo'lim bo'yicha to'g'ri yechilgan savollar foizi (Algebra 60%, Geometriya 35% ...)."""
+        """Har bo'lim bo'yicha to'g'ri yechilgan savollar foizi (Fizika 60%, Matematika 35% ...)."""
         result = {}
         for name in section_names:
             in_section = [solved for solved, sec in zip(row_matrix, item_section) if sec == name]
@@ -13788,10 +13785,6 @@ def test_results(test_id: int, teacher: Teacher = Depends(get_current_teacher), 
         # Savollar tahlili: to'g'ri yechganlar ulushi, qiyinlik, modelga mosligi, ajratish kuchi
         "items": report["items"],
         "analysis_min": report["analysis_min"],
-        "sections_text": sections_text(_test_sections(test)),
-        "sections": _test_sections(test),
-        # Bo'limlarni tugmachalar bilan belgilash uchun savol raqamlari (a/b qismlar — bitta raqam)
-        "question_numbers": sorted({number for number in (_item_number(label) for _, label in _rasch_items(test)) if number}),
         "rows": [{**row, **splits[row["attempt_id"]]} for row in report["rows"]],
         "pending": [
             {"name": name}
@@ -14013,7 +14006,7 @@ def _draw_certificate_page(pdf, test: Test, teacher: Teacher, row: dict, section
     elif section_names:
         pdf.setFillColor(CERTIFICATE_INK)
         pdf.setFont(REPORT_FONT_BOLD, 10.5)
-        pdf.drawString(left, y, "Bo'limlar bo'yicha test sinovi natijalari:")
+        pdf.drawString(left, y, "Fanlar bo'yicha test sinovi natijalari:")
         pdf.setFont(REPORT_FONT, 10.5)
         for name in section_names:
             y -= 20
@@ -14168,8 +14161,10 @@ def send_certificates_to_students(test_id: int, teacher: Teacher = Depends(get_c
 
 @app.put("/api/teacher/tests/{test_id}/sections")
 def set_test_sections(test_id: int, body: SectionsIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
-    """O'qituvchi savollarni bo'limlarga ajratadi (Algebra: 1-20 ...). Bo'sh matn — bo'limsiz."""
+    """DTM testining fan bloklari (Fizika: 31-60 ...). Boshqa testlarda bo'limlar yo'q."""
     test = _get_own_test(db, teacher, test_id)
+    if test.test_type != "dtm" and not score_weights(test.subject, _question_count(test)):
+        raise HTTPException(status_code=422, detail="Fan bloklari faqat DTM testida bo'ladi")
     try:
         sections = parse_sections(body.text)
     except ValueError as error:
