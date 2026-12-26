@@ -845,6 +845,8 @@ class PupilSession(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("pupil_accounts.id"), index=True)
+    # Kabinet qaysi Chittak hisobidan ochilgan (hisobsiz kirilgan bo'lsa — bo'sh): hisob o'chsa, seans ham yopiladi
+    user_id: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     last_seen_at: Mapped[datetime | None] = mapped_column(default=None)
     revoked_at: Mapped[datetime | None] = mapped_column(default=None)

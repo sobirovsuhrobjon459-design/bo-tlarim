@@ -83,6 +83,7 @@ from .student_import import names_from_rows, parse_student_file, rows_from_text
 from .auth import (
     InitDataError,
     app_session_hash,
+    find_current_user_id,
     validate_init_data,
     ensure_school_teacher,
     get_current_admin,
@@ -395,6 +396,7 @@ def _add_missing_columns() -> None:
             "media_file_id": "VARCHAR(300)", "media_kind": "VARCHAR(10)", "media_mime": "VARCHAR(100)",
             "media_name": "VARCHAR(200)", "media_size": "INTEGER", "glossary": "TEXT",
         },
+        "pupil_sessions": {"user_id": "INTEGER"},
         "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "fee_due_day": "INTEGER", "kind": "VARCHAR(10) DEFAULT 'school'",
                             "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP",
@@ -10608,6 +10610,10 @@ def account_delete_info(user: User = Depends(get_current_user), db: Session = De
         "credits": teacher.credits if teacher else 0,
         "subscription_active": _subscription_active(teacher) if teacher else False,
         "schools": [member.school.name for member in _all_memberships(db, user)],
+        "pupil_cabinets": db.scalar(
+            select(func.count()).select_from(PupilSession)
+            .where(PupilSession.user_id == user.id, PupilSession.revoked_at.is_(None))
+        ),
     }
 
 
@@ -10642,6 +10648,13 @@ def delete_my_account(body: AccountDeleteIn, user: User = Depends(get_current_us
         member.phone = member.passport = None
         member.birth_date = None
     db.execute(delete(AiReview).where(AiReview.user_id == user.id))
+    # O'quvchi kabinetiga ulangan Telegram ham uziladi — eski maktabdan eslatma kelmasin
+    db.execute(delete(PupilTelegram).where(PupilTelegram.tg_id == old_tg_id))
+    # Shu hisobdan ochilgan o'quvchi kabinetlari hamma qurilmada yopiladi
+    db.execute(
+        update(PupilSession).where(PupilSession.user_id == user.id, PupilSession.revoked_at.is_(None)).values(revoked_at=now),
+        execution_options={"synchronize_session": False},
+    )
     db.execute(
         update(AppSession).where(AppSession.user_id == user.id, AppSession.revoked_at.is_(None)).values(revoked_at=now),
         execution_options={"synchronize_session": False},
@@ -22298,7 +22311,8 @@ def pupil_school_search(q: str = "", db: Session = Depends(get_db)):
 
 
 @app.post("/api/pupil/login")
-def pupil_login(body: PupilLoginIn, request: Request, db: Session = Depends(get_db)):
+def pupil_login(body: PupilLoginIn, request: Request, user_id: int | None = Depends(find_current_user_id),
+                db: Session = Depends(get_db)):
     ip, now = _client_ip(request), time.monotonic()
     recent = [moment for moment in _pupil_ip_failures.get(ip, []) if now - moment < PUPIL_LOCK_MINUTES * 60]
     _pupil_ip_failures[ip] = recent
@@ -22326,7 +22340,8 @@ def pupil_login(body: PupilLoginIn, request: Request, db: Session = Depends(get_
         raise HTTPException(status_code=403, detail="Siz maktab ro'yxatida yo'qsiz — kuratoringizga murojaat qiling")
 
     token = secrets.token_urlsafe(32)
-    db.add(PupilSession(token_hash=_pupil_token_hash(token), account_id=account.id, last_seen_at=utcnow()))
+    db.add(PupilSession(token_hash=_pupil_token_hash(token), account_id=account.id, user_id=user_id,
+                        last_seen_at=utcnow()))
     account.failures = 0
     account.locked_until = None
     account.last_login_at = utcnow()

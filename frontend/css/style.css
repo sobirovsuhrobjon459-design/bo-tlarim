@@ -1528,6 +1528,13 @@ textarea,
   font-size: 15px;
 }
 
+/* Belgi, nom va ✓ nishoni bitta qatorda (pick-title ustun bo'lgani uchun alohida o'raladi) */
+.pick-item .pick-name,
+.pick-item .pick-name .verified-badge {
+  color: inherit;
+  font-size: inherit;
+}
+
 .pick-item .pick-title small {
   color: var(--color-text-muted);
   font-size: 12.5px;
@@ -4190,7 +4197,7 @@ html.guide-open body {
   bottom: -8px;
 }
 
-/* Chittak qushi bulutcha burchagida */
+/* Chittak qushi bulutcha burchagida. splash-bird.png faqat to'q fon uchun (to'q joylari shaffof) — bu yerda asl logo */
 .guide-avatar {
   position: absolute;
   left: 14px;
@@ -4202,14 +4209,14 @@ html.guide-open body {
   overflow: hidden;
   border: 3px solid var(--color-surface);
   border-radius: 50%;
-  background: #e9f9dc;
+  background: #f3f8f3;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.15);
 }
 
 .guide-avatar img {
   display: block;
-  width: 50px;
-  margin-top: 6px;
+  width: 100%;
+  height: 100%;
 }
 
 .guide-step {
@@ -4246,11 +4253,6 @@ html.guide-open body {
   width: 72px;
   height: 72px;
   margin-left: -36px;
-}
-
-.guide-tip.is-center .guide-avatar img {
-  width: 62px;
-  margin-top: 8px;
 }
 
 .guide-tip.is-center .guide-title {

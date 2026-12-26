@@ -9324,13 +9324,13 @@ function schoolListHtml(schools, emptyText) {
         .map((school, index) =>
           school.is_mine
             ? `<button type="button" class="pick-item" data-school-index="${index}">
-                 <span class="pick-title">🏫 ${escapeHtml(school.name)}${badge(school)}
+                 <span class="pick-title"><span class="pick-name">🏫 ${escapeHtml(school.name)}${badge(school)}</span>
                    <small>📍 ${escapeHtml(school.district)} · 👑 sizning maktabingiz</small>
                  </span>
                  <span>›</span>
                </button>`
             : `<div class="pick-item" style="cursor:default">
-                 <span class="pick-title">🏫 ${escapeHtml(school.name)}${badge(school)}
+                 <span class="pick-title"><span class="pick-name">🏫 ${escapeHtml(school.name)}${badge(school)}</span>
                    <small>📍 ${escapeHtml(school.district)}</small>
                  </span>
                </div>`
@@ -11134,6 +11134,24 @@ function setPupilSession(value) {
   }
 }
 
+// Hisob o'chirilganda: shu qurilmadagi o'quvchi kabinetlari ham yopiladi — aks holda eski maktab
+// bosh sahifadagi «Mening maktabim»da qolardi. So'rovda Telegram ma'lumoti yo'q — yangi hisob ochilmaydi.
+function forgetAllPupils() {
+  const tokens = new Set(pupilChildren().map((child) => child.token));
+  if (pupilSession) tokens.add(pupilSession);
+  tokens.forEach((token) => {
+    fetch("/api/pupil/logout", { method: "POST", headers: { "X-Pupil-Session": token }, keepalive: true }).catch(() => {});
+  });
+  setPupilSession("");
+  pupilAddingChild = false;
+  try {
+    localStorage.removeItem(PUPIL_CHILDREN_KEY);
+    localStorage.removeItem(PUPIL_SCHOOL_KEY);
+  } catch (_) {
+    /* xotira yopiq */
+  }
+}
+
 /* --- 💳 Online to'lov (ota-ona): oylarni tanlaydi → maktabning o'z Payme/Click kassasi sahifasi --- */
 const PAY_PROVIDER_LABELS = { payme: "Payme", click: "Click" };
 
@@ -11208,6 +11226,8 @@ function openPupilPaySheet(pay) {
 
 async function pupilApi(path, { method = "GET", body } = {}) {
   const headers = { "X-Pupil-Session": pupilSession };
+  // Kirishda server kabinet qaysi hisobdan ochilganini yozib qo'yadi (hisob o'chsa, u ham yopiladi)
+  if (path === "/api/pupil/login") Object.assign(headers, authHeaders());
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") headers["X-Request-Id"] = newRequestId();
   const send = () => fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -30455,7 +30475,7 @@ async function guideShowStep(instant) {
   const nextText = step.hello ? "Boshladik" : isLast ? (step.done ? "Ishni boshlash" : "Tushunarli") : "Keyingi";
   state.tip.className = `guide-tip${step.el ? "" : " is-center"}${instant ? " is-on" : ""}`;
   state.tip.innerHTML = `
-    <div class="guide-avatar"><img src="/img/splash-bird.png" alt=""></div>
+    <div class="guide-avatar"><img src="/img/guide-bird.png" alt=""></div>
     ${stepNo ? `<div class="guide-step">${stepNo} / ${pointSteps.length}</div>` : ""}
     <div class="guide-title">${escapeHtml(step.title)}</div>
     <div class="guide-body">${escapeHtml(step.text)}</div>
@@ -31026,6 +31046,9 @@ async function renderDeleteAccount() {
         ]
       : []),
     ...(info.schools.length ? [`${info.schools.map(escapeHtml).join(", ")} dagi a'zoligingiz`] : []),
+    ...(info.pupil_cabinets || pupilChildren().length
+      ? ["shu hisobdan ochilgan o'quvchi kabinetlariga kirish (maktab ro'yxatida qolasiz)"]
+      : []),
     "barcha qurilmalardagi kirishlar",
   ];
 
@@ -31065,6 +31088,7 @@ async function renderDeleteAccount() {
       if (!(await askConfirm("Hisobingiz butunlay o'chiriladi. Haqiqatan ham davom etasizmi?", { yes: "Ha, o'chirish", no: "Bekor qilish" }))) return;
       await api("/api/me/delete", { method: "POST", body: { confirm: input.value } });
       setAppSession("");
+      forgetAllPupils();
       homeSnapshot = null;
       homeData = null;
       pageDataCache.clear();

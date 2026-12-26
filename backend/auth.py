@@ -195,6 +195,33 @@ def get_current_user(
     return user
 
 
+def find_current_user_id(
+    x_init_data: str = Header(default=""),
+    x_dev_user: str = Header(default=""),
+    x_app_session: str = Header(default=""),
+    db: Session = Depends(get_db),
+) -> int | None:
+    """So'rov qaysi hisobdan kelgani; hisob bo'lmasa — None (xato bermaydi, yangi hisob ham ochmaydi)."""
+
+    if x_init_data:
+        try:
+            tg_id = validate_init_data(x_init_data)["id"]
+        except InitDataError:
+            return None
+    elif x_app_session:
+        session = db.scalar(
+            select(AppSession).where(AppSession.token_hash == app_session_hash(x_app_session), AppSession.revoked_at.is_(None))
+        )
+        if not session or utcnow() - (session.last_seen_at or session.created_at) > APP_SESSION_IDLE_LIMIT:
+            return None
+        return session.user_id
+    elif DEV_MODE and x_dev_user.isdigit():
+        tg_id = int(x_dev_user)
+    else:
+        return None
+    return db.scalar(select(User.id).where(User.tg_id == tg_id))
+
+
 def ensure_school_teacher(db: Session, user: User) -> Teacher | None:
     """
     Ta'lim muassasasi a'zosi (havola yoki kod orqali qo'shilgan o'qituvchi, maktab egasi) Test
