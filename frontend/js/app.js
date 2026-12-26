@@ -24420,7 +24420,7 @@ function renderNewTestForm(testType, draft = {}) {
         </span>
       </label>
       <div id="channel-input-wrapper" style="display:${draft.channel ? "block" : "none"};margin-top:14px">
-        <input class="input" id="field-channel" placeholder="@kanalingiz yoki -100… (guruh ID)" value="${escapeHtml(draft.channel || "")}" style="margin:0" />
+        <input class="input" id="field-channel" placeholder="@kanal_manzili" value="${escapeHtml(draft.channel || "")}" style="margin:0" />
         <p class="subtitle" style="margin:8px 0 0">
           Avval botni u yerga <b>administrator</b> qilib qo'shing, aks holda test saqlanmaydi.
         </p>
