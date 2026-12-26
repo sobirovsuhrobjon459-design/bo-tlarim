@@ -17520,6 +17520,17 @@ def _attendance_counts(attendance: Attendance) -> dict[str, int]:
     return counts
 
 
+def _attendance_brief(attendance: Attendance, counts: dict[str, int]) -> dict:
+    return {
+        "id": attendance.id,
+        "subject": attendance.subject,
+        "lesson_start": attendance.lesson_start,
+        "lesson_end": attendance.lesson_end,
+        "taken_at": attendance.taken_at,
+        "counts": counts,
+    }
+
+
 def _attendance_view(attendance: Attendance) -> dict:
     return {
         "id": attendance.id,
@@ -17700,18 +17711,21 @@ def _class_view(db: Session, school_class: SchoolClass, with_details: bool = Fal
         } if recent else {}
         view["attendances"] = [
             {
-                "id": item.id,
-                "subject": item.subject,
-                "lesson_start": item.lesson_start,
-                "lesson_end": item.lesson_end,
-                "taken_at": item.taken_at,
+                **_attendance_brief(item, _attendance_counts(item)),
                 "updated_at": item.updated_at,
-                "counts": _attendance_counts(item),
                 "teacher_name": takers.get(item.teacher_user_id, ""),
                 "can_edit": bool(member and (item.teacher_user_id == member.user_id or _is_director(member))),
             }
             for item in recent
         ]
+        # Davomat tabi: bugungi darslar jadvaldan, qaysi birida davomat olingani bilan
+        view["today_lessons"] = []
+        if member:
+            local_now = utcnow() + TASHKENT_OFFSET
+            day_start = datetime(local_now.year, local_now.month, local_now.day) - TASHKENT_OFFSET
+            today_attendance = db.scalars(select(Attendance).where(
+                Attendance.class_id == school_class.id, Attendance.deleted_at.is_(None), Attendance.taken_at >= day_start)).all()
+            view["today_lessons"] = _today_lessons(db, member, member.user, [school_class], local_now, today_attendance)
     return view
 
 
@@ -18645,6 +18659,39 @@ def remove_student(class_id: int, student_id: int, body: StudentRemoveIn | None 
     _assign_student_codes(db, school_class.school_id)  # ID'si bo'shaydi
     db.refresh(school_class)
     return _class_view(db, school_class, with_details=True, member=_member_in_school(db, user, school_class.school_id))
+
+
+@app.get("/api/classes/{class_id}/attendance")
+def class_attendance_month(class_id: int, month: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Davomat kalendari: sinfning bir oylik davomatlari (Toshkent vaqti) va birinchi davomat olingan oy."""
+
+    school_class, member = _school_class(db, user, class_id)
+    try:
+        start = datetime.strptime(month, "%Y-%m")
+        end = (start + timedelta(days=32)).replace(day=1)
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Oy noto'g'ri — masalan: 2026-12") from None
+    conditions = [Attendance.class_id == school_class.id, Attendance.deleted_at.is_(None)]
+    scope = _attendance_filter(school_class, member)
+    if scope is not None:
+        conditions.append(scope)
+    first = db.scalar(select(func.min(Attendance.taken_at)).where(*conditions))
+    items = db.scalars(select(Attendance).where(
+        *conditions, Attendance.taken_at >= start - TASHKENT_OFFSET, Attendance.taken_at < end - TASHKENT_OFFSET
+    ).order_by(Attendance.taken_at.desc())).all()
+    counts = {item.id: {status: 0 for status in ATTENDANCE_LABELS} for item in items}
+    if items:
+        for attendance_id, status, count in db.execute(
+            select(AttendanceMark.attendance_id, AttendanceMark.status, func.count())
+            .where(AttendanceMark.attendance_id.in_(list(counts)))
+            .group_by(AttendanceMark.attendance_id, AttendanceMark.status)
+        ):
+            counts[attendance_id][status] = count
+    return {
+        "month": start.strftime("%Y-%m"),
+        "first_month": (first + TASHKENT_OFFSET).strftime("%Y-%m") if first else None,
+        "items": [_attendance_brief(item, counts[item.id]) for item in items],
+    }
 
 
 @app.post("/api/classes/{class_id}/attendance")

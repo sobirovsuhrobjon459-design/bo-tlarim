@@ -4158,7 +4158,7 @@ function renderSchoolFolder() {
 
 /* ---------- Sinflar va davomat ---------- */
 
-// Davomat holatlari: bosilganda shu tartibda almashadi
+// Davomat holatlari
 const ATTENDANCE_STATES = [
   { id: "present", label: "Bor", icon: "✅" },
   { id: "absent", label: "Yo'q", icon: "❌" },
@@ -4166,11 +4166,6 @@ const ATTENDANCE_STATES = [
   { id: "late", label: "Kechikdi", icon: "⏰" },
 ];
 const ATTENDANCE_STATE_BY_ID = Object.fromEntries(ATTENDANCE_STATES.map((state) => [state.id, state]));
-
-function nextAttendanceState(current) {
-  const index = ATTENDANCE_STATES.findIndex((state) => state.id === current);
-  return ATTENDANCE_STATES[(index + 1) % ATTENDANCE_STATES.length].id;
-}
 
 // Davomat tugmalaridagi belgilar: bor ✓, yo'q ✕, sababli S, kechikdi — soat
 const ATTENDANCE_PICK_MARKS = {
@@ -4180,13 +4175,42 @@ const ATTENDANCE_PICK_MARKS = {
   late: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></svg>`,
 };
 
-// Davomat sonlari: har holat o'z rangli blokida — katta raqam, ostida nomi
-function attendanceCountsHtml(counts) {
+// Davomat sahifalarining sarlavhasi: nomi va ostida qisqa izoh
+function attendanceHeader(title, note, action) {
   return `
-    <div class="att-counts">
-      ${ATTENDANCE_STATES.map(
-        (state) => `<span class="att-count ${state.id}"><b>${counts[state.id] || 0}</b>${state.label.toLowerCase()}</span>`
-      ).join("")}
+    <div class="page-header cls-head">
+      <button class="back-button" type="button" data-action="${action}" aria-label="Orqaga" style="margin:0">←</button>
+      <div class="cls-title"><h2>${escapeHtml(title)}</h2><small>${escapeHtml(note)}</small></div>
+    </div>`;
+}
+
+// Kechikkan ham darsda bo'lgan hisoblanadi
+function attendanceTotals(counts) {
+  const total = ATTENDANCE_STATES.reduce((sum, state) => sum + (counts[state.id] || 0), 0);
+  return { total, came: (counts.present || 0) + (counts.late || 0) };
+}
+
+// Ulushlar chizig'i: yashil — bor, ko'k — kechikdi, sariq — sababli, qizil — yo'q
+function attendanceBar(counts) {
+  const states = ["present", "late", "excused", "absent"].filter((id) => counts[id]);
+  const text = states.map((id) => `${counts[id]} ${ATTENDANCE_STATE_BY_ID[id].label.toLowerCase()}`).join(", ");
+  return `<span class="att-stack" role="img" aria-label="${text}">${states
+    .map((id) => `<i class="is-${id}" style="flex:${counts[id]}"></i>`)
+    .join("")}</span>`;
+}
+
+// Bitta davomatning xulosasi: nechtadan nechtasi keldi, ulushlar chizig'i va izohi
+function attendanceSummaryHtml(attendance) {
+  const { counts } = attendance;
+  const { total, came } = attendanceTotals(counts);
+  const order = ["present", "late", "excused", "absent"];
+  return `
+    <div class="atd-summary">
+      <p class="atd-total"><b>${came}</b> / ${total} o'quvchi keldi<span>${total ? Math.round((came / total) * 100) : 0}%</span></p>
+      ${attendanceBar(counts)}
+      <div class="att-legend">${order
+        .map((id) => `<span><i class="is-${id}"></i>${ATTENDANCE_STATE_BY_ID[id].label} <b>${counts[id] || 0}</b></span>`)
+        .join("")}</div>
     </div>`;
 }
 
@@ -5010,72 +5034,206 @@ function timeLabel(isoString) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-// Davomat tarixi — fan bo'yicha filtr (sinf id → tanlangan fan)
-const attendanceSubjectFilter = new Map();
+// Davomat kalendari: qaysi sinf, oy, kun va fan ochiq turgani; oylar eslab qolinadi (qayta ochilganda darhol chiqadi)
+let attendanceCalendar = { classId: null, month: "", day: "", subject: null };
+const attendanceMonthCache = new Map();
+
+const attendanceMonthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+const attendanceDayKey = (date) => `${attendanceMonthKey(date)}-${String(date.getDate()).padStart(2, "0")}`;
+
+// Davomat qatori: chapda dars vaqti, o'rtada fan va ulushlar chizig'i, o'ngda nechtadan nechtasi kelgani
+function attendanceRowHtml(item) {
+  const { total, came } = attendanceTotals(item.counts);
+  return `
+    <button type="button" class="cls-row atd-row" data-attendance-id="${item.id}">
+      <span class="atd-time"><b>${item.lesson_start || timeLabel(item.taken_at)}</b>${item.lesson_end ? `<small>${item.lesson_end}</small>` : ""}</span>
+      <span class="cls-who">
+        <b>${escapeHtml(item.subject || "Dars")}</b>
+        ${attendanceBar(item.counts)}
+      </span>
+      <span class="cls-score"><b>${came}/${total}</b><small>keldi</small></span>
+    </button>`;
+}
+
+/*
+  Oylik kalendar: yashil — hamma keldi, sariq — kelmaganlar bor, qizil — to'rtdan biridan ko'pi kelmagan.
+  Bir necha dars bo'lsa, eng ko'p kelmagani olinadi. Kun bosilsa — o'sha kungi darslar.
+*/
+function mountAttendanceCalendar(schoolClass) {
+  const host = document.getElementById("attendance-calendar");
+  if (!host) return;
+  const thisMonth = attendanceMonthKey(new Date());
+  const todayKey = attendanceDayKey(new Date());
+  if (attendanceCalendar.classId !== schoolClass.id) {
+    attendanceCalendar = { classId: schoolClass.id, month: attendanceMonthKey(parseUtc(schoolClass.attendances[0].taken_at)), day: "", subject: null };
+  }
+  const state = attendanceCalendar;
+  const cacheKey = () => `${schoolClass.id}:${state.month}`;
+  const missing = (item) => {
+    const { total, came } = attendanceTotals(item.counts);
+    return { count: total - came, share: total ? (total - came) / total : 0 };
+  };
+
+  const draw = () => {
+    const data = attendanceMonthCache.get(cacheKey());
+    const all = data?.items || schoolClass.attendances.filter((item) => attendanceMonthKey(parseUtc(item.taken_at)) === state.month);
+    const firstMonth = data?.first_month || state.month;
+    const subjects = [...new Set([...all.map((item) => item.subject || ""), ...(state.subject === null ? [] : [state.subject])])].sort();
+    const items = state.subject === null ? all : all.filter((item) => (item.subject || "") === state.subject);
+    const byDay = new Map();
+    items.forEach((item) => {
+      const key = attendanceDayKey(parseUtc(item.taken_at));
+      byDay.set(key, [...(byDay.get(key) || []), item]);
+    });
+    // Bugungi darslar tepadagi kartada turadi — oldindan undan oldingi oxirgi kun ochiladi
+    if (!byDay.has(state.day)) state.day = [...byDay.keys()].filter((key) => key !== todayKey).sort().pop() || "";
+
+    const [year, month] = state.month.split("-").map(Number);
+    const lead = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+    const cells = Array.from({ length: lead }, () => "<span></span>");
+    for (let day = 1; day <= new Date(year, month, 0).getDate(); day += 1) {
+      const key = `${state.month}-${String(day).padStart(2, "0")}`;
+      const dayItems = byDay.get(key) || [];
+      const worst = dayItems.map(missing).sort((a, b) => b.share - a.share)[0];
+      const tone = !worst ? "" : !worst.count ? "is-full" : worst.share > 0.25 ? "is-low" : "is-some";
+      cells.push(`
+        <button type="button" class="atd-day ${tone}${key === todayKey ? " is-today" : ""}" data-calendar-day="${key}" ${dayItems.length ? "" : "disabled"}
+                aria-pressed="${key === state.day}" aria-label="${day}-${DUE_MONTHS[month - 1]}${worst ? `: ${dayItems.length} ta dars, ${worst.count ? `${worst.count} kishi kelmagan` : "hamma keldi"}` : ""}">
+          <b>${day}</b>
+        </button>`);
+    }
+    const chosenDate = state.day ? new Date(`${state.day}T00:00:00`) : null;
+    const dayItems = (byDay.get(state.day) || []).slice().sort((a, b) => (a.lesson_start || timeLabel(a.taken_at)).localeCompare(b.lesson_start || timeLabel(b.taken_at)));
+
+    host.innerHTML = `
+      <div class="atd-history-head">
+        <h3>Davomat tarixi</h3>
+        ${
+          subjects.length > 1 || state.subject !== null
+            ? `<select id="attendance-filter" aria-label="Fan bo'yicha ko'rish">
+                 <option value="__all">Hamma fanlar</option>
+                 ${subjects.map((subject) => `<option value="${escapeHtml(subject)}" ${state.subject === subject ? "selected" : ""}>${escapeHtml(subject || "Fansiz")}</option>`).join("")}
+               </select>`
+            : ""
+        }
+      </div>
+      <div class="atd-calendar">
+        <div class="atd-month">
+          <button type="button" data-calendar-step="-1" aria-label="Oldingi oy" ${state.month <= firstMonth ? "disabled" : ""}>‹</button>
+          <b aria-live="polite">${DUE_MONTHS[month - 1].replace(/^./, (letter) => letter.toUpperCase())} ${year}</b>
+          <button type="button" data-calendar-step="1" aria-label="Keyingi oy" ${state.month >= thisMonth ? "disabled" : ""}>›</button>
+        </div>
+        <div class="atd-grid">${WEEKDAY_SHORT.map((name) => `<span class="atd-weekday">${name}</span>`).join("")}${cells.join("")}</div>
+        <div class="atd-calendar-legend">
+          <span><i class="is-full"></i>Hamma keldi</span><span><i class="is-some"></i>Kelmaganlar bor</span><span><i class="is-low"></i>Ko'pi kelmagan</span>
+        </div>
+        ${items.length ? "" : `<p class="atd-calendar-empty">Bu oyda davomat olinmagan</p>`}
+      </div>
+      ${
+        dayItems.length
+          ? `<h3 class="cls-group">${chosenDate.getDate()}-${DUE_MONTHS[chosenDate.getMonth()]}, ${WEEKDAY_NAMES[(chosenDate.getDay() + 6) % 7].toLowerCase()}</h3>
+             <div class="cls-list">${dayItems.map(attendanceRowHtml).join("")}</div>`
+          : ""
+      }`;
+  };
+
+  const load = async () => {
+    const key = cacheKey();
+    try {
+      const data = await api(`/api/classes/${schoolClass.id}/attendance?month=${state.month}`);
+      attendanceMonthCache.set(key, data);
+      if (host.isConnected && attendanceCalendar === state && key === cacheKey()) draw();
+    } catch (error) {
+      if (host.isConnected && !attendanceMonthCache.has(key)) showToast(error.message);
+    }
+  };
+
+  host.addEventListener("click", (event) => {
+    const step = event.target.closest("[data-calendar-step]");
+    const day = event.target.closest("[data-calendar-day]");
+    const row = event.target.closest("[data-attendance-id]");
+    if (step) {
+      const [year, month] = state.month.split("-").map(Number);
+      state.month = attendanceMonthKey(new Date(year, month - 1 + Number(step.dataset.calendarStep), 1));
+      state.day = "";
+      draw();
+      load();
+      host.querySelector(`[data-calendar-step="${step.dataset.calendarStep}"]`)?.focus({ preventScroll: true });
+    } else if (day) {
+      state.day = day.dataset.calendarDay;
+      telegram?.HapticFeedback?.selectionChanged?.();
+      draw();
+      host.querySelector(`[data-calendar-day="${state.day}"]`)?.focus({ preventScroll: true });
+    } else if (row) {
+      guarded(() => renderAttendanceDetail(Number(row.dataset.attendanceId), schoolClass))(event);
+    }
+  });
+  host.addEventListener("change", (event) => {
+    if (event.target.id !== "attendance-filter") return;
+    state.subject = event.target.value === "__all" ? null : event.target.value;
+    draw();
+  });
+  draw();
+  load();
+}
 
 function renderClassAttendanceTab(schoolClass) {
   currentClass = schoolClass;
-  // Bir nechta fan bo'lsa (kurator/rahbariyat ko'radi) — fan bo'yicha ajratib ko'rish
-  const subjects = [...new Set(schoolClass.attendances.map((item) => item.subject || ""))];
-  let chosen = attendanceSubjectFilter.get(schoolClass.id) ?? null;
-  if (chosen !== null && !subjects.includes(chosen)) chosen = null;
-  const visible = chosen === null ? schoolClass.attendances : schoolClass.attendances.filter((item) => (item.subject || "") === chosen);
-  const filterHtml =
-    subjects.length > 1
-      ? `<div class="subject-filter">
-           <button type="button" class="filter-chip${chosen === null ? " active" : ""}" data-subject-filter="__all">Hammasi</button>
-           ${subjects
-             .map(
-               (subject) =>
-                 `<button type="button" class="filter-chip${chosen === subject ? " active" : ""}" data-subject-filter="${escapeHtml(subject)}">${escapeHtml(subject || "Fansiz")}</button>`
-             )
-             .join("")}
-         </div>`
-      : "";
-
-  const groups = [];
-  visible.forEach((item) => {
-    const label = dayLabel(item.taken_at);
-    if (!groups.length || groups[groups.length - 1].label !== label) groups.push({ label, items: [] });
-    groups[groups.length - 1].items.push(item);
+  // Bugungi darslar jadvaldan: olingani — natijasi bilan, olinmagani — «Olish» tugmasi bilan
+  const todayItems = schoolClass.attendances.filter((item) => dayLabel(item.taken_at) === "Bugun");
+  // Avval vaqti aynan mosi, keyin (vaqti o'zgartirilgan bo'lsa) fani mosi; bitta davomat ikki darsda chiqmaydi
+  const lessons = (schoolClass.today_lessons || []).map((slot) => ({
+    slot,
+    taken: todayItems.find((item) => item.lesson_start === slot.start_time),
+  }));
+  lessons.filter((lesson) => !lesson.taken && lesson.slot.subject).forEach((lesson) => {
+    lesson.taken = todayItems.find(
+      (item) => item.subject === lesson.slot.subject && !lessons.some((other) => other.taken?.id === item.id)
+    );
   });
-
-  const historyHtml = groups.length
-    ? groups
-        .map(
-          (group) => `
-            <p class="section-label" style="margin-top:16px">${group.label.toUpperCase()}</p>
-            <div class="panel pick-list">
-              ${group.items
-                .map(
-                  (item) => `
-                    <button type="button" class="pick-item" data-attendance-id="${item.id}">
-                      <span class="pick-title">🕘 ${attendanceWhen(item)} · ${escapeHtml(lessonName(item.subject))}</span>
-                      <span>›</span>
-                    </button>`
-                )
-                .join("")}
-            </div>`
-        )
-        .join("")
-    : `<p class="subtitle" style="margin-top:14px">Hali davomat olinmagan. Birinchi davomatni oling!</p>`;
+  // Jadvaldan tashqari olingan bugungi davomatlar ham shu kartada
+  const extra = todayItems.filter((item) => !lessons.some((lesson) => lesson.taken?.id === item.id)).map((item) => ({ slot: null, taken: item }));
+  const today = [...lessons, ...extra];
+  const shownTime = ({ slot, taken }) => (taken ? taken.lesson_start || timeLabel(taken.taken_at) : slot.start_time);
+  today.sort((a, b) => shownTime(a).localeCompare(shownTime(b)));
+  const lessonHtml = ({ slot, taken }, index) => {
+    if (taken) return attendanceRowHtml(taken);
+    const note = [slot.state === "now" ? `<span class="atd-now">Hozir</span>` : "", slot.mine ? "" : escapeHtml(slot.teacher_name || "")].filter(Boolean).join(" ");
+    return `
+      <div class="cls-row atd-row atd-static">
+        <span class="atd-time"><b>${slot.start_time}</b><small>${slot.end_time}</small></span>
+        <span class="cls-who"><b>${escapeHtml(slot.subject || "Dars")}</b>${note ? `<small>${note}</small>` : ""}</span>
+        ${
+          slot.attendance_taken
+            ? `<span class="atd-taken">Olingan</span>`
+            : `<button type="button" class="atd-take${slot.state === "next" ? " is-later" : ""}" data-take-slot="${index}" aria-label="${escapeHtml(slot.subject || "Dars")}, ${slot.start_time}: davomat olish">Olish</button>`
+        }
+      </div>`;
+  };
+  const left = lessons.filter((lesson) => !lesson.taken && !lesson.slot.attendance_taken).length;
+  const now = new Date();
+  const todayNote = lessons.length
+    ? left ? `${lessons.length} ta darsdan ${lessons.length - left} tasida davomat olindi` : "Hamma darsda davomat olindi"
+    : todayItems.length ? `${todayItems.length} ta davomat olindi` : "Hali davomat olinmagan";
 
   showPage(`
     <div data-class-tab="attendance">
       ${classHeader(schoolClass)}
-      <button class="btn att-take-button" id="take-attendance-button">📋 ${
-        schoolClass.is_group
-          ? `${escapeHtml(lessonName(schoolClass.subject))} davomati`
-          : (currentSchool?.my_subjects || []).length === 1 ? `${escapeHtml(lessonName(currentSchool.my_subjects[0]))} davomati` : "Davomat olish"
-      }</button>
-      <p class="subtitle" style="margin:6px 0 0;text-align:center">👨‍🎓 ${schoolClass.students.length} ta o'quvchi · hamma oldindan "Bor"</p>
-      ${filterHtml}
-      ${historyHtml}
+      <section class="atd-today">
+        <div class="atd-today-head"><h3>Bugun, ${WEEKDAY_NAMES[(now.getDay() + 6) % 7].toLowerCase()}</h3><p>${todayNote}</p></div>
+        ${today.length ? `<div class="atd-lessons">${today.map(lessonHtml).join("")}</div>` : ""}
+        ${
+          lessons.length
+            ? `<button type="button" class="atd-add" id="take-attendance-button">+ Jadvalda yo'q dars uchun davomat</button>`
+            : `<button type="button" class="btn" id="take-attendance-button">Davomat olish</button>`
+        }
+      </section>
+      ${schoolClass.attendances.length ? `<section id="attendance-calendar"></section>` : ""}
     </div>
   `);
 
   wireClassTab(schoolClass, "attendance");
-  document.getElementById("take-attendance-button").addEventListener("click", () => {
+  const take = (slot = null) => {
     if (!schoolClass.students.length) {
       if (schoolClass.can_manage) {
         showToast("Avval sinfga o'quvchilarni qo'shing");
@@ -5086,18 +5244,16 @@ function renderClassAttendanceTab(schoolClass) {
       }
       return;
     }
-    renderAttendanceForm(schoolClass);
-  });
-  document.querySelectorAll("[data-attendance-id]").forEach((item) => {
+    renderAttendanceForm(schoolClass, null, slot);
+  };
+  document.getElementById("take-attendance-button").addEventListener("click", () => take());
+  document.querySelectorAll("[data-take-slot]").forEach((button) =>
+    button.addEventListener("click", () => take(today[Number(button.dataset.takeSlot)].slot))
+  );
+  document.querySelectorAll(".atd-today [data-attendance-id]").forEach((item) => {
     item.addEventListener("click", guarded(() => renderAttendanceDetail(Number(item.dataset.attendanceId), schoolClass)));
   });
-  document.querySelectorAll("[data-subject-filter]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const value = chip.dataset.subjectFilter;
-      attendanceSubjectFilter.set(schoolClass.id, value === "__all" ? null : value);
-      renderClassAttendanceTab(schoolClass);
-    });
-  });
+  mountAttendanceCalendar(schoolClass);
 }
 
 /* --- 👨‍🎓 O'quvchilar tabi --- */
@@ -8671,15 +8827,15 @@ function attendanceSubjectFieldHtml(current = "") {
   if (subjects.length <= 1 && (!current || subjects.includes(current))) {
     return `
       <input type="hidden" id="attendance-subject" value="${escapeHtml(chosen)}" />
-      <div class="lesson-chip">📚 ${escapeHtml(lessonName(chosen))}</div>`;
+      <p class="atd-subject"><span>Fan</span><b>${escapeHtml(chosen || "Ko'rsatilmagan")}</b></p>`;
   }
 
   const options = subjects.includes(chosen) ? subjects : [chosen, ...subjects];
   return `
-    <label class="field-label" for="attendance-subject">Qaysi dars?</label>
+    <p class="atd-subject"><label for="attendance-subject">Fan</label>
     <select id="attendance-subject">
-      ${options.map((subject) => `<option value="${escapeHtml(subject)}" ${subject === chosen ? "selected" : ""}>${escapeHtml(lessonName(subject))}</option>`).join("")}
-    </select>`;
+      ${options.map((subject) => `<option value="${escapeHtml(subject)}" ${subject === chosen ? "selected" : ""}>${escapeHtml(subject || "Fansiz")}</option>`).join("")}
+    </select></p>`;
 }
 
 // Yangi davomat uchun dars vaqti taklifi: hozirgi vaqt (5 daqiqaga
@@ -8694,11 +8850,10 @@ function defaultLessonTime() {
 }
 
 /*
-  Davomat oynasi. Yangi davomatda hamma oldindan "Bor"; tahrirda saqlangan
-  holatlar. O'quvchi qatori bosilganda holat almashadi:
-  Bor → Yo'q → Sababli → Kechikdi → Bor.
+  Davomat oynasi. Yangi davomatda hamma oldindan "Bor"; tahrirda saqlangan holatlar.
+  slot — jadvaldagi dars: fan va vaqt undan olinadi.
 */
-function renderAttendanceForm(schoolClass, existing = null) {
+function renderAttendanceForm(schoolClass, existing = null, slot = null) {
   const rows = existing
     ? existing.marks.map((mark) => ({ id: mark.student_id, name: mark.name, status: mark.status }))
     : schoolClass.students.map((student) => ({
@@ -8710,42 +8865,52 @@ function renderAttendanceForm(schoolClass, existing = null) {
 
   const counts = () =>
     rows.reduce((result, row) => ({ ...result, [row.status]: (result[row.status] || 0) + 1 }), {});
+  const saveNote = () => {
+    const { total, came } = attendanceTotals(counts());
+    return `<b>${came}/${total} keldi</b>`;
+  };
   const rowsHtml = () =>
     rows
       .map(
         (row, index) => `
-          <div class="att-row" data-row="${index}">
-            <span class="att-avatar">${initials(row.name)}</span>
-            <span class="att-name">${escapeHtml(row.name)}</span>
-            <span class="att-pick" role="radiogroup" aria-label="${escapeHtml(row.name)}">${ATTENDANCE_STATES.map(
-              (state) => `<button type="button" class="att-pick-btn ${state.id}${row.status === state.id ? " on" : ""}" data-status="${state.id}"
+          <div class="atd-mark is-${row.status}" data-row="${index}">
+            <span class="atd-name"><i>${index + 1}</i>${escapeHtml(row.name)}</span>
+            <span class="atd-pick" role="radiogroup" aria-label="${escapeHtml(row.name)}">${ATTENDANCE_STATES.map(
+              (state) => `<button type="button" class="is-${state.id}${row.status === state.id ? " on" : ""}" data-status="${state.id}"
                  role="radio" aria-checked="${row.status === state.id}" aria-label="${state.label}" title="${state.label}">${ATTENDANCE_PICK_MARKS[state.id]}</button>`
             ).join("")}</span>
           </div>`
       )
       .join("");
 
-  const timesHtml = existing
-    ? `<p class="subtitle" style="margin:0">📅 ${dateLabel(existing.taken_at)}${
-        existing.updated_at ? ` · ✏️ Tahrirlangan: ${formatDateTime(existing.updated_at)}` : ""
-      }</p>`
-    : `<p class="subtitle" style="margin:0">📅 ${dateLabel(new Date().toISOString().slice(0, 19))}</p>`;
-  const lesson = existing?.lesson_start ? { start: existing.lesson_start, end: existing.lesson_end } : defaultLessonTime();
+  const lesson = existing?.lesson_start
+    ? { start: existing.lesson_start, end: existing.lesson_end }
+    : slot ? { start: slot.start_time, end: slot.end_time } : defaultLessonTime();
+  const day = existing ? dateLabel(existing.taken_at) : `Bugun, ${dateLabel(new Date().toISOString().slice(0, 19))}`;
+  // Dars jadvaldan yoki saqlangan davomatdan ma'lum bo'lsa — bir qatorga yig'ilgan, kerak bo'lsa ochiladi
+  const lessonKnown = Boolean(slot || existing?.lesson_start);
 
   showPage(`
-    ${schoolPageHeader(existing ? "Davomatni tahrirlash" : `Davomat — ${schoolClass.name}`, "back-class")}
-    ${timesHtml}
-    ${attendanceSubjectFieldHtml(existing ? existing.subject : schoolClass.subject || "")}
-    <div class="lesson-time">
-      <label>Dars boshlandi<input type="text" class="input time-input" inputmode="numeric" maxlength="5" placeholder="08:00" autocomplete="off" id="lesson-start" value="${lesson.start}" required /></label>
-      <span class="slot-times-dash">—</span>
-      <label>Dars tugadi<input type="text" class="input time-input" inputmode="numeric" maxlength="5" placeholder="08:00" autocomplete="off" id="lesson-end" value="${lesson.end}" required /></label>
-    </div>
-    <div id="att-counts-host">${attendanceCountsHtml(counts())}</div>
-    <div class="panel att-list" id="att-rows">${rowsHtml()}</div>
-    ${schoolClass.is_group ? "" : `<button type="button" class="btn btn-ghost" id="att-add-student" style="margin-top:10px">➕ Ro'yxatda yo'q o'quvchini qo'shish</button>`}
-    <div class="att-save-bar">
-      <button class="btn" id="save-attendance-button" style="margin:0">💾 Saqlash</button>
+    ${attendanceHeader(existing ? "Davomatni tahrirlash" : "Davomat olish", `${schoolClass.name} · ${day}`, "back-class")}
+    <details class="atd-lesson" id="att-lesson" ${lessonKnown ? "" : "open"}>
+      <summary><span id="att-lesson-text"></span><em></em></summary>
+      ${attendanceSubjectFieldHtml(existing ? existing.subject : slot?.subject || schoolClass.subject || "")}
+      <div class="atd-times">
+        <label for="lesson-start">Dars vaqti</label>
+        <input type="text" class="input time-input" inputmode="numeric" maxlength="5" placeholder="08:00" autocomplete="off" id="lesson-start" aria-label="Dars boshlanishi" value="${lesson.start}" required />
+        <span aria-hidden="true">–</span>
+        <input type="text" class="input time-input" inputmode="numeric" maxlength="5" placeholder="08:45" autocomplete="off" id="lesson-end" aria-label="Dars tugashi" value="${lesson.end}" required />
+      </div>
+    </details>
+    <p class="atd-hint"><b>Kelmagan yoki kechikkanlarni belgilang</b><span>${existing ? "Qolganlar o'zgarmaydi." : "Qolganlar «Bor» deb saqlanadi."}</span></p>
+    <div class="atd-legend" aria-hidden="true">${ATTENDANCE_STATES.map(
+      (state) => `<span class="is-${state.id}"><i>${ATTENDANCE_PICK_MARKS[state.id]}</i>${state.label}</span>`
+    ).join("")}</div>
+    <div class="cls-list" id="att-rows">${rowsHtml()}</div>
+    ${schoolClass.is_group ? "" : `<button type="button" class="atd-add" id="att-add-student">+ Ro'yxatda yo'q o'quvchini qo'shish</button>`}
+    <div class="att-save-bar atd-save">
+      <p id="att-counts-host" aria-live="polite">${saveNote()}</p>
+      <button class="btn" id="save-attendance-button">Saqlash</button>
     </div>
   `);
 
@@ -8759,19 +8924,30 @@ function renderAttendanceForm(schoolClass, existing = null) {
     })
   );
 
-  // Har qatorda to'rt tugma: bosilgani tanlanadi (ism bosilsa — keyingi holatga o'tadi)
+  // Yig'ilgan dars qatori: "Matematika · 08:00–08:45"
+  const lessonText = () => {
+    const subject = document.getElementById("attendance-subject").value.trim();
+    const times = [document.getElementById("lesson-start").value, document.getElementById("lesson-end").value].filter(Boolean).join("–");
+    document.getElementById("att-lesson-text").innerHTML = `<b>${escapeHtml(subject || "Dars")}</b><small>${escapeHtml(times)}</small>`;
+  };
+  lessonText();
+  document.getElementById("att-lesson").addEventListener("input", lessonText);
+  document.getElementById("att-lesson").addEventListener("change", lessonText);
+
+  // Har qatorda to'rt tugma: bosilgani tanlanadi (ism bosilsa — «Bor» va «Yo'q» almashadi)
   document.getElementById("att-rows").addEventListener("click", (event) => {
-    const line = event.target.closest(".att-row");
-    if (!line) return;
-    const row = rows[Number(line.dataset.row)];
+    const line = event.target.closest(".atd-mark");
     const picked = event.target.closest("[data-status]");
-    row.status = picked ? picked.dataset.status : nextAttendanceState(row.status);
+    if (!line || (!picked && !event.target.closest(".atd-name"))) return;
+    const row = rows[Number(line.dataset.row)];
+    row.status = picked ? picked.dataset.status : row.status === "present" ? "absent" : "present";
+    line.className = `atd-mark is-${row.status}`;
     line.querySelectorAll("[data-status]").forEach((button) => {
       const on = button.dataset.status === row.status;
       button.classList.toggle("on", on);
       button.setAttribute("aria-checked", String(on));
     });
-    document.getElementById("att-counts-host").innerHTML = attendanceCountsHtml(counts());
+    document.getElementById("att-counts-host").innerHTML = saveNote();
     telegram?.HapticFeedback?.selectionChanged?.();
   });
 
@@ -8795,7 +8971,7 @@ function renderAttendanceForm(schoolClass, existing = null) {
       schoolClass.students?.push({ id: student.id, full_name: student.full_name });
       myClassesCache = null;
       document.getElementById("att-rows").innerHTML = rowsHtml();
-      document.getElementById("att-counts-host").innerHTML = attendanceCountsHtml(counts());
+      document.getElementById("att-counts-host").innerHTML = saveNote();
       close();
       showToast(`✅ ${student.full_name} qo'shildi`);
     });
@@ -8868,78 +9044,68 @@ async function sendAttendance(attendance, format) {
 }
 
 function renderAttendanceShare(attendance, schoolClass, { justSaved = false } = {}) {
+  const options = [
+    ["send-image", "image", "🖼", "Rasm", "Barcha o'quvchilar jadvali"],
+    ["send-text", "text", "📝", "Matn", "Faqat yo'q, sababli va kechikkanlar"],
+    ["send-pdf", "pdf", "📄", "PDF", "Barcha o'quvchilar, chop etish uchun"],
+  ];
   showPage(`
-    ${schoolPageHeader(justSaved ? "Davomat saqlandi" : "Davomatni yuborish", "back-class")}
-    ${justSaved ? `<div class="result-number pop">✅</div>` : ""}
-    <div class="card" style="cursor:default;display:block">
-      <b>${escapeHtml(schoolClass.name)} · ${escapeHtml(lessonName(attendance.subject))}</b>
-      <p class="subtitle" style="margin:4px 0 0">🕘 ${attendanceWhen(attendance)}${
-        attendance.updated_at ? ` · ✏️ ${formatDateTime(attendance.updated_at)}` : ""
-      }</p>
-      ${attendanceCountsHtml(attendance.counts)}
-    </div>
-    <p class="section-label" style="margin-top:18px">QANDAY YUBORASIZ?</p>
-    ${roleCard("send-image", "🖼", "RASM", "Barcha o'quvchilar — jadval ko'rinishida")}
-    ${roleCard("send-text", "📝", "MATN", "Faqat yo'q, sababli va kechikkanlar")}
-    ${roleCard("send-pdf", "📄", "PDF", "Barcha o'quvchilar — printerga ham qulay")}
-    <button class="btn btn-ghost" id="share-later" style="margin-top:12px">Keyinroq</button>
+    ${attendanceHeader(justSaved ? "Davomat saqlandi" : "Davomatni yuborish", `${schoolClass.name} · ${lessonName(attendance.subject)}`, "back-class")}
+    <p class="subtitle cls-curator">${attendanceWhen(attendance)}</p>
+    ${attendanceSummaryHtml(attendance)}
+    <h3 class="cls-group">${justSaved ? "Ota-onalarga yoki guruhga yuborish" : "Qanday yuborasiz?"}</h3>
+    <div class="cls-list cls-menu atd-send">${options
+      .map(
+        ([action, , icon, title, note]) => `
+          <button type="button" data-action="${action}">
+            <span class="cls-menu-icon">${icon}</span>
+            <span class="cls-menu-text"><b>${title}</b><small>${note}</small></span>
+          </button>`
+      )
+      .join("")}</div>
+    <button class="btn ${justSaved ? "" : "btn-ghost"}" id="share-later" style="margin-top:16px">${justSaved ? "Tayyor" : "Orqaga"}</button>
   `);
 
   const back = () => renderClass(schoolClass.id);
   document.querySelector('[data-action="back-class"]').addEventListener("click", guarded(back));
   document.getElementById("share-later").addEventListener("click", guarded(back));
-  [["send-image", "image"], ["send-text", "text"], ["send-pdf", "pdf"]].forEach(([action, format]) => {
+  options.forEach(([action, format]) => {
     document.querySelector(`[data-action="${action}"]`).addEventListener("click", guarded(() => sendAttendance(attendance, format)));
   });
 }
 
 async function renderAttendanceDetail(attendanceId, schoolClass) {
   const attendance = await api(`/api/attendance/${attendanceId}`);
-  const total = attendance.marks.length;
-  // Kechikkan ham darsda bo'lgan hisoblanadi
-  const attended = attendance.counts.present + attendance.counts.late;
-  const rate = total ? Math.round((attended / total) * 100) : 0;
 
-  const group = (status, title) => {
+  const group = (status) => {
     const names = attendance.marks.filter((mark) => mark.status === status);
     if (!names.length) return "";
-    const state = ATTENDANCE_STATE_BY_ID[status];
     return `
-      <p class="section-label" style="margin:16px 0 6px">${state.icon} ${title} — ${names.length}</p>
-      <div class="panel" style="padding:4px 0">
+      <h3 class="cls-group atd-group is-${status}"><i></i>${ATTENDANCE_STATE_BY_ID[status].label} <span>${names.length}</span></h3>
+      <div class="cls-list">
         ${names
-          .map(
-            (mark, index) => `
-              <div class="att-row" style="cursor:default">
-                <span class="att-number">${index + 1}</span>
-                <span class="att-name">${escapeHtml(mark.name)}</span>
-              </div>`
-          )
+          .map((mark, index) => `<div class="cls-row atd-static"><span class="cls-lead">${index + 1}</span><span class="cls-who"><b>${escapeHtml(mark.name)}</b></span></div>`)
           .join("")}
       </div>`;
   };
+  const about = [
+    attendance.teacher_name ? `O'qituvchi: ${escapeHtml(attendance.teacher_name)}` : "",
+    attendance.updated_at ? `Tahrirlangan: ${formatDateTime(attendance.updated_at)}` : "",
+  ].filter(Boolean);
 
   showPage(`
-    ${schoolPageHeader(`Davomat — ${schoolClass.name}`, "back-history")}
-    <div class="card" style="cursor:default;display:block">
-      <div class="row-between" style="align-items:flex-start">
-        <div>
-          <b>📚 ${escapeHtml(lessonName(attendance.subject))}</b>
-          <p class="subtitle" style="margin:4px 0 0">🕘 ${attendanceWhen(attendance)}</p>
-          ${attendance.teacher_name ? `<p class="subtitle" style="margin:2px 0 0">👤 O'qituvchi: <b>${escapeHtml(attendance.teacher_name)}</b></p>` : ""}
-          ${attendance.updated_at ? `<p class="subtitle" style="margin:2px 0 0">✏️ Tahrirlangan: ${formatDateTime(attendance.updated_at)}</p>` : ""}
-        </div>
-        <div class="rate-badge-lg ${rate >= 90 ? "good" : rate >= 70 ? "mid" : "low"}">${rate}%<small>qatnashdi</small></div>
-      </div>
-      ${attendanceCountsHtml(attendance.counts)}
+    ${attendanceHeader(lessonName(attendance.subject), `${schoolClass.name} · ${attendanceWhen(attendance)}`, "back-history")}
+    ${about.length ? `<p class="subtitle cls-curator">${about.join("<br>")}</p>` : ""}
+    ${attendanceSummaryHtml(attendance)}
+    <div class="atd-actions">
+      ${attendance.can_edit ? `<button class="btn btn-ghost" id="edit-attendance-button">Tahrirlash</button>` : ""}
+      <button class="btn" id="share-attendance-button">Yuborish</button>
     </div>
-    ${group("absent", "YO'Q")}
-    ${group("excused", "SABABLI")}
-    ${group("late", "KECHIKDI")}
-    ${group("present", "BOR")}
-    ${attendance.can_edit ? `<button class="btn" id="edit-attendance-button" style="margin-top:16px">✏️ Tahrirlash</button>` : ""}
-    <button class="btn btn-ghost" id="share-attendance-button" style="margin-top:10px">📤 Yuborish</button>
-    ${attendance.can_edit ? `<button class="btn btn-ghost danger-text" id="delete-attendance-button">🗑 Davomatni o'chirish</button>` : ""}
+    ${group("absent")}
+    ${group("excused")}
+    ${group("late")}
+    ${attendance.counts.present ? `<details class="atd-present"><summary>Kelganlar ro'yxati <span>${attendance.counts.present}</span></summary>${group("present")}</details>` : ""}
+    ${attendance.can_edit ? `<button class="btn btn-ghost danger-text" id="delete-attendance-button" style="margin-top:20px">Davomatni o'chirish</button>` : ""}
   `);
 
   document.querySelector('[data-action="back-history"]').addEventListener(

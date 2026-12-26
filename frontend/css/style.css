@@ -1753,12 +1753,6 @@ select option {
 
 /* ========== Sinf markazi ========== */
 
-.att-take-button {
-  min-height: 58px;
-  font-size: 17px;
-  margin-top: 4px;
-}
-
 /* O'quvchilar ro'yxati — kartalar */
 .student-list {
   display: flex;
@@ -2149,16 +2143,6 @@ select option {
 }
 
 /* Davomat qaysi dars uchun olinayotgani (o'qituvchi profilidagi fan) */
-.lesson-chip {
-  display: inline-block;
-  margin: 10px 0 0;
-  padding: 8px 14px;
-  font-weight: 700;
-  color: var(--color-primary);
-  background: rgba(0, 168, 68, 0.12);
-  border-radius: 999px;
-}
-
 /* O'quvchilarni import qilish */
 .import-actions {
   display: flex;
