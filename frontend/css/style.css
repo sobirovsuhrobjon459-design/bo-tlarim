@@ -5178,7 +5178,7 @@ html.guide-open body {
 .info-row .subj-task-text small { display: block; }
 .info-row .subj-task-text b { white-space: normal; }
 .info-row .subj-task-text b small { font-weight: 400; color: var(--color-text-muted); }
-.info-row a { color: var(--color-primary-dark); text-decoration: none; }
+button.info-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .info-missing { color: var(--color-text-muted); font-weight: 600; }
 
 /* ========== Tekshirish navbati (o'qituvchi): yozma javoblarni birin-ketin baholash ========== */

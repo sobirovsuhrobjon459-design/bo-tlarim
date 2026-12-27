@@ -6025,9 +6025,78 @@ async function renderStudentProfile(schoolClass, studentId) {
 }
 
 /*
+  O'quvchining shaxsiy ma'lumotlari maydonlari (tug'ilgan sana, sinf, manzil, telefon) — xodimlar oynasida
+  ham, o'quvchining o'z kabinetida ham bir xil. Viloyat va tuman — maktab yaratishdagi kabi ro'yxatdan
+  tanlanadi, MFY va ko'cha/uy — yoziladi.
+*/
+const studentContactFieldsHtml = (student, regions) => `
+    <label class="field-label" for="info-birth">Tug'ilgan sana</label>
+    <input class="input" id="info-birth" type="date" min="1930-01-01" max="${new Date().toISOString().slice(0, 10)}"
+           value="${escapeHtml(student.birth_date ? String(student.birth_date).slice(0, 10) : "")}" />
+    <label class="field-label" for="info-grade">Nechanchi sinfda o'qiydi</label>
+    <select id="info-grade"><option value="">— Ko'rsatilmagan —</option>${Array.from({ length: 11 }, (_, i) => i + 1)
+      .map((grade) => `<option value="${grade}" ${student.grade === grade ? "selected" : ""}>${grade}-sinf</option>`)
+      .join("")}</select>
+    <p class="section-label" style="margin:14px 0 4px">YASHASH MANZILI</p>
+    <label class="field-label" for="info-region">Viloyat</label>
+    <select id="info-region"><option value="">Viloyatni tanlang</option>${regions
+      .map((region) => `<option value="${escapeHtml(region.name)}">${escapeHtml(region.name)}</option>`)
+      .join("")}</select>
+    <label class="field-label" for="info-district">Tuman / shahar</label>
+    <select id="info-district" disabled><option value="">Avval viloyatni tanlang</option></select>
+    <label class="field-label" for="info-mahalla">MFY (mahalla)</label>
+    <input class="input" id="info-mahalla" maxlength="150" placeholder="Masalan: Yakkatut MFY"
+           value="${escapeHtml(student.mahalla || "")}" />
+    <label class="field-label" for="info-address">Ko'cha, uy (ixtiyoriy)</label>
+    <input class="input" id="info-address" maxlength="300" placeholder="Masalan: O'zbekiston ko'chasi, 12-uy"
+           value="${escapeHtml(student.address || "")}" />
+    <p class="section-label" style="margin:14px 0 4px">ALOQA</p>
+    <label class="field-label" for="info-phone">Telefon raqami</label>
+    <input class="input" id="info-phone" type="tel" inputmode="tel" maxlength="30" placeholder="+998 90 123 45 67"
+           value="${escapeHtml(student.phone ? formatPhone(student.phone) : "")}" />`;
+
+// Tuman ro'yxati tanlangan viloyatga moslanadi
+function bindStudentContactFields(sheet, student, regions) {
+  const regionSelect = sheet.querySelector("#info-region");
+  const districtSelect = sheet.querySelector("#info-district");
+  const fillDistricts = (keep = "") => {
+    const region = regions.find((item) => item.name === regionSelect.value);
+    districtSelect.innerHTML =
+      `<option value="">${region ? "Tuman / shaharni tanlang" : "Avval viloyatni tanlang"}</option>` +
+      (region ? region.districts.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("") : "");
+    districtSelect.disabled = !region;
+    if (keep && region?.districts.includes(keep)) districtSelect.value = keep;
+  };
+  if (student.region && regions.some((region) => region.name === student.region)) regionSelect.value = student.region;
+  fillDistricts(student.district || "");
+  regionSelect.addEventListener("change", () => fillDistricts());
+}
+
+// Maydonlarni tekshirib o'qiydi: contact — manzil, telefon va sinf; birthDate — "YYYY-MM-DD" yoki null
+function readStudentContactFields(sheet) {
+  const value = (id) => sheet.querySelector(id).value.trim();
+  if (value("#info-region") && !value("#info-district")) throw new Error("Tuman / shaharni tanlang");
+  if (value("#info-phone")) {
+    const digits = value("#info-phone").replace(/\D/g, "");
+    if (!(digits.length === 9 || (digits.length === 12 && digits.startsWith("998"))))
+      throw new Error("Telefon raqam noto'g'ri. Masalan: +998 90 123 45 67");
+  }
+  return {
+    birthDate: value("#info-birth") || null,
+    contact: {
+      region: value("#info-region") || null,
+      district: value("#info-district") || null,
+      mahalla: value("#info-mahalla") || null,
+      address: value("#info-address") || null,
+      phone: value("#info-phone") || null,
+      grade: value("#info-grade") ? Number(value("#info-grade")) : null,
+    },
+  };
+}
+
+/*
   O'quvchi ma'lumotlarini tahrirlash — bitta oynada: ism-familiya (maktabning istalgan o'qituvchisi)
-  hamda yashash joyi va telefon (rahbariyat yoki sinf kuratori). Viloyat va tuman — maktab yaratishdagi
-  kabi ro'yxatdan tanlanadi, MFY va ko'cha/uy — yoziladi. Kim nimani o'zgartira olsa, faqat o'sha ko'rinadi.
+  hamda yashash joyi va telefon (rahbariyat yoki sinf kuratori). Kim nimani o'zgartira olsa, faqat o'sha ko'rinadi.
 */
 async function openStudentInfoSheet(schoolClass, student, onSaved) {
   const canName = student.can_edit_name && !schoolClass.is_group;
@@ -6044,81 +6113,27 @@ async function openStudentInfoSheet(schoolClass, student, onSaved) {
     }
     ${
       canContact
-        ? `<label class="field-label" for="info-birth">Tug'ilgan sana</label>
-           <input class="input" id="info-birth" type="date" min="1930-01-01" max="${new Date().toISOString().slice(0, 10)}"
-                  value="${escapeHtml(student.birth_date ? String(student.birth_date).slice(0, 10) : "")}" />
-           <label class="field-label" for="info-grade">Nechanchi sinfda o'qiydi</label>
-           <select id="info-grade"><option value="">— Ko'rsatilmagan —</option>${Array.from({ length: 11 }, (_, i) => i + 1)
-             .map((grade) => `<option value="${grade}" ${student.grade === grade ? "selected" : ""}>${grade}-sinf</option>`)
-             .join("")}</select>
-           <p class="section-label" style="margin:14px 0 4px">YASHASH MANZILI</p>
-           <label class="field-label" for="info-region">Viloyat</label>
-           <select id="info-region"><option value="">Viloyatni tanlang</option>${regions
-             .map((region) => `<option value="${escapeHtml(region.name)}">${escapeHtml(region.name)}</option>`)
-             .join("")}</select>
-           <label class="field-label" for="info-district">Tuman / shahar</label>
-           <select id="info-district" disabled><option value="">Avval viloyatni tanlang</option></select>
-           <label class="field-label" for="info-mahalla">MFY (mahalla)</label>
-           <input class="input" id="info-mahalla" maxlength="150" placeholder="Masalan: Yakkatut MFY"
-                  value="${escapeHtml(student.mahalla || "")}" />
-           <label class="field-label" for="info-address">Ko'cha, uy (ixtiyoriy)</label>
-           <input class="input" id="info-address" maxlength="300" placeholder="Masalan: O'zbekiston ko'chasi, 12-uy"
-                  value="${escapeHtml(student.address || "")}" />
-           <p class="section-label" style="margin:14px 0 4px">ALOQA</p>
-           <label class="field-label" for="info-phone">Telefon raqami</label>
-           <input class="input" id="info-phone" type="tel" inputmode="tel" maxlength="30" placeholder="+998 90 123 45 67"
-                  value="${escapeHtml(student.phone ? formatPhone(student.phone) : "")}" />`
+        ? studentContactFieldsHtml(student, regions)
         : ""
     }
     <button class="btn" id="info-save" style="margin-top:14px">💾 Saqlash</button>
     <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
   `);
 
-  const regionSelect = sheet.querySelector("#info-region");
-  const districtSelect = sheet.querySelector("#info-district");
-  if (regionSelect) {
-    const fillDistricts = (keep = "") => {
-      const region = regions.find((item) => item.name === regionSelect.value);
-      districtSelect.innerHTML =
-        `<option value="">${region ? "Tuman / shaharni tanlang" : "Avval viloyatni tanlang"}</option>` +
-        (region ? region.districts.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("") : "");
-      districtSelect.disabled = !region;
-      if (keep && region?.districts.includes(keep)) districtSelect.value = keep;
-    };
-    if (student.region && regions.some((region) => region.name === student.region)) regionSelect.value = student.region;
-    fillDistricts(student.district || "");
-    regionSelect.addEventListener("change", () => fillDistricts());
-  }
+  if (canContact) bindStudentContactFields(sheet, student, regions);
 
-  const value = (id) => sheet.querySelector(id)?.value.trim() || "";
   sheet.querySelector("#info-save").addEventListener(
     "click",
     guarded(async () => {
-      const fullName = value("#info-name");
+      const fullName = sheet.querySelector("#info-name")?.value.trim() || "";
       if (canName && fullName.length < 2) throw new Error("Ism-familiyani kiriting");
-      if (canContact && value("#info-region") && !value("#info-district")) throw new Error("Tuman / shaharni tanlang");
-      if (canContact && value("#info-phone")) {
-        const digits = value("#info-phone").replace(/\D/g, "");
-        if (!(digits.length === 9 || (digits.length === 12 && digits.startsWith("998"))))
-          throw new Error("Telefon raqam noto'g'ri. Masalan: +998 90 123 45 67");
-      }
+      const fields = canContact ? readStudentContactFields(sheet) : null;
       // Avval manzil va telefon (telefon xato bo'lsa — hech narsa saqlanmaydi), keyin ism
-      if (canContact) {
-        await api(`/api/classes/${schoolClass.id}/students/${student.id}/contact`, {
-          method: "PUT",
-          body: {
-            region: value("#info-region") || null,
-            district: value("#info-district") || null,
-            mahalla: value("#info-mahalla") || null,
-            address: value("#info-address") || null,
-            phone: value("#info-phone") || null,
-            grade: value("#info-grade") ? Number(value("#info-grade")) : null,
-          },
-        });
-      }
+      if (fields)
+        await api(`/api/classes/${schoolClass.id}/students/${student.id}/contact`, { method: "PUT", body: fields.contact });
       // Tug'ilgan sana faqat rahbariyat/kurator ko'radigan maydonda — boshqalarda avvalgisi saqlanib qoladi
       const oldBirth = student.birth_date ? String(student.birth_date).slice(0, 10) : null;
-      const birthDate = canContact ? value("#info-birth") || null : oldBirth;
+      const birthDate = fields ? fields.birthDate : oldBirth;
       const newName = canName ? fullName : student.full_name;
       if (newName !== student.full_name || birthDate !== oldBirth) {
         await api(`/api/classes/${schoolClass.id}/students/${student.id}`, {
@@ -11663,6 +11678,31 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// O'quvchi o'z shaxsiy ma'lumotlarini kiritadi yoki tahrirlaydi; focusId — bosilgan qatorning maydoni
+async function openPupilProfileSheet(me, focusId = "") {
+  cachedRegions ||= await pupilApi("/api/regions");
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 10px">✏️ Shaxsiy ma'lumotlarim</h3>
+    ${studentContactFieldsHtml(me, cachedRegions)}
+    <button class="btn" id="info-save" style="margin-top:14px">💾 Saqlash</button>
+    <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
+  `);
+  bindStudentContactFields(sheet, me, cachedRegions);
+  if (focusId) sheet.querySelector(`#${focusId}`).focus();
+  sheet.querySelector("#info-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const { contact, birthDate } = readStudentContactFields(sheet);
+      await pupilApi("/api/pupil/profile", { method: "PUT", body: { ...contact, birth_date: birthDate } });
+      close();
+      showToast("✅ Saqlandi");
+      await renderPupilHome();
+      // Sahifa qayta chizilgach tepaga qaytadi — o'quvchi saqlangan ma'lumotini ko'rib tursin
+      document.querySelector("[data-info-edit]")?.scrollIntoView({ block: "center" });
+    })
+  );
+}
+
 async function renderPupilHome() {
   let me;
   try {
@@ -12137,13 +12177,13 @@ async function renderPupilHome() {
        </div>`);
 
   // 👤 Ma'lumotlar — G'oyalar: maktab ilovalari (kun tanlanadigan dars jadvali, tanaffuslar, «hozir» darsi),
-  // Google/Apple profil sahifalari (to'ldirilganlik, bosiladigan telefon). Ma'lumotlarni faqat xodimlar
-  // o'zgartiradi — bu yerda faqat o'qish uchun (xodimlar ko'radigan o'quvchi sahifasidagi ma'lumotlar).
+  // Google/Apple profil sahifalari (to'ldirilganlik, qator bosilsa — tahrirlash). Shaxsiy ma'lumotlarni
+  // o'quvchining o'zi ham, xodimlar ham kiritadi (bitta yozuv); ism-familiyani faqat xodimlar o'zgartiradi.
   //   1) Tug'ilgan kun eslatmasi — 7 kun ichida bo'lsa.
   //   2) Dars jadvali — alohida «Jadval» tabida: hafta kuni tanlanadi (bugun ochiq turadi), hozirgi dars,
   //      o'tganlari xira, tanaffuslar.
   //   3) Maktabim — sinf va kurator, holat, yotoqxona, to'lov plitkalari.
-  //   4) Shaxsiy ma'lumotlar — ro'yxat, nechtasi to'ldirilgani va «xato bo'lsa — kuratorga ayting».
+  //   4) Shaxsiy ma'lumotlar — ro'yxat, nechtasi to'ldirilgani va «Tahrirlash» tugmasi.
   const minutesOf = (time) => {
     const [hours, minutes] = String(time || "0:0").split(":").map(Number);
     return hours * 60 + minutes;
@@ -12296,12 +12336,11 @@ async function renderPupilHome() {
   const placeParts = [me.region, me.district].filter(Boolean);
   const placeMain = placeParts.length ? placeParts.join(", ") : me.mahalla || me.address || "";
   const placeExtra = placeParts.length ? [me.mahalla, me.address].filter(Boolean).join(", ") : me.mahalla ? me.address || "" : "";
-  const phoneDigits = String(me.phone || "").replace(/\D/g, "");
   const personalRows = [
-    ["🎂", "Tug'ilgan sana", me.birth_date ? `${plainDate(me.birth_date)}${age !== null ? ` · ${age} yosh` : ""}` : ""],
-    ["🎓", "O'qiydigan sinfi", me.grade ? `${me.grade}-sinf` : ""],
-    ["📞", "Telefon raqami", me.phone ? `<a href="tel:+${phoneDigits.length === 9 ? `998${phoneDigits}` : phoneDigits}">${escapeHtml(formatPhone(me.phone))}</a>` : ""],
-    ["📍", "Yashash manzili", placeMain ? `${escapeHtml(placeMain)}${placeExtra ? `<small>${escapeHtml(placeExtra)}</small>` : ""}` : ""],
+    ["🎂", "Tug'ilgan sana", me.birth_date ? `${plainDate(me.birth_date)}${age !== null ? ` · ${age} yosh` : ""}` : "", "info-birth"],
+    ["🎓", "O'qiydigan sinfi", me.grade ? `${me.grade}-sinf` : "", "info-grade"],
+    ["📞", "Telefon raqami", me.phone ? escapeHtml(formatPhone(me.phone)) : "", "info-phone"],
+    ["📍", "Yashash manzili", placeMain ? `${escapeHtml(placeMain)}${placeExtra ? `<small>${escapeHtml(placeExtra)}</small>` : ""}` : "", "info-region"],
   ];
   const filled = personalRows.filter((row) => row[2]).length;
   const personalHtml = `
@@ -12312,17 +12351,18 @@ async function renderPupilHome() {
     <div class="res-list">
       ${personalRows
         .map(
-          ([icon, label, value]) => `
-            <div class="res-row info-row">
+          ([icon, label, value, fieldId]) => `
+            <button type="button" class="res-row info-row" data-info-edit="${fieldId}">
               <span class="res-row-icon">${icon}</span>
               <span class="subj-task-text">
                 <small>${label}</small>
                 ${value ? `<b>${value}</b>` : `<b class="info-missing">Kiritilmagan</b>`}
               </span>
-            </div>`
+            </button>`
         )
         .join("")}
-    </div>`;
+    </div>
+    <button type="button" class="btn btn-ghost" data-info-edit="" style="margin-top:10px">✏️ ${filled ? "Tahrirlash" : "Ma'lumotlarni kiritish"}</button>`;
 
   const infoHtml = `
     ${birthdayHtml}
@@ -12823,6 +12863,9 @@ async function renderPupilHome() {
   };
   document.querySelectorAll("[data-res-filter]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resFilter, false)));
   document.querySelectorAll("[data-res-subject]").forEach((button) => button.addEventListener("click", () => pickResultSubject(button.dataset.resSubject, true)));
+  document.querySelectorAll("[data-info-edit]").forEach((button) =>
+    button.addEventListener("click", guarded(() => openPupilProfileSheet(me, button.dataset.infoEdit)))
+  );
   document.getElementById("pupil-pay-online")?.addEventListener("click", () => openPupilPaySheet(me.payments));
   // Jadval: hafta kuni tanlansa — faqat jadval qayta chiziladi
   document.querySelectorAll("[data-info-day]").forEach((button) =>

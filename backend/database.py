@@ -1257,7 +1257,7 @@ class ClassStudent(Base):
     basket_closed_at: Mapped[datetime | None] = mapped_column(default=None)
     # Boshqa sinfga biriktirilganda — o'sha sinfdagi yangi yozuvi
     reassigned_to_id: Mapped[int | None] = mapped_column(default=None)
-    # O'quvchi ma'lumotlari (rahbariyat yoki kurator kiritadi): yashash joyi — viloyat, tuman/shahar
+    # O'quvchi ma'lumotlari (rahbariyat, kurator yoki o'quvchining o'zi kiritadi): yashash joyi — viloyat, tuman/shahar
     # (regions.py ro'yxatidan), MFY va ko'cha/uy (erkin matn) — hamda telefon raqami
     region: Mapped[str | None] = mapped_column(String(100), default=None)
     district: Mapped[str | None] = mapped_column(String(100), default=None)
@@ -3014,6 +3014,17 @@ class StudentContactIn(BaseModel):
         if self.district and not (self.region and is_valid_location(self.region, self.district)):
             raise ValueError("Tuman / shahar tanlangan viloyatdan bo'lsin")
         self.phone = _clean_phone(self.phone)
+        return self
+
+
+class PupilProfileIn(StudentContactIn):
+    """O'quvchi o'z kabinetida kiritadigan shaxsiy ma'lumotlar: manzil, telefon, sinf va tug'ilgan sana."""
+
+    birth_date: date | None = None
+
+    @model_validator(mode="after")
+    def check_birth(self) -> "PupilProfileIn":
+        self.birth_date = _check_birth_date(self.birth_date)
         return self
 
 

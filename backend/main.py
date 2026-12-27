@@ -281,6 +281,7 @@ from .database import (
     ParentReply,
     TuitionOrder,
     PupilNotifyPrefsIn,
+    PupilProfileIn,
     PupilSession,
     PupilTelegram,
     PupilTelegramLink,
@@ -18178,6 +18179,12 @@ def edit_student(
     return _class_view(db, school_class, with_details=True, member=member)
 
 
+def _apply_student_contact(student: ClassStudent, body: StudentContactIn) -> None:
+    student.region, student.district, student.mahalla = body.region, body.district, body.mahalla
+    student.address, student.phone = body.address, body.phone
+    student.grade = body.grade
+
+
 @app.put("/api/classes/{class_id}/students/{student_id}/contact")
 def edit_student_contact(
     class_id: int, student_id: int, body: StudentContactIn, user: User = Depends(get_current_user),
@@ -18193,9 +18200,7 @@ def edit_student_contact(
         raise HTTPException(status_code=422, detail="Ma'lumotlar o'quvchining o'z sinfida tahrirlanadi")
     if not _can_manage_class(school_class, member):
         raise HTTPException(status_code=403, detail="Manzil va telefonni rahbariyat yoki sinf kuratori kiritadi")
-    student.region, student.district, student.mahalla = body.region, body.district, body.mahalla
-    student.address, student.phone = body.address, body.phone
-    student.grade = body.grade
+    _apply_student_contact(student, body)
     db.commit()
     return {"region": student.region, "district": student.district, "mahalla": student.mahalla,
             "address": student.address, "phone": student.phone, "grade": student.grade}
@@ -22374,6 +22379,21 @@ def pupil_set_password(body: PupilPasswordIn, pupil=Depends(get_current_pupil), 
     return {"ok": True}
 
 
+@app.put("/api/pupil/profile")
+def pupil_edit_profile(body: PupilProfileIn, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
+    """
+    O'quvchi o'z shaxsiy ma'lumotlarini kiritadi va tahrirlaydi — xodimlar ko'radigan o'sha yozuvning o'zi.
+    Ism-familiyani o'zgartira olmaydi: u davomat va natijalar ro'yxatida turadi, uni xodimlar tuzatadi.
+    """
+    student = pupil.student
+    _apply_student_contact(student, body)
+    student.birth_date = body.birth_date
+    for copy in _group_copies(db, [student.id]):
+        copy.birth_date = student.birth_date
+    db.commit()
+    return {"ok": True}
+
+
 @app.post("/api/pupil/logout")
 def pupil_logout(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
     pupil.session.revoked_at = utcnow()
@@ -22959,7 +22979,7 @@ def pupil_home(pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
         "class_name": school_class.name,
         "school_name": school.name if school else "",
         "curator": curator.full_name if curator else None,
-        # Profil — xodimlar ko'radigan o'quvchi sahifasidagidek (faqat o'qish uchun): ma'lumotlar, holat,
+        # Profil — xodimlar ko'radigan o'quvchi sahifasidagidek: ma'lumotlar (o'zi tahrirlaydi), holat,
         # yotoqxona va to'lov (ota-ona qarzni ko'radi)
         "birth_date": student.birth_date,
         "region": student.region,
