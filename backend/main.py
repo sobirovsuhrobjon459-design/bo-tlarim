@@ -20490,7 +20490,7 @@ def _fee_notice(db: Session, school: PrivateSchool, student: ClassStudent, month
     online = _cashbox_providers(_cashbox(db, school.id))
     if online:
         names = " yoki ".join("Payme" if item == "payme" else "Click" for item in online)
-        lines += ["", f"💳 {names} orqali online to'lash mumkin: kabinet → «Ma'lumotlar» → «To'lov»."]
+        lines += ["", f"💳 {names} orqali online to'lash mumkin: kabinet → «To'lov»."]
     lines += ["", f"«{school.name}»", "To'lagan bo'lsangiz — e'tibor bermang, maktab hali kiritmagan bo'lishi mumkin."]
     return "\n".join(lines)
 
@@ -22359,6 +22359,17 @@ def pupil_login(body: PupilLoginIn, request: Request, user_id: int | None = Depe
             "class_name": school_class.name, "school_name": school.name if school else ""}
 
 
+@app.get("/api/pupil/credentials")
+def pupil_credentials(response: Response, pupil=Depends(get_current_pupil)):
+    """
+    O'quvchining joriy login va paroli — sozlamalarda ko'rinib turadi (o'zi almashtirgan bo'lsa ham). Alohida so'rov:
+    parol kabinetning umumiy ma'lumotiga (/api/pupil/me) qo'shilmaydi. Juda eski parolda faqat izi bor — None.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    account = pupil.account
+    return {"login": account.login, "password": account.initial_password or account.own_password}
+
+
 @app.post("/api/pupil/password")
 def pupil_set_password(body: PupilPasswordIn, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
     account = pupil.account
@@ -22512,7 +22523,7 @@ def confirm_pupil_telegram(db: Session, token: str, tg_id: int, full_name: str, 
         "✅ <b>Telegram ulandi!</b>\n\n"
         f"👤 {html_escape(student.full_name)} ({who} sifatida)\n\n"
         "Endi yangi topshiriqlar, muddatlar, baholar, test natijalari va davomat haqida eslatmalar shu yerga keladi. "
-        "Qaysilari kelishini kabinetdagi «Ma'lumotlar» bo'limida tanlaysiz."
+        "Qaysilari kelishini kabinetdagi «Eslatmalar» bo'limida tanlaysiz."
     )
 
 

@@ -11497,15 +11497,27 @@ function bindPasswordToggles(root = document) {
   );
 }
 
-// ⚙️ O'quvchi kabinetining sozlamalari: login va parolni almashtirish (majburiy emas)
-function renderPupilSettings(login = "", name = "") {
+// ⚙️ O'quvchi kabinetining sozlamalari: joriy login-parol va parolni almashtirish (majburiy emas)
+async function renderPupilSettings(login = "", name = "") {
+  // Joriy parol olinmasa ham (internet uzilgan) sozlamalar ochiladi — chiqish va almashtirish ishlayveradi
+  const current = await pupilApi("/api/pupil/credentials").catch((error) => {
+    if (error.handled) throw error; // seans tugagan — kirish oynasi ochildi
+    return { login, failed: true };
+  });
+  const passwordHtml = current.password
+    ? `<b class="pupil-login-value">${escapeHtml(current.password)}</b>`
+    : `<small>${current.failed ? "Yuklanmadi — sahifani qayta oching" : "Ko'rsatib bo'lmaydi: kuratoringizdan yangi parol so'rang"}</small>`;
   showPage(`
     <div class="page-header">
       <button class="back-button" type="button" data-action="pupil-settings-back" style="margin:0">←</button>
       <h2 style="margin:0;flex:1">⚙️ Sozlamalar</h2>
     </div>
-    ${login ? `<p class="subtitle" style="margin-top:0">Login: <b>${escapeHtml(login)}</b></p>` : ""}
-    <p class="section-label" style="margin:12px 0 6px">🔑 Parolni o'zgartirish</p>
+    <p class="section-label" style="margin:0 0 6px">KIRISH MA'LUMOTLARIM</p>
+    <div class="panel pupil-login-card">
+      <div><span>Login</span><b class="pupil-login-value">${escapeHtml(current.login)}</b></div>
+      <div><span>Parol</span>${passwordHtml}</div>
+    </div>
+    <p class="section-label" style="margin:18px 0 6px">🔑 Parolni o'zgartirish</p>
     <p class="subtitle" style="margin-top:0">Yangi parol kamida 6 belgidan iborat bo'lsin. Uni sinf rahbaringiz (kurator) ham ko'radi —
       unutsangiz, undan so'rang.</p>
     <form id="pupil-password-form" style="display:grid;gap:10px">
@@ -11564,7 +11576,7 @@ let pupilAttDay = ""; // taqvimda tanlangan kun ("YYYY-MM-DD")
 let pupilInfoDay = -1; // «Ma'lumotlar» tabidagi dars jadvalida tanlangan kun (0 — dushanba)
 let pupilSubjectColors = new Map(); // fan kaliti → rang raqami (Fanlarim plitkalaridagidek)
 
-// 🔔 Telegram eslatmalari (kabinet → Ma'lumotlar): ulangan Telegram'lar (o'quvchi / ota-ona, 3 tagacha),
+// 🔔 Telegram eslatmalari (kabinet → Eslatmalar): ulangan Telegram'lar (o'quvchi / ota-ona, 3 tagacha),
 // «Telegram'ni ulash» — bot havolasi (botda kim ekanini tanlaydi), eslatma turlarini yoqish / o'chirish.
 // Botda tasdiqlab qaytganda (oyna yana ko'rinsa) karta o'zi yangilanadi.
 let pupilTgWaiting = false;
@@ -11575,7 +11587,7 @@ async function loadPupilTelegram() {
   try {
     renderPupilTelegram(await pupilApi("/api/pupil/telegram"));
   } catch (_) {
-    root.innerHTML = "";
+    root.innerHTML = `<p class="subj-none">Eslatmalar yuklanmadi — sahifani yangilab ko'ring.</p>`;
   }
 }
 
@@ -11585,7 +11597,7 @@ function renderPupilTelegram(data) {
   const linked = data.links.length > 0;
   const roleLabel = (role) => (role === "parent" ? "ota-ona" : "o'quvchi");
   root.innerHTML = `
-    <div class="row-between" style="margin:18px 2px 8px">
+    <div class="row-between" style="margin:0 2px 8px">
       <p class="section-label" style="margin:0">TELEGRAM ESLATMALARI</p>
       <span class="subj-chip ${linked ? "is-ok" : "is-soon"}">${linked ? `${data.links.length} ta ulangan` : "ulanmagan"}</span>
     </div>
@@ -11740,7 +11752,7 @@ async function renderPupilHome() {
   // Khan Academy («Keyingi qadam»), Canvas (rangli fan kartalari), maktab ilovalari (bugungi darslar lentasi).
   //   1) Fokus kartasi — umumiy progress halqasi, muddati o'tgan / 7 kun ichida / tekshirilmoqda soni va
   //      eng shoshilinch topshiriq («Boshlash» bir bosishda).
-  //   2) Darslar lentasi — bugungi (tugagan bo'lsa, eng yaqin kungi) darslar; bosilsa, o'sha fan ochiladi.
+  //   2) Darslar lentasi — ertangi (yoki eng yaqin darsli kungi) darslar; bosilsa, o'sha fan ochiladi.
   //   3) Fan plitkalari — o'qituvchi, progress, bugun darsi borligi. Bitta fan bo'lsa, plitka ko'rsatilmaydi.
   //   4) Tanlangan fan — ma'lumot, keyingi dars, filtr (Bajarish kerak / Bajarilgan / Natijalar),
   //      muddat bo'yicha guruhlangan topshiriqlar. Test natijalari ro'yxati — faqat «Natijalar» tabida.
@@ -11866,45 +11878,30 @@ async function renderPupilHome() {
        </div>`
     : "";
 
-  // 2) Darslar lentasi — bugun dars qolgan bo'lsa bugungi va keyingi darsli kun (ertangi vazifa uchun),
-  //    aks holda faqat eng yaqin darsli kun
-  const nextLessonOffset = (from) => {
-    for (let offset = from; offset < 7; offset += 1) {
-      const day = (todayIndex + offset) % 7;
-      if (me.schedule.some((slot) => slot.weekday === day && (offset > 0 || String(slot.end_time) > nowTime))) return offset;
-    }
-    return -1;
-  };
-  const firstLessonOffset = nextLessonOffset(0);
-  const lessonOffsets = firstLessonOffset < 0 ? [] : [firstLessonOffset];
-  if (firstLessonOffset === 0) {
-    const following = nextLessonOffset(1);
-    if (following > 0) lessonOffsets.push(following);
-  }
+  // 2) Darslar lentasi — ertangi (ertaga dars bo'lmasa, eng yaqin darsli kungi) darslar: vazifani oldindan
+  //    tayyorlash uchun. Bugungi darslar — «Jadval» tabida.
+  const nextLessonOffset = [1, 2, 3, 4, 5, 6].find((offset) => me.schedule.some((slot) => slot.weekday === (todayIndex + offset) % 7));
   const lessonDayHtml = (lessonOffset) => {
     const lessonDay = (todayIndex + lessonOffset) % 7;
     const lessonSlots = me.schedule.filter((slot) => slot.weekday === lessonDay);
-    if (!lessonSlots.length) return "";
     return `<p class="section-label" style="margin:16px 2px 8px">${
-         lessonOffset === 0 ? "BUGUNGI DARSLAR" : lessonOffset === 1 ? "ERTANGI DARSLAR" : `${escapeHtml(String(lessonSlots[0].weekday_label || WEEKDAY_NAMES[lessonDay]).toUpperCase())} DARSLARI`
+         lessonOffset === 1 ? "ERTANGI DARSLAR" : `${escapeHtml(String(lessonSlots[0].weekday_label || WEEKDAY_NAMES[lessonDay]).toUpperCase())} DARSLARI`
        }</p>
        <div class="subj-lessons">
          ${lessonSlots
            .map((slot) => {
              const subject = subjectByKey.get(subjectKey(slot.subject));
-             const live = lessonOffset === 0 && String(slot.start_time) <= nowTime && nowTime < String(slot.end_time);
-             const past = lessonOffset === 0 && String(slot.end_time) <= nowTime;
              return `
-               <button type="button" class="subj-lesson subj-c${subject ? subject.color : 0} ${live ? "is-live" : ""} ${past ? "is-past" : ""}"
+               <button type="button" class="subj-lesson subj-c${subject ? subject.color : 0}"
                        ${subject ? `data-pupil-subject="${escapeHtml(subject.key)}"` : "disabled"}>
-                 <small>${escapeHtml(slot.start_time)}–${escapeHtml(slot.end_time)}${live ? ` <i>hozir</i>` : ""}</small>
+                 <small>${escapeHtml(slot.start_time)}–${escapeHtml(slot.end_time)}</small>
                  <b>${escapeHtml(slot.subject || "Dars")}</b>
                </button>`;
            })
            .join("")}
        </div>`;
   };
-  const lessonsHtml = lessonOffsets.map(lessonDayHtml).join("");
+  const lessonsHtml = nextLessonOffset ? lessonDayHtml(nextLessonOffset) : "";
 
   // 3) Fan plitkasi
   const subjectTileHtml = (subject) => {
@@ -12300,8 +12297,12 @@ async function renderPupilHome() {
           ? [dorm.floor !== null && dorm.floor !== undefined ? `${dorm.floor}-qavat` : "", dorm.warden ? `Tarbiyachi: ${escapeHtml(dorm.warden)}` : "Tarbiyachi tayinlanmagan"].filter(Boolean).join(" · ")
           : "Xonaga joylashtirilmagan"
       )}
-      ${payTile}
-    </div>
+    </div>`;
+
+  // 💳 To'lov — alohida tab (fan guruhida to'lov ma'lumoti yo'q — tab ham chiqmaydi)
+  const paymentsHtml = `
+    <p class="section-label" style="margin:0 2px 8px">O'QISH TO'LOVI</p>
+    ${payTile}
     ${
       pay?.online?.length && pay.total_debt > 0
         ? `<button type="button" class="btn pupil-pay-online" id="pupil-pay-online">💳 Online to'lash · ${money(pay.total_debt)}</button>`
@@ -12343,24 +12344,19 @@ async function renderPupilHome() {
   const infoHtml = `
     ${birthdayHtml}
     ${schoolHtml}
-    <div id="pupil-tg"></div>
     ${personalHtml}`;
 
   // 🏆 Natijalar — o'quvchining yutuqlar sahifasi. G'oyalar: Khan Academy (progress va o'sish), Kundalik/Canvas
   // (fanlar bo'yicha baholar), Duolingo (reyting va sinf bilan solishtirish).
   //   1) Reyting kartasi — sinfdagi o'rin, o'z o'rtachasi va sinf o'rtachasi yonma-yon, farq.
   //   2) Qisqa ko'rsatkichlar — natijalar soni, eng yaxshisi, oxirgi 5 tasi (oldingi 5 tasiga nisbatan o'sish).
-  //   3) O'sish grafigi — oxirgi 12 ta natija foizi vaqt bo'yicha (sinf o'rtachasi — uzuq chiziq);
+  //   3) O'sish grafigi — oxirgi 12 ta test foizi (topshiriqlarsiz) vaqt bo'yicha (sinf o'rtachasi — uzuq chiziq);
   //      nuqta bosilsa yoki ustiga kelinsa, pastda o'sha natija yoziladi.
   //   4) Fanlar bo'yicha o'rtacha — bitta rang (kattalik), kuchli fan va e'tibor kerak fan yorlig'i; bosilsa filtr.
-  //   5) Ro'yxat — fan filtri, oylar bo'yicha guruhlar, manba (test / test markazi / topshiriq), rangli foiz.
+  //   5) Ro'yxat — fan filtri, oylar bo'yicha guruhlar: kun, fan, test nomi, rangli chiziq, foiz va ball.
   const scored = me.results.filter((item) => item.percent !== null && item.percent !== undefined);
   const resultLevel = (percent) => (percent >= 80 ? "is-good" : percent >= 50 ? "is-mid" : "is-low");
-  const RESULT_SOURCES = {
-    class: { icon: "📝", label: "Sinf testi" },
-    center: { icon: "🎯", label: "Test markazi" },
-    assignment: { icon: "✏️", label: "Topshiriq" },
-  };
+  const RESULT_SOURCES = { center: "Test markazi", assignment: "Topshiriq" }; // oddiy sinf testida yozilmaydi
   const average = (items) => (items.length ? Math.round((items.reduce((sum, item) => sum + Math.min(100, item.percent), 0) / items.length) * 10) / 10 : null);
   const bestResult = scored.reduce((best, item) => (!best || item.percent > best.percent ? item : best), null);
 
@@ -12415,7 +12411,8 @@ async function renderPupilHome() {
     : "";
 
   // 3) O'sish grafigi (SVG): x — natijalar ketma-ketligi (eski → yangi), y — foiz 0–100
-  const chartPoints = scored.slice(0, 12).reverse();
+  //    Faqat testlar (sinf testi va Test markazi) — topshiriq ballari o'sish chizig'iga qo'shilmaydi.
+  const chartPoints = scored.filter((item) => item.source !== "assignment").slice(0, 12).reverse();
   const chartW = 320;
   const chartH = 120;
   const padX = 12;
@@ -12423,14 +12420,16 @@ async function renderPupilHome() {
   const padBottom = 10;
   const xAt = (index) => (chartPoints.length === 1 ? chartW / 2 : padX + (index * (chartW - padX * 2)) / (chartPoints.length - 1));
   const yAt = (percent) => padTop + ((100 - Math.min(100, Math.max(0, percent))) * (chartH - padTop - padBottom)) / 100;
+  // Chapdagi yozuvlar: «sinf» yaqinida turgan raqam yozilmaydi, aks holda ikkalasi ustma-ust tushadi (1% ≈ 1px)
+  const axisLabels = [100, 50].filter((value) => rating.class_avg === null || Math.abs(value - rating.class_avg) >= 14);
   const chartCaption = (item) =>
     `<b>${escapeHtml(item.title)}</b><span>${plainDate(item.date)}${item.subject ? ` · ${escapeHtml(item.subject)}` : ""}</span><b class="res-pct ${resultLevel(item.percent)}">${Math.round(item.percent)}%</b>`;
   const chartHtml =
     chartPoints.length >= 2
-      ? `<p class="section-label" style="margin:18px 2px 8px">O'SISH DINAMIKASI · OXIRGI ${chartPoints.length} TA NATIJA (%)</p>
+      ? `<p class="section-label" style="margin:18px 2px 8px">O'SISH DINAMIKASI · OXIRGI ${chartPoints.length} TA TEST (%)</p>
          <div class="res-chart">
            <svg viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="none" role="img"
-                aria-label="Oxirgi ${chartPoints.length} ta natija foizi: ${chartPoints.map((item) => Math.round(item.percent)).join(", ")}">
+                aria-label="Oxirgi ${chartPoints.length} ta test foizi: ${chartPoints.map((item) => Math.round(item.percent)).join(", ")}">
              ${[0, 50, 100].map((value) => `<line class="res-grid" x1="0" x2="${chartW}" y1="${yAt(value)}" y2="${yAt(value)}"></line>`).join("")}
              ${rating.class_avg !== null ? `<line class="res-avg" x1="0" x2="${chartW}" y1="${yAt(rating.class_avg)}" y2="${yAt(rating.class_avg)}"></line>` : ""}
              <path class="res-area" d="M${xAt(0)},${yAt(0)} ${chartPoints.map((item, index) => `L${xAt(index)},${yAt(item.percent)}`).join(" ")} L${xAt(chartPoints.length - 1)},${yAt(0)} Z"></path>
@@ -12445,8 +12444,7 @@ async function renderPupilHome() {
                            aria-label="${escapeHtml(item.title)}: ${Math.round(item.percent)}%"><i></i></button>`
                )
                .join("")}
-             <span class="res-axis" style="top:${(yAt(100) / chartH) * 100}%">100</span>
-             <span class="res-axis" style="top:${(yAt(50) / chartH) * 100}%">50</span>
+             ${axisLabels.map((value) => `<span class="res-axis" style="top:${(yAt(value) / chartH) * 100}%">${value}</span>`).join("")}
              ${rating.class_avg !== null ? `<span class="res-avg-label" style="top:${(yAt(rating.class_avg) / chartH) * 100}%" title="Sinf o'rtachasi: ${formatNumber(rating.class_avg)}%">sinf</span>` : ""}
            </div>
          </div>
@@ -12482,18 +12480,22 @@ async function renderPupilHome() {
   // 5) Ro'yxat: fan filtri va oylar bo'yicha guruhlar
   const resultSubjects = [...new Set(me.results.map((item) => item.subject || "Boshqa"))];
   if (pupilResultsSubject && !resultSubjects.includes(pupilResultsSubject)) pupilResultsSubject = "";
+  //    Qator: chapda kun, o'rtada fan (yirik) va test nomi, ostida foiz chizig'i, o'ngda foiz va ball.
   const resultRowHtml = (item) => {
-    const source = RESULT_SOURCES[item.source] || RESULT_SOURCES.class;
+    const [, month, day] = String(item.date).slice(0, 10).split("-").map(Number);
+    const source = RESULT_SOURCES[item.source] || "";
     const best = bestResult && item === bestResult;
+    const graded = item.percent !== null && item.percent !== undefined;
     return `
-      <div class="res-row">
-        <span class="res-row-icon">${source.icon}</span>
+      <div class="res-item ${graded ? resultLevel(item.percent) : ""}">
+        <span class="res-item-day"><b>${day}</b><small>${FEE_MONTH_NAMES[month - 1].slice(0, 3).toLowerCase()}</small></span>
         <span class="subj-task-text">
-          <b>${best ? "🏆 " : ""}${escapeHtml(item.title)}</b>
-          <small>${plainDate(item.date)} · ${escapeHtml(item.subject || "Boshqa")} · ${source.label}</small>
+          <b>${escapeHtml(item.subject || "Boshqa")}</b>
+          <small>${best ? "🏆 " : ""}${source ? `${source} · ` : ""}${escapeHtml(item.title)}</small>
+          ${graded ? `<span class="res-item-bar"><i style="width:${Math.min(100, Math.max(0, item.percent))}%"></i></span>` : ""}
         </span>
-        <span class="res-row-score">
-          ${item.percent !== null && item.percent !== undefined ? `<b class="res-pct ${resultLevel(item.percent)}">${Math.round(item.percent)}%</b>` : ""}
+        <span class="res-item-score">
+          ${graded ? `<b>${Math.round(item.percent)}%</b>` : ""}
           <small>${formatNumber(item.score)}/${formatNumber(item.max_score)}</small>
         </span>
       </div>`;
@@ -12692,7 +12694,7 @@ async function renderPupilHome() {
     ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">OYLIK TAQVIM</p><div id="att-calendar">${calendarHtml()}</div>` : ""}
     ${attSubjectsHtml}`;
 
-  // 🪪 Bosh karta: salomlashuv, sinf / ID / holat, bugungi dars va 4 ta bosiladigan ko'rsatkich (bosilsa — o'sha tab).
+  // 🪪 Bosh karta: salomlashuv, ID / maktab / holat, bugungi dars va 4 ta bosiladigan ko'rsatkich (bosilsa — o'sha tab).
   // G'oyalar: Duolingo / Khan Academy bosh ekrani (salom + bugungi holat), maktab ilovalari (hozirgi dars).
   const hour = new Date().getHours();
   const greeting = hour < 5 ? "Xayrli tun" : hour < 11 ? "Xayrli tong" : hour < 17 ? "Xayrli kun" : "Xayrli kech";
@@ -12718,7 +12720,7 @@ async function renderPupilHome() {
         <div style="min-width:0;flex:1">
           <small class="pupil-hero-greet">${greeting}${firstName ? `, ${escapeHtml(firstName)}` : ""} 👋</small>
           <h3>${escapeHtml(me.name)}</h3>
-          <p>${[`📚 ${escapeHtml(me.class_name)}`, me.code ? `🆔 ${me.code}` : "", me.school_name ? escapeHtml(me.school_name) : ""].filter(Boolean).join(" · ")}</p>
+          <p>${[me.code ? `🆔 ${me.code}` : "", me.school_name ? escapeHtml(me.school_name) : ""].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
       ${
@@ -12738,6 +12740,7 @@ async function renderPupilHome() {
       </div>
     </div>`;
 
+  if (pupilProfileTab === "payments" && !pay) pupilProfileTab = "info";
   const tab = pupilProfileTab;
   showPage(`
     ${
@@ -12760,20 +12763,33 @@ async function renderPupilHome() {
       <button class="tab ${tab === "results" ? "active" : ""}" data-pupil-tab="results">Natijalar</button>
       <button class="tab ${tab === "schedule" ? "active" : ""}" data-pupil-tab="schedule">Jadval</button>
       <button class="tab ${tab === "attendance" ? "active" : ""}" data-pupil-tab="attendance">Davomat</button>
+      ${pay ? `<button class="tab ${tab === "payments" ? "active" : ""}" data-pupil-tab="payments">To'lov</button>` : ""}
+      <button class="tab ${tab === "reminders" ? "active" : ""}" data-pupil-tab="reminders">Eslatmalar</button>
     </div>
     <div data-pupil-panel="info" ${tab === "info" ? "" : "hidden"}>${infoHtml}</div>
     <div data-pupil-panel="schedule" ${tab === "schedule" ? "" : "hidden"}>${scheduleBlockHtml}</div>
     <div data-pupil-panel="subjects" ${tab === "subjects" ? "" : "hidden"}>${subjectsTabHtml}</div>
     <div data-pupil-panel="results" ${tab === "results" ? "" : "hidden"}>${resultsPanelHtml}</div>
     <div data-pupil-panel="attendance" ${tab === "attendance" ? "" : "hidden"}>${attendancePanelHtml}</div>
+    ${pay ? `<div data-pupil-panel="payments" ${tab === "payments" ? "" : "hidden"}>${paymentsHtml}</div>` : ""}
+    <div data-pupil-panel="reminders" ${tab === "reminders" ? "" : "hidden"}><div id="pupil-tg"></div></div>
   `, { exitRoot: pupilIsRoot() });
 
+  // Tablar ekranga sig'masa yonga suriladi — ochiq tab doim ko'rinib tursin
+  const tabStrip = document.querySelector(".pupil-tabs");
+  const showActiveTab = () => {
+    const active = tabStrip.querySelector(".tab.active");
+    const shift = active.getBoundingClientRect().left - tabStrip.getBoundingClientRect().left;
+    tabStrip.scrollLeft += shift - (tabStrip.clientWidth - active.offsetWidth) / 2;
+  };
+  showActiveTab();
   // Tab almashganda faqat panel ko'rinishi o'zgaradi — ma'lumotlar allaqachon yuklangan
   document.querySelectorAll("[data-pupil-tab]").forEach((button) =>
     button.addEventListener("click", () => {
       pupilProfileTab = button.dataset.pupilTab;
       document.querySelectorAll("[data-pupil-tab]").forEach((item) => item.classList.toggle("active", item === button));
       document.querySelectorAll("[data-pupil-panel]").forEach((panel) => (panel.hidden = panel.dataset.pupilPanel !== pupilProfileTab));
+      showActiveTab();
     })
   );
   loadPupilTelegram();
@@ -12807,10 +12823,6 @@ async function renderPupilHome() {
     bindSubjectDetail();
   };
   if (subjectDetail) bindSubjectDetail();
-  // Darslar lentasi o'tgan darslardan emas, hozirgi/keyingi darsdan boshlab ko'rinadi
-  const lessonStrip = document.querySelector(".subj-lessons");
-  const firstLesson = lessonStrip?.querySelector(".subj-lesson:not(.is-past)");
-  if (lessonStrip && firstLesson) lessonStrip.scrollLeft = firstLesson.offsetLeft; // lenta — offsetParent (position: relative)
   document.querySelectorAll("[data-pupil-subject]").forEach((button) =>
     button.addEventListener("click", () => {
       if (pupilSubjectKey !== button.dataset.pupilSubject) pupilSubjectFilter = "todo";
@@ -12871,7 +12883,7 @@ async function renderPupilHome() {
   if (attCalendar) drawAttCalendar();
   document.querySelector('[data-action="pupil-back"]')?.addEventListener("click", guarded(pupilBack));
   maybeGuide("pupil-home");
-  document.getElementById("pupil-settings").addEventListener("click", () => renderPupilSettings(me.login, me.name));
+  document.getElementById("pupil-settings").addEventListener("click", guarded(() => renderPupilSettings(me.login, me.name)));
   document.querySelectorAll("[data-pupil-child]").forEach((button) =>
     button.addEventListener(
       "click",

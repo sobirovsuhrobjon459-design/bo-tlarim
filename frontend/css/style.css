@@ -4686,18 +4686,6 @@ html.guide-open body {
 }
 .subj-lesson small { display: block; font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
 .subj-lesson b { display: block; font-size: 14px; white-space: nowrap; }
-.subj-lesson i {
-  font-style: normal;
-  margin-left: 4px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--subj);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-}
-.subj-lesson.is-live { background: var(--subj-bg); border-color: var(--subj); }
-.subj-lesson.is-past { opacity: 0.55; }
 .subj-lesson:disabled { cursor: default; }
 
 /* Plitka qo'shimchalari */
@@ -4954,8 +4942,22 @@ html.guide-open body {
   font-size: 18px;
   background: rgba(107, 114, 128, 0.1);
 }
-.res-row-score { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.res-row-score small { color: var(--color-text-muted); font-size: 12px; }
+/* Natija qatori: kun · fan, test nomi va foiz chizig'i · foiz va ball */
+.res-item { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
+.res-item + .res-item { border-top: 1px solid var(--color-border); }
+.res-item small { display: block; font-size: 12px; color: var(--color-text-muted); }
+.res-item .subj-task-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-item-day { flex: none; width: 30px; text-align: center; }
+.res-item-day b { display: block; font-size: 19px; line-height: 1.1; }
+.res-item-score { flex: none; min-width: 52px; text-align: right; }
+.res-item-score b { display: block; font-size: 17px; line-height: 1.2; }
+.res-item-bar { display: block; height: 6px; margin-top: 7px; border-radius: 3px; background: rgba(107, 114, 128, 0.14); overflow: hidden; }
+.res-item-bar i { display: block; height: 100%; border-radius: 3px; background: var(--color-primary); }
+.res-item.is-good .res-item-score b { color: var(--color-primary-dark); }
+.res-item.is-mid .res-item-bar i { background: #f08a24; }
+.res-item.is-mid .res-item-score b { color: #b8620e; }
+.res-item.is-low .res-item-bar i { background: #e5484d; }
+.res-item.is-low .res-item-score b { color: #c62a2f; }
 
 /* ========== O'quvchi kabineti: «Davomat» — umumiy karta, oylik taqvim, tarix ========== */
 /* Holat ranglari — ilovadagi davomat tugmalari bilan bir xil (bor / kechikdi / sababli / yo'q) */
@@ -6106,7 +6108,15 @@ b.qg-cell.g2 { background: #dc2626; }
 .adv-work summary { font-weight: 700; cursor: pointer; }
 .adv-work p { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 
-/* O'quvchi kabineti tablari (5 ta): tor ekranda sig'masa — yonga suriladi */
+/* Kabinet sozlamalari: joriy login va parol */
+.pupil-login-card { padding: 4px 14px; }
+.pupil-login-card > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; }
+.pupil-login-card > div + div { border-top: 1px solid var(--color-border); }
+.pupil-login-card span, .pupil-login-card small { color: var(--color-text-muted); }
+.pupil-login-card small { text-align: right; }
+.pupil-login-value { font-size: 18px; letter-spacing: 0.02em; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+
+/* O'quvchi kabineti tablari (7 tagacha): tor ekranda sig'masa — yonga suriladi */
 .pupil-tabs {
   overflow-x: auto;
   scrollbar-width: none;
