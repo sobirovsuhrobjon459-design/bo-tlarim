@@ -7396,6 +7396,487 @@ select.is-invalid,
   }
 }
 
+/* Moliya: boshqaruv paneli. Hozirgi daftar uslubi ustiga: to'q karta — sof foyda, ostida pul va ishlar ro'yxati */
+.fin-page [hidden] {
+  display: none !important;
+}
+
+.fin-hero {
+  display: block;
+  width: 100%;
+  padding: 18px;
+  font: inherit;
+  text-align: left;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border: 0;
+  border-radius: 26px;
+  cursor: pointer;
+}
+
+.fin-hero:focus-visible,
+.fin-link:focus-visible,
+.fin-day-head:focus-visible,
+.fin-pay:focus-visible,
+.fin-expense:focus-visible,
+.fin-dock button:focus-visible,
+.fin-choices button:focus-visible,
+.fin-quick button:focus-visible,
+.fin-edit:focus-visible,
+.fin-wallet-empty:focus-visible {
+  outline: 3px solid var(--cm-student);
+  outline-offset: 2px;
+}
+
+.fin-hero small {
+  font-size: 13px;
+  color: #b7c6cd;
+}
+
+.fin-hero-sum {
+  display: block;
+  margin-top: 2px;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-hero-sum em,
+.fin-wallet-total em {
+  margin-left: 6px;
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: #b7c6cd;
+}
+
+.fin-hero-compare {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: #a8f063;
+}
+
+.fin-hero-compare.is-down {
+  color: #ffb3a9;
+}
+
+.fin-hero-compare svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.fin-hero-split {
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.fin-hero-split > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-hero-more {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-style: normal;
+  color: #b7c6cd;
+}
+
+.fin-hero-more::after {
+  content: "›";
+  display: inline-block;
+  margin-left: 6px;
+  transform: rotate(90deg);
+}
+
+.fin-hero[aria-expanded="true"] .fin-hero-more::after {
+  transform: rotate(-90deg);
+}
+
+.fin-ledger {
+  margin-top: 10px;
+}
+
+.fin-ledger .ledger-total b {
+  font-size: 24px;
+}
+
+.fin-wallet-total {
+  display: block;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-wallet-total em {
+  color: var(--cm-muted);
+}
+
+.fin-wallet .cm-card-head {
+  margin-bottom: 4px;
+}
+
+.fin-wallet .cat-bar {
+  height: 10px;
+  margin-top: 12px;
+}
+
+.fin-wallet-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.fin-wallet-row.is-first {
+  margin-top: 0;
+}
+
+.fin-wallet-row > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-wallet-row small,
+.fin-income-head > small {
+  font-size: 12.5px;
+  color: var(--cm-muted);
+}
+
+.fin-wallet-row small i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  background: var(--c);
+  border-radius: 3px;
+}
+
+.fin-page .is-minus:not(.ledger-row) {
+  color: #c4372b;
+}
+
+.fin-edit {
+  margin: -10px -8px -10px 0;
+  padding: 10px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2f7391;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.fin-link,
+.fin-wallet-empty,
+.fin-day-head,
+.fin-pay,
+.fin-expense {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  cursor: pointer;
+}
+
+.fin-link,
+.fin-day-head,
+.fin-pay {
+  padding: 12px 0;
+  background: none;
+  border: 0;
+}
+
+.fin-links,
+.fin-day-list {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.fin-link + .fin-link,
+.fin-day + .fin-day,
+.fin-pay {
+  border-top: 1px solid var(--cm-hair);
+}
+
+.fin-link > i,
+.fin-wallet-empty > i,
+.fin-day-head > i {
+  flex: none;
+  font-size: 20px;
+  font-style: normal;
+  line-height: 1;
+  color: var(--cm-quiet);
+}
+
+.fin-link-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--cm-quiet-tint);
+  border-radius: 13px;
+}
+
+.fin-link-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.fin-link.is-debt .fin-link-icon {
+  color: #c4372b;
+  background: var(--cm-debt-tint);
+}
+
+.fin-link.is-debt .fin-link-side {
+  color: #c4372b;
+}
+
+.fin-link-main,
+.fin-wallet-empty > span:nth-child(2) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 15px;
+}
+
+.fin-link-main small,
+.fin-wallet-empty small {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--cm-muted);
+}
+
+.fin-link-side,
+.fin-pay-sum {
+  flex: none;
+  font-size: 15px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-pay-sum {
+  color: #2f7d14;
+}
+
+.fin-day-head[aria-expanded="true"] > i {
+  transform: rotate(90deg);
+}
+
+.fin-day.is-empty .fin-day-head {
+  cursor: default;
+}
+
+.fin-day.is-empty .fin-pay-sum {
+  color: var(--cm-muted);
+}
+
+.fin-day-items {
+  margin: 0 0 10px;
+  padding: 0 12px;
+  background: #f6f9f7;
+  border-radius: 16px;
+}
+
+.fin-pay:first-child {
+  border-top: 0;
+}
+
+.fin-pay .fin-link-main,
+.fin-pay-sum {
+  font-size: 14px;
+}
+
+.fin-days-chart {
+  display: flex;
+  gap: 2px;
+  height: 104px;
+  margin-top: 16px;
+}
+
+.fin-days-chart > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.fin-days-chart i {
+  width: 100%;
+  max-width: 12px;
+  height: calc(var(--h) * 0.82);
+  min-height: 2px;
+  background: var(--cm-student);
+  border-radius: 3px 3px 1px 1px;
+}
+
+.fin-days-chart i[style="--h:0%"] {
+  background: var(--cm-hair);
+}
+
+.fin-days-chart .is-today i {
+  background: var(--cm-ink);
+}
+
+.fin-days-chart .is-next {
+  opacity: 0.45;
+}
+
+.fin-days-chart small {
+  height: 16px;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--cm-muted);
+}
+
+.fin-expense {
+  background: none;
+  border-width: 1px 0 0;
+  border-style: solid;
+  border-color: var(--cm-hair);
+}
+
+.cm-card-head + .fin-expense {
+  border-top: 0;
+}
+
+.fin-dock {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 7px;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 22px;
+  box-shadow: 0 10px 26px rgba(11, 31, 42, 0.14);
+}
+
+.fin-dock button {
+  min-height: 48px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--cm-ink);
+  border: 0;
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.fin-dock button.is-quiet {
+  color: var(--cm-ink);
+  background: var(--cm-quiet-tint);
+}
+
+.fin-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.fin-choices button,
+.fin-quick button {
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--color-text);
+  background: #ffffff;
+  border: 1.5px solid var(--color-border);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.fin-choices button[aria-pressed="true"] {
+  background: #ecf9df;
+  border-color: #2f7d14;
+}
+
+.fin-choices small {
+  display: block;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.fin-choices small.is-due {
+  color: #c4372b;
+}
+
+.fin-quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+html:root .sheet .btn.fin-danger {
+  color: #c4372b;
+}
+
+.fin-page .audit-chips {
+  margin: 14px -16px 0;
+}
+
+@media (max-width: 359px) {
+  .fin-hero-split {
+    gap: 14px;
+  }
+
+  .fin-hero-split > span {
+    font-size: 15px;
+  }
+
+  .fin-hero-more {
+    font-size: 0;
+  }
+
+  .fin-hero-more::after {
+    margin-left: 0;
+    font-size: 16px;
+  }
+}
+
+/* Moliya: boshqaruv paneli tugadi */
+
 /* ---------- Xatolar ustida mashq ----------
    Asosiy belgi — zinapoya: pog'onalar balandlashib boradi (xato → ertaga → 3 kun → 7 kun → o'zlashtirildi),
    har birining ustida o'sha pog'onadagi savollar soni. Pog'ona ranglari: marjon, amber, ko'k, lime. */

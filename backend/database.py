@@ -1488,9 +1488,49 @@ class Expense(Base):
     spent_on: Mapped[date] = mapped_column(index=True)
     note: Mapped[str] = mapped_column(String(300), default="")
     staff_user_id: Mapped[int | None] = mapped_column(default=None)
+    for_month: Mapped[str | None] = mapped_column(String(7), default=None)  # ish haqi qaysi oy uchun: "2026-11"
+    wallet: Mapped[str | None] = mapped_column(String(10), default=None)  # pul qayerdan ketdi (WALLETS); eski yozuvda bo'sh
     created_by: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class SalaryChange(Base):
+    """
+    Ish haqi tarixi: xodimga qaysi oydan qancha. Har oy O'SHA paytdagi maosh bilan hisoblanadi — maosh oshsa,
+    o'tgan oylar foydasi o'zgarmaydi. from_month "0000-00" — tarix boshlanishidan oldingi maosh.
+    """
+
+    __tablename__ = "salary_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    from_month: Mapped[str] = mapped_column(String(7))
+    mode: Mapped[str | None] = mapped_column(String(10), default=None)  # SchoolMember.salary_mode kabi; bo'sh — o'chirilgan
+    value: Mapped[int] = mapped_column(default=0)
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+WALLETS = {"cash": "Naqd", "card": "Karta", "bank": "Hisob raqam"}
+
+
+class WalletBalance(Base):
+    """
+    Kassada sanab ko'rilgan haqiqiy pul (naqd, karta, hisob raqam). Hozirgi qoldiq = oxirgi yozuv + undan keyingi
+    to'lovlar − undan keyingi xarajatlar. Faqat qo'shiladi: qayta kiritilsa, yangi yozuv.
+    """
+
+    __tablename__ = "wallet_balances"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    wallet: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    set_on: Mapped[date] = mapped_column()
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class AuditLog(Base):
@@ -3126,6 +3166,14 @@ class SalaryIn(BaseModel):
     # fixed — oylik summa, percent — o'z guruhlari tushumidan foiz, lesson — har o'tilgan dars uchun
     salary_mode: Literal["fixed", "percent", "lesson"] | None = None  # None — ish haqi o'chiriladi
     salary_value: int = Field(default=0, ge=0, le=1_000_000_000)
+    from_month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")  # bo'sh — joriy oydan
+
+
+class WalletsIn(BaseModel):
+    # Bo'sh — shu hisobga tegilmaydi
+    cash: int | None = Field(default=None, ge=0, le=100_000_000_000)
+    card: int | None = Field(default=None, ge=0, le=100_000_000_000)
+    bank: int | None = Field(default=None, ge=0, le=100_000_000_000)
 
 
 class ExpenseIn(BaseModel):
@@ -3134,6 +3182,8 @@ class ExpenseIn(BaseModel):
     spent_on: date = Field(default_factory=date.today)
     note: str = Field(default="", max_length=300)
     staff_user_id: int | None = None
+    for_month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")  # ish haqi qaysi oy uchun
+    wallet: Literal["cash", "card", "bank"] = "cash"
 
 
 class MistakeAnswerIn(BaseModel):

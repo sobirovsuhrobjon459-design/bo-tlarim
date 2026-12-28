@@ -10861,17 +10861,150 @@ async function renderAudit(action = null) {
   );
 }
 
+const FIN_WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
+
+// Mahalliy sana kaliti ("2026-12-28"). toISOString() UTC beradi — tungi soat 5 gacha kechagi kun chiqardi
+function financeDateKey(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// "Bugun", "Kecha" yoki "24-dekabr, payshanba"
+function financeDayLabel(key) {
+  const [year, month, day] = key.split("-").map(Number);
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (key === financeDateKey()) return "Bugun";
+  if (key === financeDateKey(yesterday)) return "Kecha";
+  return `${day}-${FEE_MONTH_NAMES[month - 1].toLowerCase()}, ${FIN_WEEKDAYS[new Date(year, month - 1, day).getDay()]}`;
+}
+
+function financeMonthHtml(data) {
+  return `
+    <div class="finance-month">
+      <button type="button" class="month-step" data-finance-shift="-1" aria-label="Oldingi oy">‹</button>
+      <b>${escapeHtml(data.label)}</b>
+      <button type="button" class="month-step" data-finance-shift="1" aria-label="Keyingi oy" ${data.month >= localMonthKey() ? "disabled" : ""}>›</button>
+    </div>`;
+}
+
+// Oy almashtirgich va "←" (Moliya ichki sahifalarida bir xil)
+function wireFinancePage(data, render) {
+  document.querySelectorAll("[data-finance-shift]").forEach((button) =>
+    button.addEventListener("click", guarded(() => render(shiftMonthKey(data.month, Number(button.dataset.financeShift)))))
+  );
+  document.querySelector('[data-action="back-to-finance"]')?.addEventListener("click", guarded(() => renderFinance(data.month)));
+}
+
+function financeCompareText(compare) {
+  if (!compare) return "";
+  const { percent, kind } = compare;
+  const month = compare.month_label.toLowerCase();
+  const diff = percent ? `${Math.abs(percent)}% ${percent > 0 ? "ko'p" : "kam"}` : "";
+  if (kind === "profit") return diff ? `${month}dan ${diff}` : `${month} bilan teng`;
+  return diff ? `Tushum ${month}ning shu kunigacha bo'lganidan ${diff}` : `Tushum ${month}ning shu kunigacha bo'lgani bilan teng`;
+}
+
+function categoryBarHtml(rows) {
+  const total = rows.reduce((sum, row) => sum + row.amount, 0);
+  const tone = (row) => EXPENSE_TONES[row.category] || "#9aa9b0";
+  return `
+    <div class="cat-bar">${rows
+      .map((row) => `<i style="--w:${(row.amount * 100) / total}%;--c:${tone(row)}" title="${escapeHtml(row.label)}"></i>`)
+      .join("")}</div>
+    <div class="cat-legend">${rows
+      .map((row) => `<span><i style="--c:${tone(row)}"></i>${escapeHtml(row.label)} <b>${Math.round((row.amount * 100) / total)}%</b></span>`)
+      .join("")}</div>`;
+}
+
+const WALLET_TONES = { cash: "#7fd13b", card: "#f5a524", bank: "#4f9fbd" };
+
+// Kassa qoldig'i: hozir qo'lda bor pul (faqat joriy oyda ko'rinadi — u o'tgan oyga tegishli emas)
+function walletCardHtml(data) {
+  const { items, total } = data.wallets;
+  const positive = items.reduce((sum, item) => sum + Math.max(item.amount || 0, 0), 0);
+  if (total === null) {
+    if (!data.can_edit) return "";
+    return `
+      <button type="button" class="cm-card fin-wallet-empty" data-wallet-edit>
+        <span class="fin-link-icon">${phIcon("wallet")}</span>
+        <span><b>Kassa qoldig'ini kiriting</b><small>Naqd, karta va hisob raqamda hozir qancha pul bor. Keyin to'lov va xarajatlar o'zi qo'shilib-ayriladi.</small></span>
+        <i aria-hidden="true">›</i>
+      </button>`;
+  }
+  return `
+    <section class="cm-card fin-wallet">
+      <div class="cm-card-head"><h3>Hozir qo'lda bor pul</h3>${data.can_edit ? `<button type="button" class="fin-edit" data-wallet-edit>To'g'rilash</button>` : ""}</div>
+      <b class="fin-wallet-total${total < 0 ? " is-minus" : ""}">${formatNumber(total)}<em>so'm</em></b>
+      ${
+        positive
+          ? `<div class="cat-bar">${items
+              .filter((item) => item.amount > 0)
+              .map((item) => `<i style="--w:${(item.amount * 100) / positive}%;--c:${WALLET_TONES[item.key]}"></i>`)
+              .join("")}</div>`
+          : ""
+      }
+      <div class="fin-wallet-row">
+        ${items
+          .map(
+            (item) => `
+              <span><small><i style="--c:${WALLET_TONES[item.key]}"></i>${escapeHtml(item.label)}</small>
+                <b class="${item.amount < 0 ? "is-minus" : ""}">${item.amount === null ? "—" : formatNumber(item.amount)}</b></span>`
+          )
+          .join("")}
+      </div>
+      ${total < 0 || items.some((item) => item.amount < 0) ? `<p class="cm-hint">Qoldiq manfiy: pulni sanab, «To'g'rilash» orqali haqiqiy summani kiriting.</p>` : ""}
+    </section>`;
+}
+
+function openWalletSheet(data, onSaved) {
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 4px">Kassa qoldig'i</h3>
+    <p class="subtitle" style="margin:0 0 12px">Pulni sanab, hozirgi haqiqiy summani yozing. Shundan keyingi to'lov va xarajatlar o'zi hisoblanadi.</p>
+    ${data.wallets.items
+      .map(
+        (item) => `
+          <label class="field-label" for="wallet-${item.key}">${escapeHtml(item.label)} (so'm)</label>
+          <input class="input" id="wallet-${item.key}" type="number" inputmode="numeric" min="0" value="${item.amount ?? ""}" placeholder="0" />`
+      )
+      .join("")}
+    <p class="cm-hint">O'tkazma, Payme va Click to'lovlari hisob raqamga qo'shiladi. Naqd pulni bankka topshirsangiz, shu yerda ikkala summani yangilang.</p>
+    <button class="btn" id="wallet-save" style="margin-top:12px">Saqlash</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+  `);
+  sheet.querySelector("#wallet-save").addEventListener(
+    "click",
+    guarded(async () => {
+      const body = {};
+      for (const item of data.wallets.items) {
+        const value = sheet.querySelector(`#wallet-${item.key}`).value.trim();
+        if (value === "") continue;
+        if (!(Number(value) >= 0)) throw new Error(`${item.label}: summa manfiy bo'lmasin`);
+        body[item.key] = Math.round(Number(value));
+      }
+      if (!Object.keys(body).length) throw new Error("Kamida bitta summani kiriting");
+      await api("/api/schools/finance/wallets", { method: "PUT", body });
+      close();
+      showToast("✅ Kassa qoldig'i saqlandi");
+      await onSaved();
+    })
+  );
+}
+
+/*
+  «Moliya» bosh ekrani — rahbar uchun: sof foyda, qo'lda bor pul va hal qilinadigan ishlar (qarzdorlar, berilmagan
+  ish haqi). Tafsilot ichki sahifalarda: Tushumlar, Ish haqi, Xarajatlar. Karta bosilsa — hisob-kitob ochiladi.
+*/
 async function renderFinance(month = financeMonth) {
   const data = await api(`/api/schools/finance${month ? `?month=${month}` : ""}`);
   financeMonth = data.month;
   lastFinance = data;
-  const isCurrent = data.month >= localMonthKey();
-  const salaryCost = data.income - data.other_expenses - data.profit;
   // Yakka repetitor o'ziga ish haqi yozmaydi (oldin yozilgan bo'lsa, ko'rinib turadi)
-  const withSalary = !isSoloTutor() || salaryCost > 0 || data.salaries.some((row) => row.mode);
+  const withSalary = !isSoloTutor() || data.salary_cost > 0 || data.salaries.some((row) => row.mode);
   const shortLabel = (key) => CM_SHORT_MONTHS[Number(key.slice(5)) - 1];
   const maxBar = Math.max(1, ...data.history.flatMap((row) => [row.income, row.costs]));
-  const expenseTotal = data.expenses_by_category.reduce((sum, row) => sum + row.amount, 0);
+  const unpaidStaff = data.salaries.filter((row) => row.left > 0).length;
+  const compare = financeCompareText(data.compare);
 
   const chart = data.history
     .map(
@@ -10887,63 +11020,82 @@ async function renderFinance(month = financeMonth) {
     )
     .join("");
 
-  const salaryRows = data.salaries
-    .map((row) => {
-      const left = Math.max(row.accrued - row.paid, 0);
-      const done = row.accrued ? Math.min(100, Math.round((row.paid * 100) / row.accrued)) : 0;
-      return `
-        <button type="button" class="pay-person${row.mode ? "" : " is-unset"}" data-salary-user="${row.user_id}" ${data.can_edit ? "" : "disabled"}>
-          <span class="lead-avatar">${escapeHtml(initials(row.name))}</span>
-          <span class="pay-person-main">
-            <b>${escapeHtml(row.name)}</b>
-            <small>${escapeHtml(salaryRuleText(row))}</small>
-            ${row.accrued ? `<span class="pay-progress" style="--w:${done}%"></span>` : ""}
-          </span>
-          <span class="pay-person-side">
-            <b>${row.accrued ? formatNumber(row.accrued) : "—"}</b>
-            <small class="${left ? "is-due" : ""}">${row.accrued ? (left ? `qoldi ${formatNumber(left)}` : "to'langan") : row.mode ? "" : "belgilash"}</small>
-          </span>
-        </button>`;
-    })
-    .join("");
-
-  const expenseRows = data.expenses
-    .map(
-      (item) => `
-        <div class="ledger-line">
-          <span class="ledger-swatch" style="--c:${EXPENSE_TONES[item.category] || "#9aa9b0"}"></span>
-          <span class="ledger-line-main">
-            <b>${escapeHtml(item.category_label)}${item.staff_name ? `: ${escapeHtml(item.staff_name)}` : ""}</b>
-            <small>${escapeHtml(dateLabel(item.spent_on))}${item.note ? `, ${escapeHtml(item.note)}` : ""}</small>
-          </span>
-          <b class="ledger-line-amount">−${formatNumber(item.amount)}</b>
-          ${data.can_edit ? `<button type="button" class="icon-x" data-cancel-expense="${item.id}" aria-label="Xarajatni bekor qilish">✕</button>` : ""}
-        </div>`
-    )
-    .join("");
+  const link = ({ to, icon, title, note, side = "", tone = "" }) => `
+    <button type="button" class="fin-link${tone ? ` ${tone}` : ""}" data-finance-open="${to}">
+      <span class="fin-link-icon">${phIcon(icon)}</span>
+      <span class="fin-link-main"><b>${title}</b><small>${note}</small></span>
+      ${side ? `<b class="fin-link-side">${side}</b>` : ""}
+      <i aria-hidden="true">›</i>
+    </button>`;
 
   showPage(`
-    <div class="cm-page">
+    <div class="cm-page fin-page">
       ${schoolPageHeader("Moliya", "back-finance")}
-      <div class="finance-month">
-        <button type="button" class="month-step" data-finance-shift="-1" aria-label="Oldingi oy">‹</button>
-        <b>${escapeHtml(data.label)}</b>
-        <button type="button" class="month-step" data-finance-shift="1" aria-label="Keyingi oy" ${isCurrent ? "disabled" : ""}>›</button>
-      </div>
+      ${financeMonthHtml(data)}
 
-      <section class="ledger">
+      <button type="button" class="fin-hero" id="finance-hero" aria-expanded="false" aria-controls="finance-ledger">
+        <small>${data.profit < 0 ? "Zarar" : "Sof foyda"}</small>
+        <b class="fin-hero-sum">${data.profit < 0 ? "−" : ""}${formatNumber(Math.abs(data.profit))}<em>so'm</em></b>
+        ${compare ? `<span class="fin-hero-compare${data.compare.percent < 0 ? " is-down" : ""}">${data.compare.percent ? phIcon(data.compare.percent > 0 ? "trend-up" : "trend-down") : ""}${escapeHtml(compare)}</span>` : ""}
+        <span class="fin-hero-split">
+          <span><small>Kirim</small><b>${formatNumber(data.income)}</b></span>
+          <span><small>Chiqim</small><b>${formatNumber(data.costs)}</b></span>
+          <i class="fin-hero-more">hisob-kitob</i>
+        </span>
+      </button>
+      <section class="ledger fin-ledger" id="finance-ledger" hidden>
         <div class="ledger-row"><span>O'qish to'lovlari</span><b>${formatNumber(data.income)}</b></div>
-        ${withSalary ? `<div class="ledger-row is-minus"><span>Ish haqi</span><b>${formatNumber(salaryCost)}</b></div>` : ""}
-        <div class="ledger-row is-minus"><span>${withSalary ? "Boshqa xarajatlar" : "Xarajatlar"}</span><b>${formatNumber(data.other_expenses)}</b></div>
+        ${withSalary ? `<div class="ledger-row is-minus"><span>Ish haqi (shu oy uchun)</span><b>${formatNumber(data.salary_cost)}</b></div>` : ""}
+        ${data.expenses_by_category
+          .filter((row) => row.category !== "salary")
+          .map((row) => `<div class="ledger-row is-minus"><span>${escapeHtml(row.label)}</span><b>${formatNumber(row.amount)}</b></div>`)
+          .join("")}
         <div class="ledger-total ${data.profit < 0 ? "is-loss" : "is-gain"}">
           <span>${data.profit < 0 ? "Zarar" : "Sof foyda"}</span>
           <b>${formatNumber(Math.abs(data.profit))}<em>so'm</em></b>
         </div>
+      </section>
+
+      ${data.is_current ? walletCardHtml(data) : ""}
+
+      <section class="cm-card fin-links">
+        ${link({
+          to: "income",
+          icon: "coins",
+          title: "Tushumlar",
+          note: data.is_current
+            ? data.today.count
+              ? `bugun ${data.today.count} ta to'lov, ${money(data.today.sum)}`
+              : "bugun hali tushum yo'q"
+            : "kunlar bo'yicha",
+          side: formatNumber(data.income),
+        })}
+        ${link({
+          to: "debtors",
+          icon: "warning",
+          title: data.debt.debtors ? `${data.debt.debtors} o'quvchi qarzdor` : "Qarzdor yo'q",
+          note: data.debt.due ? `${Math.round((data.debt.paid * 100) / data.debt.due)}% yig'ildi, reja ${compactMoney(data.debt.due).join(" ")}` : "oylik to'lov belgilanmagan",
+          side: data.debt.remaining ? formatNumber(data.debt.remaining) : "",
+          tone: data.debt.debtors ? "is-debt" : "",
+        })}
         ${
-          data.income_by_method.length
-            ? `<p class="ledger-note">${data.income_by_method.map((row) => `${escapeHtml(row.label)} ${formatNumber(row.amount)}`).join(", ")}</p>`
+          withSalary
+            ? link({
+                to: "salaries",
+                icon: "users-three",
+                title: "Ish haqi",
+                note: unpaidStaff ? `${unpaidStaff} xodimga berilmagan` : data.salary_cost ? "hammasi to'langan" : "hali belgilanmagan",
+                side: data.salary_left ? formatNumber(data.salary_left) : "",
+              })
             : ""
         }
+        ${link({
+          to: "expenses",
+          icon: "receipt",
+          title: "Xarajatlar",
+          note: data.expenses.length ? `${data.expenses.length} ta yozuv` : "hali yozilmagan",
+          side: data.expenses_total ? formatNumber(data.expenses_total) : "",
+        })}
       </section>
 
       <section class="cm-card">
@@ -10953,84 +11105,371 @@ async function renderFinance(month = financeMonth) {
         </div>
         <div class="fin-chart">${chart}</div>
       </section>
-
       ${
-        expenseTotal
-          ? `<section class="cm-card">
-               <div class="cm-card-head"><h3>Pul nimaga ketdi</h3><span>${money(expenseTotal)}</span></div>
-               <div class="cat-bar">${data.expenses_by_category
-                 .map((row) => `<i style="--w:${(row.amount * 100) / expenseTotal}%;--c:${EXPENSE_TONES[row.category] || "#9aa9b0"}" title="${escapeHtml(row.label)}"></i>`)
-                 .join("")}</div>
-               <div class="cat-legend">${data.expenses_by_category
-                 .map(
-                   (row) => `<span><i style="--c:${EXPENSE_TONES[row.category] || "#9aa9b0"}"></i>${escapeHtml(row.label)} <b>${Math.round((row.amount * 100) / expenseTotal)}%</b></span>`
-                 )
-                 .join("")}</div>
-             </section>`
+        data.costs
+          ? `<section class="cm-card"><div class="cm-card-head"><h3>Chiqim tarkibi</h3><span>${money(data.costs)}</span></div>${categoryBarHtml(data.expenses_by_category)}</section>`
           : ""
       }
-
-      <section class="cm-card" ${withSalary ? "" : "hidden"}>
-        <div class="cm-card-head"><h3>Ish haqi</h3><span>${money(data.salary_accrued)}</span></div>
-        <div class="pay-people">${salaryRows || `<p class="cm-empty">Xodim yo'q.</p>`}</div>
-        ${data.can_edit ? `<p class="cm-hint">Xodimni bosing: oylik summa yoki o'z guruhlaridan tushgan to'lovning foizini belgilang.</p>` : ""}
-      </section>
-
-      <section class="cm-card">
-        <div class="cm-card-head"><h3>Xarajatlar</h3><span>${money(expenseTotal)}</span></div>
-        ${expenseRows || `<p class="cm-empty">${escapeHtml(data.label)} uchun xarajat yozilmagan.</p>`}
-      </section>
       <button type="button" class="league-link audit-link" id="finance-audit">${phIcon("clock")}<span><b>O'zgarishlar tarixi</b><small>Kim qaysi to'lov, xarajat va narxni o'zgartirgan</small></span><i aria-hidden="true">›</i></button>
-      ${data.can_edit ? `<button type="button" class="cm-fab" id="add-expense-button">${svgIcon("plus")}<span>Xarajat yozish</span></button>` : ""}
+      ${
+        data.can_edit
+          ? `<div class="fin-dock">
+               <button type="button" class="is-quiet" id="add-expense-button">Xarajat yozish</button>
+               <button type="button" id="finance-take-payment">To'lov olish</button>
+             </div>`
+          : ""
+      }
     </div>
   `);
 
   document.querySelector('[data-action="back-finance"]').addEventListener("click", () => renderMySchool(currentSchool));
-  document.querySelectorAll("[data-finance-shift]").forEach((button) =>
-    button.addEventListener("click", guarded(() => renderFinance(shiftMonthKey(data.month, Number(button.dataset.financeShift)))))
-  );
+  wireFinancePage(data, renderFinance);
   document.querySelectorAll("[data-finance-month]").forEach((button) =>
     button.addEventListener("click", guarded(() => renderFinance(button.dataset.financeMonth)))
   );
+  const hero = document.getElementById("finance-hero");
+  hero.addEventListener("click", () => {
+    const open = hero.getAttribute("aria-expanded") !== "true";
+    hero.setAttribute("aria-expanded", String(open));
+    document.getElementById("finance-ledger").hidden = !open;
+  });
+  document.querySelector("[data-wallet-edit]")?.addEventListener("click", () => openWalletSheet(data, () => renderFinance()));
+  const pages = { income: renderFinanceIncome, debtors: renderPaymentsSummary, salaries: renderFinanceSalaries, expenses: renderFinanceExpenses };
+  document.querySelectorAll("[data-finance-open]").forEach((button) =>
+    button.addEventListener("click", guarded(() => pages[button.dataset.financeOpen](data.month)))
+  );
   document.getElementById("add-expense-button")?.addEventListener("click", () => openExpenseSheet(data));
+  document.getElementById("finance-take-payment")?.addEventListener("click", guarded(() => openSchoolMenu("accept-payment")));
   document.getElementById("finance-audit").addEventListener("click", guarded(() => renderAudit()));
-  if (data.can_edit) {
-    document.querySelectorAll("[data-salary-user]").forEach((row) =>
-      row.addEventListener("click", () => openSalarySheet(data.salaries.find((item) => item.user_id === Number(row.dataset.salaryUser)), data))
+}
+
+/*
+  «Tushumlar»: oy kunlarga bo'lingan (pul olingan kun bo'yicha). Tepada jami va kunlik ustunlar, usul bo'yicha filtr;
+  kun bosilsa — kim, qaysi oy uchun, qanday to'lagani ochiladi (ro'yxat o'sha payt olinadi).
+*/
+async function renderFinanceIncome(month = financeMonth) {
+  const data = await api(`/api/schools/finance/income${month ? `?month=${month}` : ""}`);
+  financeMonth = data.month;
+  showPage(`
+    <div class="cm-page fin-page">
+      ${schoolPageHeader("Tushumlar", "back-to-finance")}
+      ${financeMonthHtml(data)}
+      <section class="cm-card fin-income-head">
+        <small>Jami tushum</small>
+        <b class="fin-wallet-total">${formatNumber(data.total)}<em>so'm</em></b>
+        <div class="fin-wallet-row">
+          <span><small>To'lovlar</small><b>${data.count} ta</b></span>
+          <span><small>Kuniga o'rtacha</small><b>${formatNumber(data.average)}</b></span>
+          <span><small>Eng ko'p kun</small><b>${data.best ? `${Number(data.best.date.slice(8))}-${CM_SHORT_MONTHS[Number(data.best.date.slice(5, 7)) - 1].toLowerCase()}` : "—"}</b></span>
+        </div>
+        <div class="fin-days-chart" id="income-chart"></div>
+      </section>
+      ${
+        data.by_method.length > 1
+          ? `<div class="audit-chips" id="income-methods">
+               <button type="button" class="audit-chip active" data-income-method="" aria-pressed="true">Hammasi</button>
+               ${data.by_method.map((row) => `<button type="button" class="audit-chip" data-income-method="${row.method}" aria-pressed="false">${escapeHtml(row.label)}: ${formatNumber(row.amount)}</button>`).join("")}
+             </div>`
+          : ""
+      }
+      <section class="cm-card fin-day-list" id="income-days"></section>
+      ${data.count ? `<button type="button" class="btn btn-ghost" id="income-excel" style="margin-top:14px">📊 Excel'ga yuklab olish</button>` : ""}
+    </div>
+  `);
+  wireFinancePage(data, renderFinanceIncome);
+
+  const loaded = new Map(); // kun → to'lovlar (qayta ochilsa so'ralmaydi)
+  const openDays = new Set();
+  let method = "";
+  const listHost = document.getElementById("income-days");
+  const amountOf = (day) => (method ? day.methods[method] || { count: 0, sum: 0 } : day);
+
+  const drawItems = (key) => {
+    const box = listHost.querySelector(`[data-day-items="${key}"]`);
+    if (!box) return;
+    const items = loaded.get(key);
+    if (!items) {
+      box.innerHTML = `<p class="cm-hint">Yuklanmoqda…</p>`;
+      return;
+    }
+    box.innerHTML = items
+      .filter((item) => !method || item.method === method)
+      .map(
+        (item) => `
+          <button type="button" class="fin-pay" data-income-student="${item.student_id}" data-income-class="${item.class_id}">
+            <span class="fin-link-main"><b>${escapeHtml(item.student_name)}</b>
+              <small>${escapeHtml([item.class_name, `${item.month_label} uchun`, item.method_label].filter(Boolean).join(", "))}</small>
+              <small>Chek №${item.receipt_no}${item.taker && !["payme", "click"].includes(item.method) ? `, qabul qildi: ${escapeHtml(item.taker)}` : ""}</small></span>
+            <b class="fin-pay-sum">+${formatNumber(item.amount)}</b>
+          </button>`
+      )
+      .join("");
+    box.querySelectorAll("[data-income-student]").forEach((row) =>
+      row.addEventListener(
+        "click",
+        guarded(() => renderStudentPayments(Number(row.dataset.incomeClass), Number(row.dataset.incomeStudent), data.month))
+      )
     );
+  };
+  const openDay = async (key) => {
+    openDays.add(key);
+    drawItems(key);
+    if (loaded.has(key)) return;
+    try {
+      loaded.set(key, (await api(`/api/schools/finance/income/day?day=${key}`)).items);
+    } catch (error) {
+      openDays.delete(key);
+      draw();
+      throw error;
+    }
+    drawItems(key);
+  };
+
+  const draw = () => {
+    const days = data.days.filter((day) => amountOf(day).count);
+    const byDate = new Map(days.map((day) => [day.date, amountOf(day)]));
+    const top = Math.max(1, ...days.map((day) => amountOf(day).sum));
+    const chart = document.getElementById("income-chart");
+    chart.setAttribute("role", "img");
+    chart.setAttribute("aria-label", `Kunlik tushumlar, ${data.label}: ${days.length} kunda tushum bo'lgan`);
+    chart.innerHTML = Array.from({ length: data.days_in_month }, (_, index) => {
+      const key = `${data.month}-${String(index + 1).padStart(2, "0")}`;
+      const sum = byDate.get(key)?.sum || 0;
+      const mark = index === 0 || (index + 1) % 5 === 0;
+      return `<span class="${key === data.today ? "is-today" : ""}${key > data.today ? " is-next" : ""}"><i style="--h:${sum ? Math.max(4, Math.round((sum * 100) / top)) : 0}%"></i><small>${mark ? index + 1 : ""}</small></span>`;
+    }).join("");
+    const rows = days.map((day) => ({ key: day.date, ...amountOf(day) }));
+    if (data.is_current && !byDate.has(data.today)) rows.unshift({ key: data.today, count: 0, sum: 0 });
+    listHost.innerHTML = rows.length
+      ? rows
+          .map((row) => {
+            const open = openDays.has(row.key) && row.count;
+            return `
+              <div class="fin-day${row.count ? "" : " is-empty"}">
+                <button type="button" class="fin-day-head" data-day="${row.key}" aria-expanded="${open ? "true" : "false"}" ${row.count ? "" : "disabled"}>
+                  <span class="fin-link-main"><b>${financeDayLabel(row.key)}</b><small>${row.count ? `${row.count} ta to'lov` : "hali tushum yo'q"}</small></span>
+                  <b class="fin-pay-sum">${row.sum ? `+${formatNumber(row.sum)}` : "0"}</b>
+                  ${row.count ? `<i aria-hidden="true">›</i>` : ""}
+                </button>
+                <div class="fin-day-items" data-day-items="${row.key}" ${open ? "" : "hidden"}></div>
+              </div>`;
+          })
+          .join("")
+      : `<p class="cm-empty">${escapeHtml(data.label)}da tushum bo'lmagan.</p>`;
+    openDays.forEach(drawItems);
+    listHost.querySelectorAll("[data-day]").forEach((button) =>
+      button.addEventListener(
+        "click",
+        guarded(async () => {
+          const key = button.dataset.day;
+          const open = button.getAttribute("aria-expanded") !== "true";
+          button.setAttribute("aria-expanded", String(open));
+          listHost.querySelector(`[data-day-items="${key}"]`).hidden = !open;
+          if (open) await openDay(key);
+          else openDays.delete(key);
+        })
+      )
+    );
+  };
+  // Eng oxirgi tushum bo'lgan kun darhol ochiq turadi
+  if (data.days.length) openDays.add(data.days[0].date);
+  draw();
+  document.querySelectorAll("[data-income-method]").forEach((chip) =>
+    chip.addEventListener("click", () => {
+      method = chip.dataset.incomeMethod;
+      document.querySelectorAll("[data-income-method]").forEach((other) => {
+        other.classList.toggle("active", other === chip);
+        other.setAttribute("aria-pressed", String(other === chip));
+      });
+      draw();
+    })
+  );
+  document.getElementById("income-excel")?.addEventListener(
+    "click",
+    guarded(() => downloadFile(`/api/schools/finance/income/excel?month=${data.month}`, `tushumlar_${data.month}.xlsx`))
+  );
+  if (data.days.length) await openDay(data.days[0].date);
+}
+
+async function renderFinanceSalaries(month = financeMonth) {
+  const data = await api(`/api/schools/finance${month ? `?month=${month}` : ""}`);
+  financeMonth = data.month;
+  lastFinance = data;
+  const rows = data.salaries
+    .map((row) => {
+      const done = row.accrued ? Math.min(100, Math.round((row.paid * 100) / row.accrued)) : 0;
+      const extra = row.paid - row.accrued;
+      const state = row.left ? `qoldi ${formatNumber(row.left)}` : extra > 0 ? `ortiqcha ${formatNumber(extra)}` : row.accrued ? "to'langan" : row.mode ? "" : "belgilash";
+      return `
+        <button type="button" class="pay-person${row.mode || row.paid ? "" : " is-unset"}" data-salary-user="${row.user_id}">
+          <span class="lead-avatar">${escapeHtml(initials(row.name))}</span>
+          <span class="pay-person-main">
+            <b>${escapeHtml(row.name)}</b>
+            <small>${escapeHtml(salaryRuleText(row))}${row.left_on ? `, ishdan ketgan: ${plainDate(row.left_on)}` : ""}</small>
+            ${row.accrued ? `<span class="pay-progress" style="--w:${done}%"></span>` : ""}
+          </span>
+          <span class="pay-person-side">
+            <b>${row.accrued || row.paid ? formatNumber(Math.max(row.accrued, row.paid)) : "—"}</b>
+            <small class="${row.left ? "is-due" : ""}">${state}</small>
+          </span>
+        </button>`;
+    })
+    .join("");
+  showPage(`
+    <div class="cm-page fin-page">
+      ${schoolPageHeader("Ish haqi", "back-to-finance")}
+      ${financeMonthHtml(data)}
+      <section class="cm-card">
+        <div class="fin-wallet-row is-first">
+          <span><small>Hisoblandi</small><b>${formatNumber(data.salary_accrued)}</b></span>
+          <span><small>To'landi</small><b>${formatNumber(data.salary_paid)}</b></span>
+          <span><small>Qoldi</small><b class="${data.salary_left ? "is-minus" : ""}">${formatNumber(data.salary_left)}</b></span>
+        </div>
+      </section>
+      <section class="cm-card"><div class="pay-people">${rows || `<p class="cm-empty">Xodim yo'q.</p>`}</div></section>
+      ${data.can_edit ? `<p class="cm-hint">Xodimni bosing: ish haqini to'lash, avans yozish yoki maoshini o'zgartirish.</p>` : ""}
+    </div>
+  `);
+  wireFinancePage(data, renderFinanceSalaries);
+  document.querySelectorAll("[data-salary-user]").forEach((row) =>
+    row.addEventListener("click", guarded(() => openSalarySheet(Number(row.dataset.salaryUser), data.month, () => renderFinanceSalaries())))
+  );
+}
+
+function walletFieldHtml(id, selected = "cash") {
+  const labels = { cash: "Naqd", card: "Karta", bank: "Hisob raqam" };
+  return `
+    <label class="field-label" for="${id}">Pul qayerdan</label>
+    <select class="input" id="${id}">
+      ${Object.entries(labels).map(([key, label]) => `<option value="${key}" ${key === selected ? "selected" : ""}>${label}</option>`).join("")}
+    </select>`;
+}
+
+// Xodim oynasi: qaysi oy uchun va qancha to'lanadi (to'liq yoki avans), oxirgi to'lovlar
+async function openSalarySheet(userId, month, onSaved) {
+  const info = await api(`/api/schools/salary/${userId}?month=${month}`);
+  if (!info.mode && !info.payments.length && !info.history.length && info.can_edit && info.active) {
+    openSalaryRuleSheet(info, month, onSaved);
+    return;
   }
-  document.querySelectorAll("[data-cancel-expense]").forEach((button) =>
-    button.addEventListener(
-      "click",
-      guarded(async () => {
-        await api(`/api/schools/expenses/${button.dataset.cancelExpense}`, { method: "DELETE" });
-        showToast("Xarajat bekor qilindi");
-        await renderFinance();
-      })
-    )
+  // Ko'rilayotgan oy va to'liq to'lanmagan oldingi oylar (eskisi chapda)
+  const months = info.months.filter((row) => row.month === month || row.left > 0).slice(0, 3).reverse();
+  let current = months.find((row) => row.month === month);
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0 0 4px">${escapeHtml(info.name)}</h3>
+    <p class="subtitle" style="margin:0 0 12px">${escapeHtml({ fixed: `Oyiga ${money(info.value)}`, percent: `Guruhlari tushumidan ${info.value}%`, lesson: `Har dars uchun ${money(info.value)}` }[info.mode] || "Ish haqi belgilanmagan")}</p>
+    ${
+      info.can_edit
+        ? `<p class="field-label" id="salary-month-label">Qaysi oy uchun</p>
+           <div class="fin-choices" role="group" aria-labelledby="salary-month-label">
+             ${months
+               .map(
+                 (row) => `<button type="button" data-salary-month="${row.month}" aria-pressed="${row === current}"><b>${escapeHtml(row.short_label)}</b>
+                   <small class="${row.left ? "is-due" : ""}">${row.left ? `qoldi ${formatNumber(row.left)}` : row.accrued ? "to'langan" : "hisoblanmagan"}</small></button>`
+               )
+               .join("")}
+           </div>
+           <label class="field-label" for="salary-amount">Summa (so'm)</label>
+           <input class="input" id="salary-amount" type="number" inputmode="numeric" min="1" />
+           <div class="fin-quick"><button type="button" data-salary-part="1">Hammasi</button><button type="button" data-salary-part="0.5">Yarmi (avans)</button></div>
+           ${walletFieldHtml("salary-wallet")}
+           <label class="field-label" for="salary-date">To'langan kun</label>
+           <input class="input" id="salary-date" type="date" value="${financeDateKey()}" />
+           <button class="btn" id="salary-pay" style="margin-top:12px">To'landi deb yozish</button>`
+        : ""
+    }
+    ${
+      info.payments.length
+        ? `<p class="section-label" style="margin-top:16px">OXIRGI TO'LOVLAR</p>
+           ${info.payments
+             .slice(0, 6)
+             .map(
+               (item) => `<div class="ledger-line"><span class="ledger-line-main"><b>${escapeHtml(item.for_month_label)}</b><small>${[plainDate(item.spent_on), escapeHtml(item.wallet_label.toLowerCase())].filter(Boolean).join(", ")}</small></span><b class="ledger-line-amount">${formatNumber(item.amount)}</b></div>`
+             )
+             .join("")}`
+        : ""
+    }
+    ${info.can_edit && info.active ? `<button class="btn btn-ghost" id="salary-rule" style="margin-top:12px">Maoshni o'zgartirish</button>` : ""}
+    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
+  `);
+  sheet.querySelector("#salary-rule")?.addEventListener("click", () => openSalaryRuleSheet(info, month, onSaved));
+  if (!info.can_edit) return;
+  const amount = sheet.querySelector("#salary-amount");
+  const fill = (part = 1) => (amount.value = current.left ? Math.round(current.left * part) : "");
+  fill();
+  sheet.querySelectorAll("[data-salary-month]").forEach((button) =>
+    button.addEventListener("click", () => {
+      current = months.find((row) => row.month === button.dataset.salaryMonth);
+      sheet.querySelectorAll("[data-salary-month]").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+      fill();
+    })
+  );
+  sheet.querySelectorAll("[data-salary-part]").forEach((button) => button.addEventListener("click", () => fill(Number(button.dataset.salaryPart))));
+  sheet.querySelector("#salary-pay").addEventListener(
+    "click",
+    guarded(async () => {
+      const sum = Math.round(Number(amount.value || 0));
+      if (!(sum > 0)) throw new Error("Summani kiriting");
+      if (sum > current.left) {
+        const text = current.left ? `Qolgan summa ${money(current.left)}.` : `${current.label} uchun qarz yo'q.`;
+        if (!(await askConfirm(`${money(sum)} yozilsinmi? ${text} Ortig'i mukofot sifatida chiqimga qo'shiladi.`))) return;
+      }
+      await api("/api/schools/expenses", {
+        method: "POST",
+        body: {
+          category: "salary",
+          amount: sum,
+          staff_user_id: info.user_id,
+          for_month: current.month,
+          spent_on: sheet.querySelector("#salary-date").value || financeDateKey(),
+          wallet: sheet.querySelector("#salary-wallet").value,
+          note: sum < current.left ? "Avans" : "",
+        },
+      });
+      close();
+      showToast(`✅ ${current.label} uchun ${money(sum)} yozildi`);
+      await onSaved();
+    })
   );
 }
 
 const SALARY_VALUE_LABELS = { fixed: "Oyiga (so'm)", percent: "Foiz (%)", lesson: "Bir dars uchun (so'm)" };
 
-function openSalarySheet(row, data) {
-  const left = Math.max(row.accrued - row.paid, 0);
+// Maoshni belgilash: turi, miqdori va qaysi oydan. Oldingi oylar hisobi o'zgarmaydi
+function openSalaryRuleSheet(info, month, onSaved) {
+  const now = localMonthKey();
+  const months = Array.from({ length: 12 }, (_, index) => shiftMonthKey(now, -index));
   const { sheet, close } = openSheet(`
-    <h3 style="margin:0 0 4px">${escapeHtml(row.name)}</h3>
-    <p class="subtitle" style="margin:0 0 12px">${escapeHtml(data.label)}: hisoblandi ${money(row.accrued)}, to'landi ${money(row.paid)}</p>
+    <h3 style="margin:0 0 12px">${escapeHtml(info.name)}: maosh</h3>
     <label class="field-label" for="salary-mode">Ish haqi turi</label>
     <select class="input" id="salary-mode">
-      <option value="" ${!row.mode ? "selected" : ""}>Belgilanmagan</option>
-      <option value="fixed" ${row.mode === "fixed" ? "selected" : ""}>Oylik — belgilangan summa</option>
-      <option value="percent" ${row.mode === "percent" ? "selected" : ""}>Foiz — o'z guruhlaridan tushgan to'lovdan</option>
-      <option value="lesson" ${row.mode === "lesson" ? "selected" : ""}>Darsbay — har o'tilgan dars uchun</option>
+      <option value="" ${!info.mode && info.history.length ? "selected" : ""}>Belgilanmagan</option>
+      <option value="fixed" ${info.mode === "fixed" || (!info.mode && !info.history.length) ? "selected" : ""}>Oylik — belgilangan summa</option>
+      <option value="percent" ${info.mode === "percent" ? "selected" : ""}>Foiz — o'z guruhlaridan tushgan to'lovdan</option>
+      <option value="lesson" ${info.mode === "lesson" ? "selected" : ""}>Darsbay — har o'tilgan dars uchun</option>
     </select>
-    <label class="field-label" for="salary-value" id="salary-value-label">${SALARY_VALUE_LABELS[row.mode] || SALARY_VALUE_LABELS.fixed}</label>
-    <input class="input" id="salary-value" type="number" inputmode="numeric" min="0" value="${row.value || ""}" />
-    <p class="cm-hint" id="salary-lesson-note" hidden>Dars soni davomatdan olinadi: xodim shu oyda qaysi guruhda qaysi kuni davomat olgan bo'lsa, o'sha dars sanaladi. ${escapeHtml(data.label)}: ${row.lessons || 0} ta dars.</p>
+    <label class="field-label" for="salary-value" id="salary-value-label"></label>
+    <input class="input" id="salary-value" type="number" inputmode="numeric" min="0" value="${info.value || ""}" />
+    <p class="cm-hint" id="salary-lesson-note" hidden>Dars soni davomatdan olinadi: xodim qaysi guruhda qaysi kuni davomat olgan bo'lsa, o'sha dars sanaladi.</p>
+    <label class="field-label" for="salary-from">Qaysi oydan</label>
+    <select class="input" id="salary-from">
+      ${months.map((key) => `<option value="${key}" ${key === month ? "selected" : ""}>${feeMonthName(key)} dan${key === now ? " (shu oy)" : ""}</option>`).join("")}
+    </select>
+    <p class="cm-hint">Undan oldingi oylar eski maosh bilan hisoblanadi.</p>
+    ${
+      info.history.length
+        ? `<p class="section-label" style="margin-top:14px">MAOSH TARIXI</p>
+           ${info.history
+             .map(
+               (row) => `<div class="ledger-line"><span class="ledger-line-main"><b>${escapeHtml(row.label)}</b></span><b class="ledger-line-amount">${
+                 { fixed: money(row.value), percent: `${row.value}%`, lesson: `darsiga ${money(row.value)}` }[row.mode] || "belgilanmagan"
+               }</b></div>`
+             )
+             .join("")}`
+        : ""
+    }
     <button class="btn" id="salary-save" style="margin-top:12px">Saqlash</button>
-    ${left ? `<button class="btn btn-ghost" id="salary-pay">💵 ${money(left)} to'landi deb yozish</button>` : ""}
-    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
+    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
   `);
   const modeBox = sheet.querySelector("#salary-mode");
   const sync = () => {
@@ -11044,51 +11483,93 @@ function openSalarySheet(row, data) {
     "click",
     guarded(async () => {
       const mode = modeBox.value || null;
-      await api(`/api/schools/salary/${row.user_id}`, {
+      await api(`/api/schools/salary/${info.user_id}`, {
         method: "PUT",
-        body: { salary_mode: mode, salary_value: mode ? Math.round(Number(sheet.querySelector("#salary-value").value || 0)) : 0 },
+        body: {
+          salary_mode: mode,
+          salary_value: mode ? Math.round(Number(sheet.querySelector("#salary-value").value || 0)) : 0,
+          from_month: sheet.querySelector("#salary-from").value,
+        },
       });
       close();
       showToast("✅ Ish haqi saqlandi");
-      await renderFinance();
-    })
-  );
-  sheet.querySelector("#salary-pay")?.addEventListener(
-    "click",
-    guarded(async () => {
-      await api("/api/schools/expenses", {
-        method: "POST",
-        body: { category: "salary", amount: left, staff_user_id: row.user_id, note: `${data.label} ish haqi` },
-      });
-      close();
-      showToast("✅ Ish haqi to'lovi yozildi");
-      await renderFinance();
+      await onSaved();
     })
   );
 }
 
-function openExpenseSheet(data) {
-  const staff = data.salaries;
+async function renderFinanceExpenses(month = financeMonth) {
+  const data = await api(`/api/schools/finance${month ? `?month=${month}` : ""}`);
+  financeMonth = data.month;
+  lastFinance = data;
+  const row = (item) => `
+    <button type="button" class="ledger-line fin-expense" data-expense="${item.id}" ${data.can_edit ? "" : "disabled"}>
+      <span class="ledger-swatch" style="--c:${EXPENSE_TONES[item.category] || "#9aa9b0"}"></span>
+      <span class="ledger-line-main">
+        <b>${escapeHtml(item.category_label)}${item.staff_name ? `: ${escapeHtml(item.staff_name)}` : ""}</b>
+        <small>${escapeHtml([plainDate(item.spent_on), item.wallet_label.toLowerCase(), item.for_month_label ? `${item.for_month_label} uchun` : "", item.note === `${item.for_month_label} ish haqi` ? "" : item.note].filter(Boolean).join(", "))}</small>
+      </span>
+      <b class="ledger-line-amount">−${formatNumber(item.amount)}</b>
+    </button>`;
+  showPage(`
+    <div class="cm-page fin-page">
+      ${schoolPageHeader("Xarajatlar", "back-to-finance")}
+      ${financeMonthHtml(data)}
+      <section class="cm-card">
+        <div class="cm-card-head"><h3>Shu oyda chiqqan pul</h3><span>${money(data.expenses_total)}</span></div>
+        ${data.expenses.map(row).join("") || `<p class="cm-empty">${escapeHtml(data.label)} uchun xarajat yozilmagan.</p>`}
+      </section>
+      ${data.can_edit && data.expenses.length ? `<p class="cm-hint">Tuzatish yoki bekor qilish uchun xarajatni bosing.</p>` : ""}
+      ${data.can_edit ? `<button type="button" class="cm-fab" id="add-expense-button">${svgIcon("plus")}<span>Xarajat yozish</span></button>` : ""}
+    </div>
+  `);
+  wireFinancePage(data, renderFinanceExpenses);
+  const again = () => renderFinanceExpenses();
+  document.getElementById("add-expense-button")?.addEventListener("click", () => openExpenseSheet(data, null, again));
+  document.querySelectorAll("[data-expense]").forEach((button) =>
+    button.addEventListener("click", () => openExpenseSheet(data, data.expenses.find((item) => item.id === Number(button.dataset.expense)), again))
+  );
+}
+
+// Yangi xarajat yoki (expense berilsa) yozilganini tuzatish
+function openExpenseSheet(data, expense = null, onSaved = () => renderFinance()) {
+  const staff = [...data.salaries];
+  if (expense?.staff_user_id && !staff.some((row) => row.user_id === expense.staff_user_id)) {
+    staff.push({ user_id: expense.staff_user_id, name: expense.staff_name || "Xodim" });
+  }
+  const now = localMonthKey();
+  const months = Array.from({ length: 8 }, (_, index) => shiftMonthKey(now, 1 - index));
+  if (expense?.for_month && !months.includes(expense.for_month)) months.push(expense.for_month);
+  const selected = expense?.category || "rent";
   const { sheet, close } = openSheet(`
-    <h3 style="margin:0 0 12px">Yangi xarajat</h3>
+    <h3 style="margin:0 0 12px">${expense ? "Xarajatni tuzatish" : "Yangi xarajat"}</h3>
     <label class="field-label" for="expense-category">Turi</label>
     <select class="input" id="expense-category">
-      ${data.categories.filter((item) => item.key !== "salary" || !isSoloTutor()).map((item) => `<option value="${item.key}" ${item.key === "rent" ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+      ${data.categories
+        .filter((item) => item.key !== "salary" || !isSoloTutor() || selected === "salary")
+        .map((item) => `<option value="${item.key}" ${item.key === selected ? "selected" : ""}>${escapeHtml(item.label)}</option>`)
+        .join("")}
     </select>
-    <div id="expense-staff-box" hidden>
+    <div id="expense-staff-box" ${selected === "salary" ? "" : "hidden"}>
       <label class="field-label" for="expense-staff">Kimga</label>
       <select class="input" id="expense-staff">
-        ${staff.map((row) => `<option value="${row.user_id}">${escapeHtml(row.name)}</option>`).join("")}
+        ${staff.map((row) => `<option value="${row.user_id}" ${row.user_id === expense?.staff_user_id ? "selected" : ""}>${escapeHtml(row.name)}</option>`).join("")}
+      </select>
+      <label class="field-label" for="expense-month">Qaysi oy uchun</label>
+      <select class="input" id="expense-month">
+        ${months.map((key) => `<option value="${key}" ${key === (expense?.for_month || data.month) ? "selected" : ""}>${feeMonthName(key)}</option>`).join("")}
       </select>
     </div>
     <label class="field-label" for="expense-amount">Summa (so'm)</label>
-    <input class="input" id="expense-amount" type="number" inputmode="numeric" min="1" placeholder="Masalan: 3000000" />
+    <input class="input" id="expense-amount" type="number" inputmode="numeric" min="1" placeholder="Masalan: 3000000" value="${expense?.amount || ""}" />
+    ${walletFieldHtml("expense-wallet", expense?.wallet)}
     <label class="field-label" for="expense-date">Sana</label>
-    <input class="input" id="expense-date" type="date" value="${new Date().toISOString().slice(0, 10)}" />
+    <input class="input" id="expense-date" type="date" value="${expense?.spent_on || financeDateKey()}" />
     <label class="field-label" for="expense-note">Izoh</label>
-    <input class="input" id="expense-note" maxlength="300" placeholder="Masalan: dekabr ijarasi" />
+    <input class="input" id="expense-note" maxlength="300" placeholder="Masalan: dekabr ijarasi" value="${escapeHtml(expense?.note || "")}" />
     <button class="btn" id="expense-save" style="margin-top:12px">Saqlash</button>
-    <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
+    ${expense ? `<button class="btn btn-ghost fin-danger" id="expense-cancel">Xarajatni bekor qilish</button>` : ""}
+    <button class="btn btn-ghost" data-sheet-close>Yopish</button>
   `);
   const category = sheet.querySelector("#expense-category");
   category.addEventListener("change", () => {
@@ -11098,21 +11579,35 @@ function openExpenseSheet(data) {
     "click",
     guarded(async () => {
       const amount = Math.round(Number(sheet.querySelector("#expense-amount").value || 0));
+      const salary = category.value === "salary";
       if (!(amount > 0)) throw new Error("Summani kiriting");
-      if (category.value === "salary" && !staff.length) throw new Error("Xodim yo'q");
-      await api("/api/schools/expenses", {
-        method: "POST",
+      if (salary && !staff.length) throw new Error("Xodim yo'q");
+      if (!sheet.querySelector("#expense-date").value) throw new Error("Sanani tanlang");
+      await api(`/api/schools/expenses${expense ? `/${expense.id}` : ""}`, {
+        method: expense ? "PUT" : "POST",
         body: {
           category: category.value,
           amount,
           spent_on: sheet.querySelector("#expense-date").value,
           note: sheet.querySelector("#expense-note").value.trim(),
-          staff_user_id: category.value === "salary" ? Number(sheet.querySelector("#expense-staff").value) : null,
+          wallet: sheet.querySelector("#expense-wallet").value,
+          staff_user_id: salary ? Number(sheet.querySelector("#expense-staff").value) : null,
+          for_month: salary ? sheet.querySelector("#expense-month").value : null,
         },
       });
       close();
-      showToast("✅ Xarajat yozildi");
-      await renderFinance();
+      showToast(expense ? "✅ Xarajat tuzatildi" : "✅ Xarajat yozildi");
+      await onSaved();
+    })
+  );
+  sheet.querySelector("#expense-cancel")?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!(await askConfirm(`Xarajat bekor qilinsinmi? ${expense.category_label}, ${money(expense.amount)}. O'zgarishlar tarixida qoladi.`, { yes: "Bekor qilish", no: "Qolsin" }))) return;
+      await api(`/api/schools/expenses/${expense.id}`, { method: "DELETE" });
+      close();
+      showToast("Xarajat bekor qilindi");
+      await onSaved();
     })
   );
 }

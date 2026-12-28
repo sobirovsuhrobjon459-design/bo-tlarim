@@ -200,7 +200,11 @@ from .database import (
     EXPENSE_CATEGORIES,
     Expense,
     ExpenseIn,
+    SalaryChange,
     SalaryIn,
+    WALLETS,
+    WalletBalance,
+    WalletsIn,
     KeyQuestion,
     NameUpdateIn,
     Payment,
@@ -416,6 +420,7 @@ def _add_missing_columns() -> None:
             "work_hours": "TEXT", "digest_off": "BOOLEAN DEFAULT FALSE", "digest_on": "DATE", "weekly_on": "DATE",
             "salary_mode": "VARCHAR(10)", "salary_value": "INTEGER DEFAULT 0",
         },
+        "expenses": {"for_month": "VARCHAR(7)", "wallet": "VARCHAR(10)"},
         "lesson_slots": {"period": "INTEGER", "room": "VARCHAR(40) DEFAULT ''"},
         "dorm_rooms": {"building_id": "INTEGER"},
         "attendances": {
@@ -19399,8 +19404,8 @@ def create_lead_from_bot(db: Session, code: str, full_name: str, phone: str | No
 #
 # Kirim — shu oyda qabul qilingan o'qish to'lovlari (to'langan kun bo'yicha). Ish haqi: belgilangan summa
 # yoki ustoz asosiy o'qituvchi bo'lgan guruhlardan shu oyda tushgan to'lovlarning foizi. Sof foyda =
-# kirim − hisoblangan ish haqi − boshqa xarajatlar (ish haqi to'lovi xarajat sifatida yoziladi, lekin
-# foydadan ikki marta ayrilmaydi). Ko'radi va yuritadi: rahbariyat va moliyachi.
+# kirim − shu OY UCHUN ish haqi − boshqa xarajatlar. Maosh keyingi oyda to'lansa ham (Expense.for_month) o'z oyiga
+# yoziladi va foydadan ikki marta ayrilmaydi. Ko'radi va yuritadi: rahbariyat va moliyachi.
 
 
 def _finance_member(db: Session, user: User) -> SchoolMember:
@@ -19423,112 +19428,410 @@ def _expense_view(db: Session, expense: Expense) -> dict:
             "category_label": EXPENSE_CATEGORIES.get(expense.category, "Boshqa"),
             "amount": expense.amount, "spent_on": expense.spent_on, "note": expense.note,
             "staff_user_id": expense.staff_user_id, "staff_name": staff.full_name if staff else None,
+            "wallet": expense.wallet or "cash", "wallet_label": WALLETS.get(expense.wallet, ""),
+            "for_month": _salary_month(expense) if staff else None,
+            "for_month_label": _month_label(_salary_month(expense)) if staff else None,
             "author": author.full_name if author else ""}
 
 
 @app.get("/api/schools/finance")
 def school_finance(month: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Oylik moliya: kirim, ish haqi (har xodim), xarajatlar, sof foyda va oxirgi 6 oy grafigi."""
+    """Oylik moliya: kirim, ish haqi (har xodim), xarajatlar, sof foyda, qarzdorlar, kassa qoldig'i va 6 oy grafigi."""
     member = _finance_member(db, user)
-    month = month if month and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) else _current_month()
-    data = _finance_month(db, member.school_id, month)
+    month = _finance_month_key(month)
+    context = _finance_context(db, member.school_id)
+    data = _finance_month(db, context, month)
     history = []
     for back in range(5, 0, -1):
-        old = _finance_month(db, member.school_id, _shift_month(month, -back))
-        history.append({"month": old["month"], "income": old["income"], "costs": old["income"] - old["profit"]})
-    history.append({"month": month, "income": data["income"], "costs": data["income"] - data["profit"]})
+        old = _finance_month(db, context, _shift_month(month, -back))
+        history.append({"month": old["month"], "income": old["income"], "costs": old["costs"], "profit": old["profit"]})
+    history.append({"month": month, "income": data["income"], "costs": data["costs"], "profit": data["profit"]})
+    today = _local_today()
     data["history"] = history
+    data["compare"] = _finance_compare(db, member.school_id, month, data, history[-2])
+    data["today"] = _income_between(db, member.school_id, today, today + timedelta(days=1))
+    data["debt"] = payments_summary(month, user, db)["totals"]
+    data["wallets"] = _wallet_balances(db, member.school_id)
     data["can_edit"] = _can_set_fees(member)
     return data
 
 
-def _finance_month(db: Session, school_id: int, month: str) -> dict:
+def _finance_month_key(month: str | None) -> str:
+    return month if month and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month) else _current_month()
+
+
+def _income_between(db: Session, school_id: int, start: date, end: date) -> dict:
+    count, total = db.execute(
+        select(func.count(TuitionPayment.id), func.coalesce(func.sum(TuitionPayment.amount), 0))
+        .where(TuitionPayment.school_id == school_id, TuitionPayment.cancelled_at.is_(None),
+               TuitionPayment.paid_on >= start, TuitionPayment.paid_on < end)
+    ).one()
+    return {"count": count, "sum": int(total or 0)}
+
+
+def _finance_compare(db: Session, school_id: int, month: str, data: dict, previous: dict) -> dict | None:
+    """
+    O'tgan oy bilan solishtirish. Tugagan oy — sof foyda bo'yicha. Joriy oy hali tugamagan: uning tushumi
+    o'tgan oyning AYNAN shu kunigacha bo'lgan tushum bilan solishtiriladi (to'liq oy bilan — adolatsiz).
+    """
+    label = MONTH_NAMES[int(previous["month"][5:]) - 1]
+    if month == _current_month():
+        start, end = _month_range(previous["month"])
+        now, base = data["income"], _income_between(
+            db, school_id, start, min(start + timedelta(days=_local_today().day), end))["sum"]
+        kind = "income"
+    else:
+        now, base, kind = data["profit"], previous["profit"], "profit"
+    if base <= 0:
+        return None  # nolga yoki zararga nisbatan foiz ma'nosiz
+    return {"kind": kind, "month_label": label, "percent": round((now - base) * 100 / base)}
+
+
+_SALARY_NOTE = re.compile(r"^(\w+) (\d{4}) ish haqi$")
+
+
+def _salary_month(expense: Expense) -> str:
+    """Ish haqi to'lovi qaysi oy uchun. Eski yozuvda oy saqlanmagan: tugma yozgan izohdan, bo'lmasa — to'langan kundan."""
+    if expense.for_month:
+        return expense.for_month
+    match = _SALARY_NOTE.match(expense.note or "")
+    if match and match[1] in MONTH_NAMES:
+        return f"{match[2]}-{MONTH_NAMES.index(match[1]) + 1:02d}"
+    return expense.spent_on.strftime("%Y-%m")
+
+
+def _finance_context(db: Session, school_id: int) -> dict:
+    """Bir necha oyni hisoblashda bir marta o'qiladiganlar: guruhlar, xodimlar (ketganlar ham), maosh tarixi va to'lovlari."""
+    staff: dict[int, SchoolMember] = {}
+    joined: dict[int, datetime] = {}
+    for row in db.scalars(select(SchoolMember).where(SchoolMember.school_id == school_id).order_by(SchoolMember.id)):
+        joined[row.user_id] = min(joined.get(row.user_id, row.joined_at), row.joined_at)
+        known = staff.get(row.user_id)
+        if known is None or known.left_at is not None:  # qayta ishga kirgan bo'lsa — amaldagi a'zoligi
+            staff[row.user_id] = row
+    changes: dict[int, list[SalaryChange]] = {}
+    for change in db.scalars(select(SalaryChange).where(SalaryChange.school_id == school_id)
+                             .order_by(SalaryChange.from_month, SalaryChange.id)):
+        changes.setdefault(change.user_id, []).append(change)
+    paid: dict[tuple[int, str], int] = {}
+    for expense in db.scalars(select(Expense).where(Expense.school_id == school_id, Expense.category == "salary",
+                                                    Expense.staff_user_id.is_not(None), Expense.cancelled_at.is_(None))):
+        key = (expense.staff_user_id, _salary_month(expense))
+        paid[key] = paid.get(key, 0) + expense.amount
+    return {
+        "school_id": school_id, "staff": staff, "joined": joined, "changes": changes, "paid": paid,
+        "groups": db.scalars(select(SchoolClass).where(SchoolClass.school_id == school_id,
+                                                       SchoolClass.deleted_at.is_(None))).all(),
+    }
+
+
+def _salary_rule(context: dict, member: SchoolMember, month: str) -> tuple[str | None, int]:
+    """Xodimning SHU oydagi ish haqi: maosh keyin oshirilsa, o'tgan oylar o'zgarmaydi."""
+    changes = context["changes"].get(member.user_id, [])
+    start = (context["joined"][member.user_id] + TASHKENT_OFFSET).strftime("%Y-%m")
+    explicit = [change.from_month for change in changes if change.from_month != FEE_HISTORY_START]
+    if explicit:
+        start = min(start, explicit[0])
+    if month < start or (member.left_at and month > (member.left_at + TASHKENT_OFFSET).strftime("%Y-%m")):
+        return None, 0
+    if not changes:
+        return member.salary_mode, member.salary_value or 0
+    rule = (None, 0)
+    for change in changes:
+        if change.from_month <= month:
+            rule = (change.mode, change.value or 0)
+    return rule
+
+
+def _salary_rows(db: Session, context: dict, month: str, income_by_class: dict[int, int]) -> list[dict]:
+    """Har xodim: shu oy uchun hisoblangan va shu oy uchun to'langan ish haqi (qachon to'langani muhim emas)."""
     start, end = _month_range(month)
-    payments = db.execute(
+    # Darsbay ish haqi uchun: xodim shu oyda o'tgan (davomat olgan) darslar — guruh va kun bo'yicha bittadan
+    lesson_days: dict[int, set] = {}
+    for teacher_id, class_id, taken_at in db.execute(
+        select(Attendance.teacher_user_id, Attendance.class_id, Attendance.taken_at)
+        .join(SchoolClass, SchoolClass.id == Attendance.class_id)
+        .where(SchoolClass.school_id == context["school_id"], Attendance.deleted_at.is_(None),
+               Attendance.taken_at >= _day_bounds(start)[0], Attendance.taken_at < _day_bounds(end)[0])
+    ):
+        lesson_days.setdefault(teacher_id, set()).add((class_id, (taken_at + TASHKENT_OFFSET).date()))
+
+    rows = []
+    for user_id, member in context["staff"].items():
+        mode, value = _salary_rule(context, member, month)
+        own_groups = [group for group in context["groups"] if group.curator_user_id == user_id and not group.subject]
+        lessons = len(lesson_days.get(user_id, ()))
+        base = sum(income_by_class.get(group.id, 0) for group in own_groups)
+        accrued = {"fixed": value, "percent": round(base * value / 100), "lesson": lessons * value}.get(mode, 0)
+        left_on = (member.left_at + TASHKENT_OFFSET).date() if member.left_at else None
+        if left_on and mode == "fixed" and left_on.strftime("%Y-%m") == month:
+            accrued = round(value * left_on.day / (end - start).days)  # ketgan oyi — ishlagan kunlari uchun
+        paid = context["paid"].get((user_id, month), 0)
+        if left_on and not accrued and not paid:
+            continue
+        rows.append({
+            "user_id": user_id, "name": member.user.full_name if member.user else "",
+            "position": member.position, "mode": mode, "value": value, "left_on": left_on,
+            "groups": [group.name for group in own_groups], "base": base, "accrued": accrued, "lessons": lessons,
+            "paid": paid, "left": max(accrued - paid, 0),
+        })
+    rows.sort(key=lambda row: (row["mode"] is None, -row["accrued"], row["name"].lower()))
+    return rows
+
+
+def _income_by_class(db: Session, school_id: int, month: str) -> tuple[dict[int, int], dict[str, int]]:
+    start, end = _month_range(month)
+    by_class: dict[int, int] = {}
+    by_method: dict[str, int] = {}
+    for class_id, method, amount in db.execute(
         select(TuitionPayment.class_id, TuitionPayment.method, func.sum(TuitionPayment.amount))
         .where(TuitionPayment.school_id == school_id, TuitionPayment.cancelled_at.is_(None),
                TuitionPayment.paid_on >= start, TuitionPayment.paid_on < end)
         .group_by(TuitionPayment.class_id, TuitionPayment.method)
-    ).all()
-    income_by_class: dict[int, int] = {}
-    income_by_method: dict[str, int] = {}
-    for class_id, method, amount in payments:
-        income_by_class[class_id] = income_by_class.get(class_id, 0) + int(amount or 0)
-        income_by_method[method] = income_by_method.get(method, 0) + int(amount or 0)
-    income = sum(income_by_class.values())
+    ):
+        by_class[class_id] = by_class.get(class_id, 0) + int(amount or 0)
+        by_method[method] = by_method.get(method, 0) + int(amount or 0)
+    return by_class, by_method
 
+
+def _method_rows(by_method: dict[str, int]) -> list[dict]:
+    return [{"method": key, "label": PAYMENT_METHODS.get(key, key), "amount": value}
+            for key, value in sorted(by_method.items(), key=lambda item: -item[1])]
+
+
+def _finance_month(db: Session, context: dict, month: str) -> dict:
+    school_id = context["school_id"]
+    start, end = _month_range(month)
+    by_class, by_method = _income_by_class(db, school_id, month)
+    income = sum(by_class.values())
     expenses = db.scalars(
         select(Expense).where(Expense.school_id == school_id, Expense.cancelled_at.is_(None),
                               Expense.spent_on >= start, Expense.spent_on < end)
         .order_by(Expense.spent_on.desc(), Expense.id.desc())
     ).all()
-    salary_paid: dict[int, int] = {}
+    salaries = _salary_rows(db, context, month, by_class)
+    # Oyning ish haqi chiqimi: hisoblangan summa, undan ko'p to'langan bo'lsa (mukofot) — to'langani.
+    # Boshqa oy uchun to'langan maosh bu oyga qo'shilmaydi, shuning uchun foydadan ikki marta ayrilmaydi.
+    salary_cost = sum(max(row["accrued"], row["paid"]) for row in salaries)
+    by_category: dict[str, int] = {"salary": salary_cost} if salary_cost else {}
     for expense in expenses:
-        if expense.category == "salary" and expense.staff_user_id:
-            salary_paid[expense.staff_user_id] = salary_paid.get(expense.staff_user_id, 0) + expense.amount
-
-    groups = db.scalars(select(SchoolClass).where(SchoolClass.school_id == school_id,
-                                                  SchoolClass.deleted_at.is_(None))).all()
-    members = db.scalars(select(SchoolMember).where(SchoolMember.school_id == school_id,
-                                                    SchoolMember.left_at.is_(None))).all()
-    # Darsbay ish haqi uchun: xodim shu oyda o'tgan (davomat olgan) darslar — guruh va kun bo'yicha bittadan
-    lesson_rows = db.execute(
-        select(Attendance.teacher_user_id, Attendance.class_id, Attendance.taken_at)
-        .join(SchoolClass, SchoolClass.id == Attendance.class_id)
-        .where(SchoolClass.school_id == school_id, Attendance.deleted_at.is_(None),
-               Attendance.taken_at >= _day_bounds(start)[0], Attendance.taken_at < _day_bounds(end)[0])
-    ).all()
-    lesson_days: dict[int, set] = {}
-    for teacher_id, class_id, taken_at in lesson_rows:
-        lesson_days.setdefault(teacher_id, set()).add((class_id, (taken_at + TASHKENT_OFFSET).date()))
-
-    salaries = []
-    for staff in members:
-        own_groups = [group for group in groups if group.curator_user_id == staff.user_id and not group.subject]
-        lessons = len(lesson_days.get(staff.user_id, ()))
-        base = sum(income_by_class.get(group.id, 0) for group in own_groups)
-        if staff.salary_mode == "fixed":
-            accrued = staff.salary_value or 0
-        elif staff.salary_mode == "percent":
-            accrued = round(base * (staff.salary_value or 0) / 100)
-        elif staff.salary_mode == "lesson":
-            accrued = lessons * (staff.salary_value or 0)
-        else:
-            accrued = 0
-        salaries.append({
-            "user_id": staff.user_id, "name": staff.user.full_name if staff.user else "",
-            "position": staff.position, "mode": staff.salary_mode, "value": staff.salary_value or 0,
-            "groups": [group.name for group in own_groups], "base": base, "accrued": accrued, "lessons": lessons,
-            "paid": salary_paid.get(staff.user_id, 0),
-        })
-    salaries.sort(key=lambda row: (row["mode"] is None, -row["accrued"], row["name"].lower()))
-    salary_accrued = sum(row["accrued"] for row in salaries)
-    # Ish haqi to'lovlari foydadan hisoblangan ish haqi orqali ayriladi; belgilanmagan xodimga to'langani — alohida
-    unplanned_salary = sum(max(row["paid"] - row["accrued"], 0) for row in salaries)
-    other_expenses = sum(expense.amount for expense in expenses if expense.category != "salary")
-    by_category: dict[str, int] = {}
-    for expense in expenses:
-        by_category[expense.category] = by_category.get(expense.category, 0) + expense.amount
+        if expense.category != "salary":
+            by_category[expense.category] = by_category.get(expense.category, 0) + expense.amount
+    costs = sum(by_category.values())
     return {
         "month": month,
         "label": _month_label(month),
+        "is_current": month == _current_month(),
         "income": income,
-        "income_by_method": [{"method": key, "label": PAYMENT_METHODS.get(key, key), "amount": value}
-                             for key, value in sorted(income_by_method.items(), key=lambda item: -item[1])],
+        "income_by_method": _method_rows(by_method),
         "salaries": salaries,
-        "salary_accrued": salary_accrued,
-        "salary_paid": sum(salary_paid.values()),
+        "salary_accrued": sum(row["accrued"] for row in salaries),
+        "salary_paid": sum(row["paid"] for row in salaries),
+        "salary_left": sum(row["left"] for row in salaries),
+        "salary_cost": salary_cost,
         "expenses": [_expense_view(db, expense) for expense in expenses],
+        "expenses_total": sum(expense.amount for expense in expenses),  # shu oyda amalda chiqqan pul
         "expenses_by_category": [{"category": key, "label": EXPENSE_CATEGORIES.get(key, key), "amount": value}
                                  for key, value in sorted(by_category.items(), key=lambda item: -item[1])],
-        "other_expenses": other_expenses,
-        "profit": income - salary_accrued - unplanned_salary - other_expenses,
+        "other_expenses": costs - salary_cost,
+        "costs": costs,
+        "profit": income - costs,
         "categories": [{"key": key, "label": label} for key, label in EXPENSE_CATEGORIES.items()],
     }
 
 
+# ----- Kunlik tushumlar -----
+
+
+@app.get("/api/schools/finance/income")
+def finance_income(month: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Oy tushumlari kunlar bo'yicha (pul olingan kun): har kun nechta to'lov va qaysi usulda qancha."""
+    member = _finance_member(db, user)
+    month = _finance_month_key(month)
+    start, end = _month_range(month)
+    days: dict[date, dict] = {}
+    by_method: dict[str, int] = {}
+    for day, method, count, amount in db.execute(
+        select(TuitionPayment.paid_on, TuitionPayment.method, func.count(TuitionPayment.id), func.sum(TuitionPayment.amount))
+        .where(TuitionPayment.school_id == member.school_id, TuitionPayment.cancelled_at.is_(None),
+               TuitionPayment.paid_on >= start, TuitionPayment.paid_on < end)
+        .group_by(TuitionPayment.paid_on, TuitionPayment.method)
+    ):
+        row = days.setdefault(day, {"date": day, "count": 0, "sum": 0, "methods": {}})
+        row["count"] += count
+        row["sum"] += int(amount or 0)
+        row["methods"][method] = {"count": count, "sum": int(amount or 0)}
+        by_method[method] = by_method.get(method, 0) + int(amount or 0)
+    today = _local_today()
+    total = sum(row["sum"] for row in days.values())
+    passed = (min(end, today + timedelta(days=1)) - start).days  # joriy oyda — bugungacha o'tgan kunlar
+    best = max(days.values(), key=lambda row: (row["sum"], row["date"]), default=None)
+    return {
+        "month": month, "label": _month_label(month), "is_current": month == _current_month(), "today": today,
+        "days_in_month": (end - start).days,
+        "total": total, "count": sum(row["count"] for row in days.values()),
+        "average": round(total / passed) if passed > 0 else 0,
+        "best": {"date": best["date"], "sum": best["sum"]} if best else None,
+        "by_method": _method_rows(by_method),
+        "days": sorted(days.values(), key=lambda row: row["date"], reverse=True),
+    }
+
+
+def _income_items(db: Session, school_id: int, start: date, end: date) -> list[dict]:
+    rows = db.execute(
+        select(TuitionPayment, SchoolClass.name, User.full_name)
+        .outerjoin(SchoolClass, SchoolClass.id == TuitionPayment.class_id)
+        .outerjoin(User, User.id == TuitionPayment.created_by)
+        .where(TuitionPayment.school_id == school_id, TuitionPayment.cancelled_at.is_(None),
+               TuitionPayment.paid_on >= start, TuitionPayment.paid_on < end)
+        .order_by(TuitionPayment.paid_on.desc(), TuitionPayment.id.desc())
+    ).all()
+    return [{
+        "id": payment.id, "receipt_no": payment.receipt_no, "paid_on": payment.paid_on,
+        "student_id": payment.student_id, "student_name": payment.student_name,
+        "class_id": payment.class_id, "class_name": class_name or "",
+        "month": payment.month, "month_label": _month_label(payment.month), "amount": payment.amount,
+        "method": payment.method, "method_label": PAYMENT_METHODS.get(payment.method, payment.method),
+        "note": payment.note, "taker": taker or "",
+    } for payment, class_name, taker in rows]
+
+
+@app.get("/api/schools/finance/income/day")
+def finance_income_day(day: date, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bir kunda kim to'lagan: o'quvchi, guruh, qaysi oy uchun, usul va kim qabul qilgan."""
+    member = _finance_member(db, user)
+    return {"date": day, "items": _income_items(db, member.school_id, day, day + timedelta(days=1))}
+
+
+@app.get("/api/schools/finance/income/excel")
+def finance_income_excel(month: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    data = finance_income(month, user, db)
+    items = _income_items(db, _finance_member(db, user).school_id, *_month_range(data["month"]))
+    workbook = Workbook()
+    daily = workbook.active
+    daily.title = "Kunlar"
+    methods = [row["method"] for row in data["by_method"]]
+    daily.append([f"Tushumlar, {data['label']}"])
+    daily.append(["Sana", "To'lovlar soni", *[PAYMENT_METHODS.get(key, key) for key in methods], "Jami"])
+    for row in reversed(data["days"]):
+        daily.append([row["date"].strftime("%d.%m.%Y"), row["count"],
+                      *[row["methods"].get(key, {}).get("sum", 0) for key in methods], row["sum"]])
+    daily.append(["Jami", data["count"], *[row["amount"] for row in data["by_method"]], data["total"]])
+    detail = workbook.create_sheet("To'lovlar")
+    detail.append(["Chek №", "Sana", "O'quvchi", "Guruh", "Qaysi oy uchun", "Summa", "Usul", "Kim qabul qildi", "Izoh"])
+    for item in reversed(items):
+        detail.append([item["receipt_no"], item["paid_on"].strftime("%d.%m.%Y"), item["student_name"], item["class_name"],
+                       item["month_label"], item["amount"], item["method_label"], item["taker"], item["note"]])
+    daily["A1"].font = Font(bold=True, size=13)
+    for cell in [*daily[2], *detail[1]]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="E6F4EC")
+    for cell in daily[daily.max_row]:
+        cell.font = Font(bold=True)
+    for sheet, widths in ((daily, (13, 15, *[16] * len(methods), 16)), (detail, (8, 12, 30, 16, 16, 13, 16, 24, 28))):
+        for index, width in enumerate(widths, 1):
+            sheet.column_dimensions[sheet.cell(row=2, column=index).column_letter].width = width
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return StreamingResponse(io.BytesIO(buffer.getvalue()), media_type=XLSX_MIME, headers={
+        "Content-Disposition": f'attachment; filename="tushumlar_{data["month"]}.xlsx"'})
+
+
+# ----- Kassa qoldig'i: naqd, karta, hisob raqam -----
+# Rahbar qo'lidagi haqiqiy summani kiritadi (sanab ko'rib); keyingi to'lov va xarajatlar shu qoldiqqa qo'shilib-ayriladi.
+# O'tkazma, Payme va Click — hisob raqamga tushadi. Qayta kiritilsa, hisob o'sha paytdan yangidan boshlanadi.
+
+METHOD_WALLETS = {"cash": "cash", "card": "card", "transfer": "bank", "payme": "bank", "click": "bank"}
+
+
+def _wallet_balances(db: Session, school_id: int) -> dict:
+    items = []
+    for wallet, label in WALLETS.items():
+        anchor = db.scalar(select(WalletBalance).where(WalletBalance.school_id == school_id, WalletBalance.wallet == wallet)
+                           .order_by(WalletBalance.id.desc()).limit(1))
+        amount = None
+        if anchor:
+            methods = [method for method, target in METHOD_WALLETS.items() if target == wallet]
+            income = db.scalar(select(func.sum(TuitionPayment.amount)).where(
+                TuitionPayment.school_id == school_id, TuitionPayment.cancelled_at.is_(None),
+                TuitionPayment.method.in_(methods), TuitionPayment.created_at > anchor.created_at,
+                TuitionPayment.paid_on >= anchor.set_on)) or 0
+            spent = db.scalar(select(func.sum(Expense.amount)).where(
+                Expense.school_id == school_id, Expense.cancelled_at.is_(None),
+                func.coalesce(Expense.wallet, "cash") == wallet, Expense.created_at > anchor.created_at,
+                Expense.spent_on >= anchor.set_on)) or 0
+            amount = anchor.amount + int(income) - int(spent)
+        items.append({"key": wallet, "label": label, "amount": amount, "set_on": anchor.set_on if anchor else None})
+    known = [item["amount"] for item in items if item["amount"] is not None]
+    return {"items": items, "total": sum(known) if known else None}
+
+
+@app.put("/api/schools/finance/wallets")
+def set_wallets(body: WalletsIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Hozir qo'lda bor pulni kiritish yoki to'g'rilash. O'zgarmagan hisobga tegilmaydi; farqi tarixga yoziladi."""
+    member = _finance_member(db, user)
+    if not _can_set_fees(member):
+        raise HTTPException(status_code=403, detail="Kassa qoldig'ini admin, direktor yoki moliyachi kiritadi")
+    current = {item["key"]: item["amount"] for item in _wallet_balances(db, member.school_id)["items"]}
+    changed = []
+    for wallet, label in WALLETS.items():
+        amount = getattr(body, wallet)
+        if amount is None or amount == current[wallet]:
+            continue
+        db.add(WalletBalance(school_id=member.school_id, wallet=wallet, amount=amount, set_on=_local_today(), created_by=user.id))
+        before = "" if current[wallet] is None else f"{_sum_text(current[wallet])} → "
+        changed.append(f"{label}: {before}{_sum_text(amount)}")
+    if changed:
+        _audit(db, member.school_id, user, "wallet", ", ".join(changed))
+        db.commit()
+    return _wallet_balances(db, member.school_id)
+
+
+# ----- Ish haqi -----
+
+
+def _salary_staff(db: Session, school_id: int, user_id: int) -> SchoolMember:
+    staff = db.scalar(select(SchoolMember).where(SchoolMember.school_id == school_id, SchoolMember.user_id == user_id)
+                      .order_by(SchoolMember.left_at.is_not(None), SchoolMember.id.desc()).limit(1))
+    if not staff:
+        raise HTTPException(status_code=404, detail="Xodim topilmadi")
+    return staff
+
+
+@app.get("/api/schools/salary/{user_id}")
+def salary_details(user_id: int, month: str | None = None, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Xodim oynasi: tanlangan oygacha 6 oyning hisobi, to'lovlar va maosh tarixi."""
+    member = _finance_member(db, user)
+    month = _finance_month_key(month)
+    staff = _salary_staff(db, member.school_id, user_id)
+    context = _finance_context(db, member.school_id)
+    context["staff"] = {user_id: context["staff"][user_id]}
+    months = []
+    for back in range(6):
+        key = _shift_month(month, -back)
+        rows = _salary_rows(db, context, key, _income_by_class(db, member.school_id, key)[0])
+        row = rows[0] if rows else {"accrued": 0, "paid": 0, "left": 0, "mode": None}
+        months.append({"month": key, "label": _month_label(key), "short_label": MONTH_NAMES[int(key[5:]) - 1],
+                       **{name: row[name] for name in ("accrued", "paid", "left", "mode")}})
+    payments = db.scalars(select(Expense).where(
+        Expense.school_id == member.school_id, Expense.category == "salary", Expense.staff_user_id == user_id,
+        Expense.cancelled_at.is_(None)).order_by(Expense.spent_on.desc(), Expense.id.desc()).limit(12)).all()
+    mode, value = _salary_rule(context, staff, _current_month())
+    history = [{"from_month": change.from_month, "mode": change.mode, "value": change.value,
+                "label": "Avvaldan" if change.from_month == FEE_HISTORY_START else f"{_month_label(change.from_month)} dan"}
+               for change in reversed(context["changes"].get(user_id, []))]
+    return {"user_id": user_id, "name": staff.user.full_name if staff.user else "", "mode": mode, "value": value,
+            "active": staff.left_at is None, "months": months, "history": history,
+            "payments": [_expense_view(db, expense) for expense in payments], "can_edit": _can_set_fees(member)}
+
+
 @app.put("/api/schools/salary/{user_id}")
 def set_salary(user_id: int, body: SalaryIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ish haqini belgilaydi: qaysi oydan amal qilsa, o'shandan boshlab. Undan oldingi oylar hisobi o'zgarmaydi."""
     member = _finance_member(db, user)
     if not _can_set_fees(member):
         raise HTTPException(status_code=403, detail="Ish haqini admin, direktor yoki moliyachi belgilaydi")
@@ -19540,13 +19843,70 @@ def set_salary(user_id: int, body: SalaryIn, user: User = Depends(get_current_us
         raise HTTPException(status_code=422, detail="Foiz 1 dan 100 gacha bo'lsin")
     if body.salary_mode in ("fixed", "lesson") and body.salary_value <= 0:
         raise HTTPException(status_code=422, detail="Oylik summani kiriting")
-    staff.salary_mode = body.salary_mode
-    staff.salary_value = body.salary_value if body.salary_mode else 0
-    mode_text = {"fixed": f"oyiga {_sum_text(staff.salary_value)}", "percent": f"{staff.salary_value}% tushumdan",
-                 "lesson": f"darsiga {_sum_text(staff.salary_value)}"}.get(staff.salary_mode, "o'chirildi")
-    _audit(db, member.school_id, user, "salary", f"{staff.user.full_name if staff.user else 'Xodim'}: {mode_text}")
+    from_month = body.from_month or _current_month()
+    if from_month > _current_month():
+        raise HTTPException(status_code=422, detail="Ish haqi joriy yoki o'tgan oydan belgilanadi")
+    value = body.salary_value if body.salary_mode else 0
+    changes = db.scalars(select(SalaryChange).where(SalaryChange.school_id == member.school_id,
+                                                    SalaryChange.user_id == user_id)).all()
+    if not changes and staff.salary_mode:
+        # Tarix endi boshlanyapti: shu paytgacha amalda bo'lgan maosh eski oylar uchun saqlab qolinadi
+        db.add(SalaryChange(school_id=member.school_id, user_id=user_id, from_month=FEE_HISTORY_START,
+                            mode=staff.salary_mode, value=staff.salary_value or 0, created_by=user.id))
+    same = next((change for change in changes if change.from_month == from_month), None)
+    if same:
+        same.mode, same.value, same.created_by = body.salary_mode, value, user.id
+    else:
+        db.add(SalaryChange(school_id=member.school_id, user_id=user_id, from_month=from_month,
+                            mode=body.salary_mode, value=value, created_by=user.id))
+    db.flush()
+    # A'zolikdagi qiymat — hozir amaldagi maosh (o'tgan oydan belgilansa, keyingi o'zgarish kuchda qoladi)
+    latest = db.scalar(select(SalaryChange).where(
+        SalaryChange.school_id == member.school_id, SalaryChange.user_id == user_id,
+        SalaryChange.from_month <= _current_month()).order_by(SalaryChange.from_month.desc(), SalaryChange.id.desc()).limit(1))
+    staff.salary_mode, staff.salary_value = latest.mode, latest.value
+    mode_text = {"fixed": f"oyiga {_sum_text(value)}", "percent": f"{value}% tushumdan",
+                 "lesson": f"darsiga {_sum_text(value)}"}.get(body.salary_mode, "o'chirildi")
+    _audit(db, member.school_id, user, "salary",
+           f"{staff.user.full_name if staff.user else 'Xodim'}: {mode_text}, {_month_label(from_month)} dan")
     db.commit()
     return {"user_id": user_id, "mode": staff.salary_mode, "value": staff.salary_value}
+
+
+# ----- Xarajatlar -----
+
+
+def _fill_expense(db: Session, member: SchoolMember, expense: Expense, body: ExpenseIn) -> None:
+    staff_id = for_month = None
+    if body.category == "salary":
+        if not body.staff_user_id:
+            raise HTTPException(status_code=422, detail="Ish haqi kimga to'langanini tanlang")
+        staff_id = _salary_staff(db, member.school_id, body.staff_user_id).user_id
+        for_month = body.for_month or body.spent_on.strftime("%Y-%m")
+        if for_month > _shift_month(_current_month(), 1):
+            raise HTTPException(status_code=422, detail="Ish haqi ko'pi bilan kelasi oy uchun oldindan to'lanadi")
+    if body.spent_on > _local_today() + timedelta(days=1):
+        raise HTTPException(status_code=422, detail="Kelajakdagi sana bilan xarajat yozilmaydi")
+    expense.category, expense.amount, expense.spent_on = body.category, body.amount, body.spent_on
+    expense.note, expense.staff_user_id, expense.for_month = body.note.strip(), staff_id, for_month
+    expense.wallet = body.wallet
+
+
+def _expense_text(db: Session, expense: Expense) -> str:
+    view = _expense_view(db, expense)
+    parts = [f"{view['category_label']}: {_sum_text(expense.amount)}"]
+    if view["staff_name"]:
+        parts.append(f"{view['staff_name']} ({view['for_month_label']})")
+    if expense.note:
+        parts.append(expense.note)
+    return ", ".join(parts)
+
+
+def _own_expense(db: Session, member: SchoolMember, expense_id: int) -> Expense:
+    expense = db.get(Expense, expense_id)
+    if not expense or expense.school_id != member.school_id or expense.cancelled_at is not None:
+        raise HTTPException(status_code=404, detail="Xarajat topilmadi")
+    return expense
 
 
 @app.post("/api/schools/expenses")
@@ -19554,22 +19914,24 @@ def add_expense(body: ExpenseIn, user: User = Depends(get_current_user), db: Ses
     member = _finance_member(db, user)
     if not _can_set_fees(member):
         raise HTTPException(status_code=403, detail="Xarajatni admin, direktor yoki moliyachi yozadi")
-    staff_id = None
-    if body.category == "salary":
-        if not body.staff_user_id:
-            raise HTTPException(status_code=422, detail="Ish haqi kimga to'langanini tanlang")
-        staff = db.scalar(select(SchoolMember).where(SchoolMember.school_id == member.school_id,
-                                                     SchoolMember.user_id == body.staff_user_id))
-        if not staff:
-            raise HTTPException(status_code=404, detail="Xodim topilmadi")
-        staff_id = staff.user_id
-    if body.spent_on > _local_today() + timedelta(days=1):
-        raise HTTPException(status_code=422, detail="Kelajakdagi sana bilan xarajat yozilmaydi")
-    expense = Expense(school_id=member.school_id, category=body.category, amount=body.amount, spent_on=body.spent_on,
-                      note=body.note.strip(), staff_user_id=staff_id, created_by=user.id)
+    expense = Expense(school_id=member.school_id, created_by=user.id)
+    _fill_expense(db, member, expense, body)
     db.add(expense)
-    _audit(db, member.school_id, user, "expense",
-           f"{EXPENSE_CATEGORIES.get(body.category, body.category)}: {_sum_text(body.amount)}" + (f", {expense.note}" if expense.note else ""))
+    _audit(db, member.school_id, user, "expense", _expense_text(db, expense))
+    db.commit()
+    return _expense_view(db, expense)
+
+
+@app.put("/api/schools/expenses/{expense_id}")
+def edit_expense(expense_id: int, body: ExpenseIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Xarajatni tuzatish: eski va yangi holati o'zgarishlar tarixida qoladi."""
+    member = _finance_member(db, user)
+    if not _can_set_fees(member):
+        raise HTTPException(status_code=403, detail="Xarajatni admin, direktor yoki moliyachi tuzatadi")
+    expense = _own_expense(db, member, expense_id)
+    before = _expense_text(db, expense)
+    _fill_expense(db, member, expense, body)
+    _audit(db, member.school_id, user, "expense_edit", f"{before} → {_expense_text(db, expense)}")
     db.commit()
     return _expense_view(db, expense)
 
@@ -19579,12 +19941,9 @@ def cancel_expense(expense_id: int, user: User = Depends(get_current_user), db: 
     member = _finance_member(db, user)
     if not _can_set_fees(member):
         raise HTTPException(status_code=403, detail="Xarajatni admin, direktor yoki moliyachi bekor qiladi")
-    expense = db.get(Expense, expense_id)
-    if not expense or expense.school_id != member.school_id or expense.cancelled_at is not None:
-        raise HTTPException(status_code=404, detail="Xarajat topilmadi")
+    expense = _own_expense(db, member, expense_id)
     expense.cancelled_at = utcnow()
-    _audit(db, member.school_id, user, "expense_cancel",
-           f"{EXPENSE_CATEGORIES.get(expense.category, expense.category)}: {_sum_text(expense.amount)}")
+    _audit(db, member.school_id, user, "expense_cancel", _expense_text(db, expense))
     db.commit()
     return {"ok": True}
 
@@ -19926,7 +20285,8 @@ def set_class_billing(class_id: int, body: BillingModeIn, user: User = Depends(g
 
 AUDIT_ACTIONS = {
     "payment": "To'lov qabul qilindi", "payment_cancel": "To'lov bekor qilindi",
-    "expense": "Xarajat yozildi", "expense_cancel": "Xarajat bekor qilindi",
+    "expense": "Xarajat yozildi", "expense_edit": "Xarajat tuzatildi", "expense_cancel": "Xarajat bekor qilindi",
+    "wallet": "Kassa qoldig'i",
     "fee": "Narx o'zgardi", "billing": "To'lov rejimi o'zgardi", "salary": "Ish haqi o'zgardi",
     "freeze": "Muzlatildi", "unfreeze": "Muzlatish bekor qilindi",
     "student_remove": "O'quvchi chiqarildi", "branch": "Filial",
