@@ -13811,30 +13811,29 @@ async function renderPupilLogins(schoolClass) {
     .map(
       (item) => `
         <div class="att-row" style="cursor:default">
-          <span class="att-name">${escapeHtml(item.name)}
-            <small class="subtitle" style="display:block;margin:0">${
-              item.last_login_at ? `Oxirgi kirish: ${formatDateTime(item.last_login_at)}` : "Hali kirmagan"
-            }</small>
+          <span class="att-name">
+            <b>${escapeHtml(item.name)}</b>
+            <span class="pupil-credentials">
+              <span>Login <b>${escapeHtml(item.login)}</b></span>
+              <span>Parol ${item.password ? `<b>${escapeHtml(item.password)}</b>` : "ko'rinmaydi"}</span>
+            </span>
+            ${item.last_login_at ? "" : `<small class="pupil-not-in">Hali kirmagan</small>`}
           </span>
-          <span class="pupil-credentials">
-            <span>Login: <b>${escapeHtml(item.login)}</b></span>
-            <span>${item.password ? `Parol: <b>${escapeHtml(item.password)}</b>${item.changed ? " <small>(o'zi qo'ygan)</small>" : ""}` : "✅ o'z paroli"}</span>
-          </span>
-          <button type="button" class="icon-button" data-pupil-reset="${item.id}" title="Yangi parol" aria-label="Yangi parol">🔄</button>
+          <button type="button" class="icon-button" data-pupil-reset="${item.id}" title="Yangi parol berish" aria-label="Yangi parol berish">🔄</button>
+          <button type="button" class="icon-button" data-pupil-copy="${item.id}" title="Login va parolni nusxalash" aria-label="Login va parolni nusxalash">${phIcon("copy")}</button>
         </div>`
     )
     .join("");
+  const entered = data.students.filter((item) => item.last_login_at).length;
 
   showPage(`
     <div class="page-header">
       <button class="back-button" type="button" data-action="back-pupil-logins" style="margin:0">←</button>
-      <h2 style="margin:0;flex:1">🔑 ${escapeHtml(data.class_name)}: login va parollar</h2>
+      <h2 style="margin:0;flex:1">Login va parollar</h2>
     </div>
-    <p class="subtitle" style="margin-top:0">O'quvchi (yoki ota-onasi) ilovada «🎒 Maktab o'quvchisi» → maktabni topadi →
-      shu login va parol bilan kiradi va o'z davomati, natijalari va sinfdagi o'rnini ko'radi. O'quvchi parolini kabinet
-      sozlamalarida almashtirsa, yangisi shu yerda ko'rinadi. 🔄 — maktab nomidan yangi parol berish.</p>
-    <div class="notice is-info" style="margin:0 0 12px">Har o'quvchiga faqat o'zining login-parolini bering — ro'yxatni umumiy guruhga tashlamang.</div>
-    <button class="btn" id="pupil-logins-pdf">📄 Chop etish uchun ro'yxat (PDF)</button>
+    <p class="subtitle" style="margin:0 0 4px"><b>${escapeHtml(data.class_name)}</b> · ${data.students.length} o'quvchi, ${entered} tasi kirgan</p>
+    <p class="subtitle" style="margin:0 0 12px">Har o'quvchiga faqat o'zinikini bering.</p>
+    <button class="btn" id="pupil-logins-pdf">📄 Chop etish (PDF)</button>
     <div class="panel" style="padding:4px 0;margin-top:12px">${rows || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
   `);
 
@@ -13847,6 +13846,25 @@ async function renderPupilLogins(schoolClass) {
         `kirish_${data.class_name}.pdf`,
         "📄 Login va parollar ro'yxati Telegramga yuborildi"
       )
+    )
+  );
+  document.querySelectorAll("[data-pupil-copy]").forEach((button) =>
+    button.addEventListener(
+      "click",
+      guarded(async () => {
+        const student = data.students.find((item) => String(item.id) === button.dataset.pupilCopy);
+        // Ota-onaga shundayligicha yuboriladi: kimniki, qayerga kirish, login va parol
+        const lines = [
+          student.name,
+          `Chittak: chittak.uz → «Maktab o'quvchisi» → ${data.school_name}`,
+          `Login: ${student.login}`,
+          student.password ? `Parol: ${student.password}` : "",
+        ];
+        await copyToClipboard(
+          lines.filter(Boolean).join("\n"),
+          student.password ? `📋 Login va parol nusxalandi: ${student.name}` : `📋 Faqat login nusxalandi: ${student.name}`
+        );
+      })
     )
   );
   document.querySelectorAll("[data-pupil-reset]").forEach((button) =>
