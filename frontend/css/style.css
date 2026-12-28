@@ -4754,16 +4754,6 @@ html.guide-open body {
   font-size: 11px;
 }
 .subj-none { margin: 14px 2px 0; color: var(--color-text-muted); }
-.subj-link {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--color-primary-dark);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
 .subj-score.is-good { background: rgba(0, 168, 68, 0.12); color: var(--color-primary-dark); }
 .subj-score.is-mid { background: rgba(240, 138, 36, 0.16); color: #b8620e; }
 .subj-score.is-low { background: rgba(229, 72, 77, 0.14); color: #c62a2f; }

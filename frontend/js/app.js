@@ -11743,7 +11743,7 @@ async function renderPupilHome() {
   //   2) Darslar lentasi — bugungi (tugagan bo'lsa, eng yaqin kungi) darslar; bosilsa, o'sha fan ochiladi.
   //   3) Fan plitkalari — o'qituvchi, progress, bugun darsi borligi. Bitta fan bo'lsa, plitka ko'rsatilmaydi.
   //   4) Tanlangan fan — ma'lumot, keyingi dars, filtr (Bajarish kerak / Bajarilgan / Natijalar),
-  //      muddat bo'yicha guruhlangan topshiriqlar va shu fandan so'nggi natijalar.
+  //      muddat bo'yicha guruhlangan topshiriqlar. Test natijalari ro'yxati — faqat «Natijalar» tabida.
   // Hammasi /api/pupil/me dan — qo'shimcha so'rov yo'q.
   // Fanlar: kurator belgilagan fanlar + topshirig'i bor, lekin ro'yxatda yo'q fanlar (fansiz topshiriq — «Boshqa»).
   const assignments = me.assignments || [];
@@ -11780,7 +11780,6 @@ async function renderPupilHome() {
       pending: subject.tasks.filter((item) => !item.done).length,
       done: subject.tasks.filter((item) => item.done).length,
       overdue: subject.tasks.filter((item) => !item.done && item.due_on && daysUntil(item.due_on) < 0).length,
-      results: me.results.filter((item) => subjectKey(item.subject) === subject.key),
       next: next
         ? {
             ...next.slot,
@@ -12100,28 +12099,6 @@ async function renderPupilHome() {
           ? subjectStatsHtml(subject)
           : (filter === "todo" ? pendingGroups : doneGroup) || `<p class="subj-none">${emptyText}</p>`;
 
-    const recent = subject.results.slice(0, 5);
-    const resultsHtml = recent.length
-      ? `<div class="row-between" style="margin:18px 2px 8px">
-           <p class="section-label" style="margin:0">SO'NGGI NATIJALAR</p>
-           ${subject.results.length > recent.length ? `<button type="button" class="subj-link" data-pupil-goto="results">Barchasi (${subject.results.length}) →</button>` : ""}
-         </div>
-         <div class="subj-results">
-           ${recent
-             .map(
-               (item) => `
-                 <div class="subj-result">
-                   <span class="subj-task-text">
-                     <b>${escapeHtml(item.title)}</b>
-                     <small>${plainDate(item.date)} · ${formatNumber(item.score)}/${formatNumber(item.max_score)}</small>
-                   </span>
-                   ${item.percent !== null ? `<span class="subj-result-bar ${levelOf(item.percent)}"><i style="width:${Math.min(100, item.percent)}%"></i></span><b class="subj-result-pct ${levelOf(item.percent)}">${Math.round(item.percent)}%</b>` : ""}
-                 </div>`
-             )
-             .join("")}
-         </div>`
-      : "";
-
     return `
       <div class="subj-hero subj-c${subject.color}">
         <div class="subj-hero-head">
@@ -12147,8 +12124,7 @@ async function renderPupilHome() {
              </div>
              ${tasksHtml}`
           : `<p class="subj-none">Bu fandan hozircha topshiriq yo'q.</p>`
-      }
-      ${resultsHtml}`;
+      }`;
   };
 
   // 📚 So'z banki — Reading matnlaridan qo'shilgan so'zlar va mashq
@@ -12824,7 +12800,6 @@ async function renderPupilHome() {
         drawSubjectDetail();
       })
     );
-    subjectDetail.querySelector("[data-pupil-goto]")?.addEventListener("click", () => document.querySelector('[data-pupil-tab="results"]')?.click());
   };
   const drawSubjectDetail = () => {
     subjectDetail.innerHTML = subjectDetailHtml(subjectByKey.get(pupilSubjectKey));
