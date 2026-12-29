@@ -11797,6 +11797,57 @@ function openPupilPaySheet(pay) {
   );
 }
 
+// 🔗 Kirish havolasi: kurator nusxalab beradi, bosilganda kabinet login yozmasdan ochiladi. Ma'lumot «#» dan keyin turadi —
+// bu qism serverga ham, havola ko'rinishini tuzadigan xizmatlarga ham yuborilmaydi. Parol almashsa, havola ishlamaydi.
+function pupilLoginLink(schoolId, login, password) {
+  // Parol o'n oltilik ko'rinishda: messenjerlar havolani nuqta, qavs kabi belgida uzib qo'ymasin
+  const hex = unescape(encodeURIComponent(password)).replace(/[\s\S]/g, (char) => char.charCodeAt(0).toString(16).padStart(2, "0"));
+  return `https://www.chittak.uz/#kirish=${schoolId}.${encodeURIComponent(login)}.${hex}`;
+}
+
+function parsePupilLoginLink(hash) {
+  const match = /^#kirish=(\d{1,9})\.([\w%-]{1,60})\.((?:[0-9a-f]{2}){1,400})$/.exec(hash || "");
+  if (!match) return null;
+  try {
+    return { schoolId: Number(match[1]), login: decodeURIComponent(match[2]), password: decodeURIComponent(match[3].replace(/../g, "%$&")) };
+  } catch (_) {
+    return null; // buzilgan havola
+  }
+}
+
+// Kirish (forma yoki havola). Shu qurilmada o'sha o'quvchi avval ochilgan bo'lsa, eski seansi yopiladi — ro'yxatda takrorlanmaydi
+async function pupilSignIn(schoolId, login, password) {
+  const result = await pupilApi("/api/pupil/login", { method: "POST", body: { school_id: schoolId, login, password } });
+  const key = `${schoolId}.${login}`;
+  pupilChildren()
+    .filter((child) => child.key === key && child.token !== result.token)
+    .forEach((child) => {
+      fetch("/api/pupil/logout", { method: "POST", headers: { "X-Pupil-Session": child.token }, keepalive: true }).catch(() => {});
+      forgetPupilChild(child.token);
+    });
+  pupilAddingChild = false;
+  setPupilSession(result.token);
+  rememberPupilChild(result.token, { key });
+}
+
+// Sahifa kirish havolasi bilan ochilgan bo'lsa — kabinetni ochadi (true). Parol manzil qatorida qolmaydi
+function openPupilLoginLink() {
+  if (!window.location.hash.startsWith("#kirish=")) return false;
+  const link = parsePupilLoginLink(window.location.hash);
+  history.replaceState(history.state, "", window.location.pathname + window.location.search);
+  (async () => {
+    if (!link) throw new Error("Havola to'liq emas — kuratordan qaytadan so'rang");
+    try {
+      await pupilSignIn(link.schoolId, link.login, link.password);
+    } catch (error) {
+      throw error.status === 401 ? new Error("Havola eskirgan (parol almashgan) — kuratordan yangisini so'rang") : error;
+    }
+    await renderPupilHome();
+  })().catch((error) => renderPupilLogin(error.message));
+  return true;
+}
+window.addEventListener("hashchange", () => openPupilLoginLink()); // sayt ochiq turganda havola bosilsa
+
 async function pupilApi(path, { method = "GET", body } = {}) {
   const headers = { "X-Pupil-Session": pupilSession };
   // Kirishda server kabinet qaysi hisobdan ochilganini yozib qo'yadi (hisob o'chsa, u ham yopiladi)
@@ -11954,12 +12005,7 @@ function renderPupilLogin(errorText = "") {
         const status = document.getElementById("pupil-login-status");
         status.textContent = "";
         try {
-          const result = await pupilApi("/api/pupil/login", {
-            method: "POST",
-            body: { school_id: school.id, login: document.getElementById("pupil-login").value.trim(), password },
-          });
-          pupilAddingChild = false;
-          setPupilSession(result.token);
+          await pupilSignIn(school.id, document.getElementById("pupil-login").value.trim(), password);
           await renderPupilHome();
         } catch (error) {
           status.textContent = error.message;
@@ -14348,12 +14394,15 @@ async function renderPupilLogins(schoolClass) {
       "click",
       guarded(async () => {
         const student = data.students.find((item) => String(item.id) === button.dataset.pupilCopy);
-        // Ota-onaga shundayligicha yuboriladi: kimniki, qayerga kirish, login va parol
+        // Ota-onaga shundayligicha yuboriladi: kimniki, login-parol va kabinetni bir bosishda ochadigan havola
         const lines = [
           student.name,
-          `Chittak: chittak.uz → «Maktab o'quvchisi» → ${data.school_name}`,
+          [data.class_name, data.school_name].filter(Boolean).join(" · "),
           `Login: ${student.login}`,
           student.password ? `Parol: ${student.password}` : "",
+          student.password
+            ? `Kabinetni ochish: ${pupilLoginLink(data.school_id, student.login, student.password)}`
+            : "Kirish: https://www.chittak.uz → «Maktab o'quvchisi»",
         ];
         await copyToClipboard(
           lines.filter(Boolean).join("\n"),
@@ -32151,6 +32200,7 @@ function startApp() {
   // Internetsiz ham ochilishi uchun (qarang: /sw.js); ishlamasa — oddiy rejim
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setTimeout(() => processScanQueue(), 3000);
+  if (openPupilLoginLink()) return;
   if (NEEDS_LOGIN && !appSession) {
     if (pupilSession) renderPupilHome().catch((error) => renderPupilLogin(error.message));
     else renderAppLogin();

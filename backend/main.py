@@ -22576,6 +22576,7 @@ def class_pupil_logins(class_id: int, user: User = Depends(get_current_user), db
     school_class = _pupil_logins_class(db, user, class_id)
     school = db.get(PrivateSchool, school_class.school_id)
     return {
+        "school_id": school_class.school_id,  # kirish havolasi uchun
         "school_name": school.name if school else "",
         "class_name": school_class.name,
         "students": [_pupil_login_view(student, account) for student, account in _ensure_pupil_accounts(db, school_class)],
