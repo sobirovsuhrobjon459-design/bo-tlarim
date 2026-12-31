@@ -213,7 +213,7 @@ html.web-mode:not(.web-signed-in) body {
     padding-top: 36px;
   }
 
-  html.web-signed-in #app:has(> .page > :is(input.input, textarea, select, .field-label)) {
+  html.web-signed-in #app:has(> .page > :is(input.input, textarea, select, .field-label, .form-card)) {
     max-width: 760px;
   }
 
