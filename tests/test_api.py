@@ -4863,7 +4863,8 @@ def test_har_fan_milliy_sertifikat_pasporti_boyicha_ishlaydi():
         blocks = [name for name, _ in config["sections"]] if subject == "DTM testi" else []
         assert results["section_names"] == blocks, (subject, results["section_names"])
         row = results["rows"][0]
-        assert set(row["sections"]) == set(blocks) and row["grade"], (subject, row)
+        # DTM'da A+ … NC daraja yo'q, qolgan fanlarda bor
+        assert set(row["sections"]) == set(blocks) and bool(row["grade"]) == (subject != "DTM testi"), (subject, row)
 
         for url in (f"/api/teacher/tests/{created['id']}/pdf", f"/api/teacher/tests/{created['id']}/certificates"):
             pdf = client.get(url, headers=as_user(555))

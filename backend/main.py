@@ -2586,12 +2586,17 @@ def parse_sections(text: str) -> list[dict]:
     return sections
 
 
+def _is_dtm_test(test: Test) -> bool:
+    """DTM testi: natija — DTM bali (90 savol) yoki to'g'ri javoblar soni; A+ … NC daraja hech qachon yo'q."""
+    return test.test_type == "dtm" or bool(score_weights(test.subject, _question_count(test)))
+
+
 def _test_sections(test: Test) -> list[dict]:
     """
     DTM testining fan bloklari ("Fizika": 31–60): titul, kalit, DTM bali va sertifikat shunga tayanadi.
     Boshqa testlarda bo'limlar yo'q (olib tashlangan) — bazada eskidan saqlangani ham hisobga olinmaydi.
     """
-    if test.test_type != "dtm" and not score_weights(test.subject, _question_count(test)):
+    if not _is_dtm_test(test):
         return []
     if not test.sections:
         return default_sections(test.subject, _question_count(test))
@@ -2637,7 +2642,10 @@ def build_rasch_report(db: Session, test: Test) -> dict:
     total_questions = _question_count(test)
     # Rash test — Rasch modeli (Milliy sertifikat uslubidagi ball va A+ … NC daraja);
     # oddiy test (ichki nomi "boshlangich") — faqat to'g'ri javoblar soni va foiz, bahosiz (o'qituvchi test turini tanlaydi)
-    uses_rasch = test.test_type != "boshlangich"
+    # DTM testida daraja yo'q. Savollar 90 ta bo'lmasa DTM bali ham chiqmaydi — natija oddiy testdagidek ko'rsatiladi
+    weights = score_weights(test.subject, total_questions)
+    is_dtm = _is_dtm_test(test)
+    uses_rasch = test.test_type != "boshlangich" and (not is_dtm or bool(weights))
 
     correct_refs: dict[int, set[int]] = {attempt.id: set() for attempt, _ in results}
     if correct_refs:
@@ -2693,7 +2701,6 @@ def build_rasch_report(db: Session, test: Test) -> dict:
         return result
 
     # DTM testi: har to'g'ri javob o'z fanining koeffitsienti bilan (1,1 / 3,1 / 2,1) — jami 189 ball
-    weights = score_weights(test.subject, total_questions)
     item_weights = [weights.get(_item_number(label), 0.0) for _, label in items] if weights else None
     dtm_max = round(sum(weights.values()), 1) if weights else None
 
@@ -2756,8 +2763,8 @@ def build_rasch_report(db: Session, test: Test) -> dict:
             "percent": attempt.percent,
             "seconds": attempt.seconds,
             "ball": score,
-            # Oddiy testda daraja ham, baho ham yo'q — to'g'ri javoblar soni va foiz yetarli
-            "grade": grade_for(score) if uses_rasch else None,
+            # Oddiy testda va DTM'da daraja ham, baho ham yo'q
+            "grade": grade_for(score) if uses_rasch and not is_dtm else None,
             "sections": split_sections(row_matrix),
             # Milliy sertifikatdagi "Umumiy ballga nisbatan foiz ko'rsatkichi": ball / 65 × 100 (ko'pi bilan 100)
             "cert_percent": certificate_percent(score) if uses_rasch else None,
@@ -3265,7 +3272,7 @@ def _results_grid(rows: list[dict], styles: dict, width: float, uses_rasch: bool
         middle = ["To'g'ri"]
     total_title, total_of = _total_column(rows, uses_rasch)
     dtm = _is_dtm(rows) and bool(section_names)
-    show_grade = uses_rasch and not dtm  # oddiy testda baho ustuni yo'q
+    show_grade = uses_rasch and not _is_dtm(rows)  # oddiy testda va DTM'da baho ustuni yo'q
     # Milliy sertifikat uslubidagi (Rasch) natijada foiz ko'rsatkichi: ball / 65 × 100 (65 dan yuqori — 100 %)
     cert = uses_rasch and not _is_dtm(rows)
     if essay:  # Milliy sertifikatdagidek: test, yozma ish, umumiy ball, foiz, daraja
@@ -3414,7 +3421,9 @@ def generate_test_report_pdf(db: Session, test: Test, teacher: Teacher, overview
                                ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
     elements.append(lists)
     footnote = (
-        "Ball Rasch modeli bo'yicha hisoblangan (Milliy sertifikat uslubida): qiyin savol ko'proq ball beradi, "
+        "Natija DTM bali bo'yicha: har to'g'ri javob o'z fanining koeffitsientiga ko'paytiriladi."
+        if report.get("dtm_max")
+        else "Ball Rasch modeli bo'yicha hisoblangan (Milliy sertifikat uslubida): qiyin savol ko'proq ball beradi, "
         "o'rtacha ball ~50. Darajalar: A+ 70+, A 65+, B+ 60+, B 55+, C+ 50+, C 46+; 46 dan past — NC."
         if uses_rasch
         else "Natija to'g'ri javoblar soni va foizi bo'yicha."
@@ -14214,6 +14223,8 @@ def _certificate_caption(test: Test, row: dict) -> str:
     # DTM testida natija — DTM bali; Rasch balli va darajasi (Milliy sertifikat uslubi) ko'rsatilmaydi
     if row.get("dtm_ball") is not None:
         score = (f"🎯 DTM bali: {row['dtm_ball']:g} / {DTM_MAX_BALL:g}".replace(".", ",") + "\n")
+    elif row.get("ball") is None:  # oddiy test: Rasch balli ham, daraja ham yo'q — pastdagi to'g'ri javoblar yetarli
+        score = ""
     else:
         score = f"📊 Ball: {row['ball']:.1f}\n🏅 Daraja: {row['grade']}\n"
         if row.get("cert_percent") is not None:  # Milliy sertifikatdagidek: ball / 65 × 100
@@ -14309,7 +14320,7 @@ def send_certificates_to_students(test_id: int, teacher: Teacher = Depends(get_c
 def set_test_sections(test_id: int, body: SectionsIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
     """DTM testining fan bloklari (Fizika: 31-60 ...). Boshqa testlarda bo'limlar yo'q."""
     test = _get_own_test(db, teacher, test_id)
-    if test.test_type != "dtm" and not score_weights(test.subject, _question_count(test)):
+    if not _is_dtm_test(test):
         raise HTTPException(status_code=422, detail="Fan bloklari faqat DTM testida bo'ladi")
     try:
         sections = parse_sections(body.text)
