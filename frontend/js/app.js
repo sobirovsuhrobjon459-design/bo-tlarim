@@ -34625,11 +34625,441 @@ async function loadLandingPro() {
   document.querySelectorAll("[data-lp-pro]").forEach((element) => (element.hidden = false));
 }
 
+// ---------- Bosh sahifaning jonli sahnalari ----------
+// Titul skaneri (hero), davomat maydoni, uch qadam qatlamlari va kartalar. Hammasi namunaviy ma'lumot.
+// Qurilmada «harakatni kamaytirish» yoqilgan bo'lsa, sahnalar tayyor holatda tinch turadi
+const LP_KEY = "BADCEBDACBEADCBDAECBDABCEDACBD";
+// Namunaviy o'quvchilar: xato savollar (0 dan) va Rasch bali; foiz — 30 savoldan to'g'rilari
+const LP_PUPILS = [
+  { name: "Dilnoza Karimova", wrong: [7, 22], ball: 78.4 },
+  { name: "Jasur Aliyev", wrong: [3, 11, 18, 24, 28], ball: 66.2 },
+  { name: "Madina Yusupova", wrong: [2, 8, 13, 17, 20, 25, 29], ball: 61 },
+  { name: "Sardor Rahimov", wrong: [1, 5, 9, 12, 16, 19, 21, 23, 26, 28], ball: 52.7 },
+];
+const lpScore = (pupil) => Math.round(((LP_KEY.length - pupil.wrong.length) / LP_KEY.length) * 100);
+const lpClamp = (x, min = 0, max = 1) => Math.max(min, Math.min(max, x));
+const lpEaseOut = (x) => 1 - Math.pow(1 - x, 3);
+const lpInOut = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+const lpRepeat = (n, view) => Array.from({ length: n }, (_, i) => view(i)).join("");
+
+function lpScannerView() {
+  return `
+            <div class="lp-scan" aria-hidden="true">
+              <div class="lp-scan-tilt">
+                <i class="lp-scan-shadow"></i><i class="lp-scan-edge"></i><i class="lp-scan-edge is-2"></i>
+                <div class="lp-sheet">
+                  <div class="lp-sheet-row"><i></i><b>Javoblar varaqasi</b><i></i></div>
+                  <div class="lp-sheet-name"><b></b><span>9-A, algebra</span></div>
+                  <div class="lp-sheet-grid">${lpRepeat(30, (i) => `<div><small>${i + 1}</small>${lpRepeat(5, () => "<i></i>")}</div>`)}</div>
+                  <div class="lp-sheet-row"><i></i><i></i></div>
+                </div>
+                <i class="lp-beam"></i>
+                <div class="lp-scan-rank">
+                  <div class="lp-scan-title"><b>Sinf reytingi</b><span>Namuna</span></div>
+                  ${LP_PUPILS.map((pupil) => `<div class="lp-scan-pupil"><span>${pupil.name}</span><b></b><i><u></u></i></div>`).join("")}
+                </div>
+                <div class="lp-scan-ball"><span>Rasch bali</span><b></b></div>
+              </div>
+            </div>`;
+}
+
+// Uch qadam — uch qatlam: bo'sh titul, tekshirilgan ballar, Rasch egri chizig'i
+function lpLayersView() {
+  return `
+            <div class="lp-stack" aria-hidden="true">
+              <div class="lp-stack-tilt">
+                <i class="lp-stack-shadow"></i>
+                <div class="lp-layer is-sheet">${lpRepeat(27, (i) => `<div>${lpRepeat(4, (j) => `<i${"ABCD"[j] === LP_KEY.replace(/E/g, "")[i % 24] ? ' class="is-on"' : ""}></i>`)}</div>`)}</div>
+                <div class="lp-layer is-score">${LP_PUPILS.map((pupil) => `<div><span>${pupil.name}</span><b>${lpScore(pupil)}</b><i><u style="width:${lpScore(pupil)}%"></u></i></div>`).join("")}</div>
+                <div class="lp-layer is-rasch"><svg viewBox="0 0 480 340">
+                  <path class="is-grid" d="M0 330H480M0 170H480M0 10H480"/>
+                  <path d="M0 300C70 270 100 60 210 26S400 12 480 11"/><path class="is-main" d="M0 325C140 312 190 210 240 165S330 40 480 16"/><path d="M0 329C210 326 290 300 350 200S430 60 480 40"/>
+                  <circle cx="240" cy="165" r="15"/></svg></div>
+              </div>
+            </div>`;
+}
+
+function startLandingScenes() {
+  const page = document.querySelector(".lp");
+  const find = (selector) => page.querySelector(selector);
+  const all = (selector) => [...page.querySelectorAll(selector)];
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Sahna ekranda ko'rinib turgandagina ishlaydi; sahifa almashsa, o'zi to'xtaydi
+  const loop = (element, frame) => {
+    let visible = false, last = 0;
+    new IntersectionObserver((entries) => (visible = entries.at(-1).isIntersecting)).observe(element);
+    const step = (now) => {
+      if (!page.isConnected) return;
+      if (visible) frame(Math.min(0.05, (now - last) / 1000), now / 1000);
+      last = now;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const during = (ms, frame) => {
+    const start = performance.now();
+    const step = (now) => {
+      const p = lpClamp((now - start) / ms);
+      frame(p);
+      if (p < 1 && page.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  // Birinchi marta ko'ringanda bir marta ishlaydi. Ochilish animatsiyasi tugashini kutadi
+  const whenSeen = (element, action, threshold = 0.35) => {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      const start = () => (document.getElementById("boot-splash") ? setTimeout(start, 80) : action());
+      start();
+    }, { threshold });
+    observer.observe(element);
+  };
+
+  lpScanner({ find, all, still, loop });
+  lpSteps({ find, all, still, during, whenSeen });
+  lpField({ find, still, loop });
+  if (!still) lpCards({ page, find, all, during, whenSeen });
+}
+
+// Chiziq o'tgan savol o'qiladi: doiracha belgilanadi, ball o'sadi, o'quvchi reytingda ko'tariladi
+function lpScanner({ find, all, still, loop }) {
+  const scene = find(".lp-scan"), tilt = find(".lp-scan-tilt"), sheet = find(".lp-sheet"), beam = find(".lp-beam");
+  const name = find(".lp-sheet-name b"), ball = find(".lp-scan-ball b");
+  const rows = all(".lp-sheet-grid > div"), lines = all(".lp-scan-pupil");
+  const tops = rows.map((row) => row.offsetTop + 16);
+  const scores = LP_PUPILS.map(lpScore);
+  const lineHeight = lines[0].offsetHeight;
+  let current = 0, read = -1;
+
+  const drawRank = () => {
+    const order = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a] || (a === current ? 1 : b === current ? -1 : a - b));
+    lines.forEach((line, i) => {
+      line.style.transform = `translateY(${(order.indexOf(i) - i) * lineHeight}px)`;
+      line.classList.toggle("is-now", i === current && !still);
+      line.querySelector("u").style.transform = `scaleX(${scores[i] / 100})`;
+      line.querySelector("b").textContent = scores[i];
+    });
+  };
+  const putSheet = (index) => {
+    const pupil = LP_PUPILS[index];
+    current = index;
+    read = -1;
+    name.textContent = pupil.name;
+    rows.forEach((row, q) => {
+      const right = "ABCDE".indexOf(LP_KEY[q]), wrong = pupil.wrong.includes(q);
+      const marked = wrong ? (right + 1 + (q % 3)) % 5 : right;
+      row.querySelectorAll("i").forEach((dot, i) => (dot.className = i === marked ? (wrong ? "is-on is-wrong" : "is-on") : ""));
+    });
+  };
+  const readTo = (y) => {
+    const count = tops.filter((top) => top <= y).length;
+    if (count === read) return;
+    read = count;
+    let right = 0;
+    rows.forEach((row, q) => {
+      const done = tops[q] <= y;
+      row.classList.toggle("is-read", done);
+      if (done && !LP_PUPILS[current].wrong.includes(q)) right++;
+    });
+    scores[current] = Math.round((right / LP_KEY.length) * 100);
+    ball.textContent = ((LP_PUPILS[current].ball * count) / LP_KEY.length).toFixed(1);
+    drawRank();
+  };
+  putSheet(0);
+  if (still) return readTo(Infinity);
+
+  const START = 0.5, SCAN = 4.6, HOLD = 3.2, LENGTH = 716;
+  let time = -0.7, finished = false;
+  const nextSheet = () => {
+    const old = sheet.cloneNode(true);
+    sheet.after(old);
+    old.animate(
+      [
+        { transform: "translate3d(0,0,2px)", opacity: 1 },
+        { transform: "translate3d(-150px,40px,90px) rotateZ(-4deg)", opacity: 1, offset: 0.35 },
+        { transform: "translate3d(-700px,190px,150px) rotateZ(-17deg)", opacity: 0 },
+      ],
+      { duration: 950, easing: "cubic-bezier(.5,0,.6,1)", fill: "forwards" }
+    ).finished.then(() => old.remove());
+    putSheet((current + 1) % LP_PUPILS.length);
+    readTo(-1);
+  };
+  readTo(-1);
+  beam.style.opacity = 0;
+  loop(scene, (delta) => {
+    if (document.getElementById("boot-splash")) return;
+    time += delta;
+    const p = lpClamp((time - START) / SCAN), y = lpInOut(p) * LENGTH;
+    beam.style.transform = `translate3d(0,${y.toFixed(1)}px,3px)`;
+    beam.style.opacity = time < START ? lpClamp((time - START + 0.3) / 0.3) : 1 - lpClamp((time - START - SCAN) / 0.4);
+    if (time >= START) readTo(p < 1 ? y : Infinity);
+    if (p === 1 && !finished) {
+      finished = true;
+      ball.parentElement.animate([{ scale: 1 }, { scale: 1.09, offset: 0.35 }, { scale: 1 }], { duration: 520, easing: "ease-out" });
+    }
+    if (time > START + SCAN + HOLD) {
+      time = -0.5;
+      finished = false;
+      nextSheet();
+    }
+  });
+  find(".lp-hero").addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse") return;
+    tilt.style.setProperty("--turn", ((event.clientX / innerWidth - 0.5) * 9).toFixed(2));
+    tilt.style.setProperty("--lean", ((event.clientY / innerHeight - 0.5) * -6).toFixed(2));
+  });
+}
+
+// Uch qadam o'zi almashadi: chiziq to'lsa — keyingisi. Ustiga borilsa to'xtaydi, bosilsa o'sha qadamda qoladi
+function lpSteps({ find, all, still, during, whenSeen }) {
+  const list = find(".lp-steps"), steps = all(".lp-step"), layers = all(".lp-layer");
+  const curves = all(".is-rasch path:not(.is-grid)"), dot = find(".is-rasch circle"), main = curves[1];
+  const numbers = all(".is-score b"), values = LP_PUPILS.map(lpScore);
+  let turn = 0;
+  let stop = 0;
+  while (main.getPointAtLength(stop).x < 240) stop += 2;
+
+  const actions = [
+    () =>
+      layers[0].querySelectorAll("i").forEach((circle) =>
+        circle.animate([{ transform: "scale(0)" }, { transform: "scale(1.15)", offset: 0.7 }, { transform: "none" }], {
+          duration: 420, delay: 250 + circle.offsetTop * 2 + circle.offsetLeft, easing: "ease-out", fill: "backwards",
+        })
+      ),
+    (mine) => {
+      layers[1].querySelectorAll("u").forEach((bar, i) =>
+        bar.animate([{ transform: "scaleX(0)" }, { transform: "none" }], {
+          duration: 1100, delay: 300 + i * 130, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards",
+        })
+      );
+      during(1500, (p) => mine === turn && numbers.forEach((number, i) => (number.textContent = Math.round(values[i] * lpEaseOut(lpClamp(p * 1.35 - i * 0.1))))));
+    },
+    (mine) => {
+      curves.forEach((curve, i) => {
+        const length = curve.getTotalLength(), dash = `${length} ${length}`;
+        curve.animate(
+          [{ strokeDasharray: dash, strokeDashoffset: length, opacity: 0 }, { opacity: 1, offset: 0.03 }, { strokeDasharray: dash, strokeDashoffset: 0, opacity: 1 }],
+          { duration: 1600, delay: 250 + i * 200, easing: "cubic-bezier(.45,0,.3,1)", fill: "backwards" }
+        );
+      });
+      during(2200, (p) => {
+        if (mine !== turn) return;
+        const point = main.getPointAtLength(stop * lpInOut(lpClamp((p - 0.2) / 0.8)));
+        dot.setAttribute("cx", point.x);
+        dot.setAttribute("cy", point.y);
+      });
+    },
+  ];
+  const show = (index) => {
+    turn++;
+    numbers.forEach((number, i) => (number.textContent = values[i]));
+    dot.setAttribute("cx", 240);
+    dot.setAttribute("cy", 165);
+    steps.forEach((step, i) => {
+      step.classList.toggle("is-on", i === index);
+      step.querySelector("button").setAttribute("aria-pressed", i === index);
+    });
+    layers.forEach((layer, i) => layer.style.setProperty("--z", `${i * 96 + (i > index ? 170 : 0) + (index === 2 ? i * 60 : 0)}px`));
+    if (!still) actions[index](turn);
+  };
+  steps.forEach((step, i) =>
+    step.addEventListener("click", () => {
+      list.classList.remove("is-auto");
+      show(i);
+    })
+  );
+  if (still) return show(2);
+  list.addEventListener("animationend", (event) => {
+    if (event.animationName === "lp-step-time" && list.classList.contains("is-auto")) show((steps.findIndex((step) => step.classList.contains("is-on")) + 1) % steps.length);
+  });
+  layers.forEach((layer, i) => layer.style.setProperty("--z", `${i * 96}px`));
+  whenSeen(find(".lp-stack"), () => {
+    list.classList.add("is-auto");
+    show(0);
+  });
+}
+
+// Davomat maydoni: plitkalar yig'ilib keladi, sichqoncha ostida ko'tariladi, bosilsa to'lqin tarqaladi
+function lpField({ find, still, loop }) {
+  const canvas = find(".lp-field canvas"), context = canvas.getContext("2d");
+  const COLS = 46, ROWS = 20, DEPTH = 15;
+  let born = null, lift = 0, over = false, pointer = [0, 0], ripples = [];
+  const draw = (now) => {
+    const width = canvas.clientWidth, height = canvas.clientHeight, ratio = Math.min(2, devicePixelRatio || 1);
+    if (!width) return;
+    if (canvas.width !== Math.round(width * ratio)) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, width, height);
+    const unit = width / 1280, age = still ? 9 : now - born;
+    const project = (x, y, z) => {
+      const k = DEPTH / (DEPTH + (ROWS - y));
+      return [width / 2 + ((x - COLS / 2) * width * k) / 22, height * 0.13 + (height * 1.02 * (k - 0.42)) / 0.58 - z * k * unit];
+    };
+    const shape = (color, points) => {
+      context.fillStyle = color;
+      context.beginPath();
+      points.forEach((point, i) => (i ? context.lineTo(...point) : context.moveTo(...point)));
+      context.fill();
+    };
+    lift += ((over ? 1 : 0) - lift) * 0.1;
+    ripples = ripples.filter((ripple) => now - ripple[2] < 1.8);
+    for (let row = 0; row < ROWS; row++) {
+      const thick = 11 * unit * (DEPTH / (DEPTH + ROWS - row));
+      for (let col = 0; col < COLS; col++) {
+        const grow = lpEaseOut(lpClamp((age - (ROWS - row) * 0.045 - Math.abs(col - COLS / 2) * 0.018) / 0.55));
+        if (!grow) continue;
+        const kind = (col * 37 + row * 61 + col * row * 13) % 71;
+        let z = 26 * Math.sin(col * 0.34 + now * 0.8) * Math.cos(row * 0.42 - now * 0.5) + (kind === 5 ? 34 : 0) + (1 - grow) * 150;
+        if (lift > 0.01 || ripples.length) {
+          const [x, y] = project(col + 0.43, row + 0.43, 0);
+          const far = Math.hypot(x - pointer[0], (y - pointer[1]) * 1.5) / unit;
+          z += 62 * lift * Math.exp((-far * far) / 9800);
+          for (const [rx, ry, start] of ripples) {
+            const passed = now - start, front = (Math.hypot(x - rx, (y - ry) * 1.5) / unit - passed * 620) / 62;
+            z += 58 * Math.exp(-front * front) * (1 - passed / 1.8);
+          }
+        }
+        const size = 0.86 * grow;
+        const a = project(col, row, z), b = project(col + size, row, z), c = project(col + size, row + size, z), d = project(col, row + size, z);
+        // Oq — kelmadi, laym — kechikdi, yashil — keldi
+        const [top, side] =
+          kind === 5 ? ["#ffffff", "#9fb1b9"] : kind === 11 || kind === 40 ? ["#a8f063", "#5f9a35"] : [`hsl(145 100% ${lpClamp(25 + z * 0.32, 14, 42).toFixed(1)}%)`, "#04391f"];
+        shape(side, [d, c, [c[0], c[1] + thick], [d[0], d[1] + thick]]);
+        shape(top, [a, b, c, d]);
+      }
+    }
+  };
+  if (still) return new ResizeObserver(() => draw(2)).observe(canvas);
+  const point = (event) => {
+    const box = canvas.getBoundingClientRect();
+    pointer = [event.clientX - box.left, event.clientY - box.top];
+  };
+  canvas.addEventListener("pointermove", (event) => {
+    over = event.pointerType === "mouse";
+    if (over) point(event);
+  });
+  canvas.addEventListener("pointerleave", () => (over = false));
+  canvas.addEventListener("pointerdown", (event) => {
+    point(event);
+    ripples.push([...pointer, performance.now() / 1000]);
+  });
+  loop(canvas, (_, now) => {
+    if (born === null && canvas.getBoundingClientRect().top > innerHeight * 0.8) return;
+    born ??= now;
+    draw(now);
+  });
+}
+
+// Kartalar: ustunlar o'sadi, davomat kunma-kun to'ladi, dars jadvalida darslar joy almashadi, qush telefonga qo'nadi
+function lpCards({ page, find, all, during, whenSeen }) {
+  const grow = (elements, axis, delay, step) =>
+    elements.forEach((element, i) =>
+      element.animate([{ transform: `scale${axis}(0)` }, { transform: "none" }], {
+        duration: 850, delay: delay + i * step, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards",
+      })
+    );
+  const later = (selector, action, threshold) => {
+    const element = find(selector);
+    element.classList.add("is-waiting");
+    whenSeen(element, () => {
+      element.classList.remove("is-waiting");
+      action(element);
+    }, threshold);
+  };
+  later(".lp-rating", () => {
+    grow(all(".lp-rating i b"), "X", 100, 120);
+    const numbers = all(".lp-rating strong"), values = numbers.map((number) => Number(number.textContent));
+    during(1300, (p) => numbers.forEach((number, i) => (number.textContent = Math.round(values[i] * lpEaseOut(p)))));
+  });
+  later(".lp-att", () =>
+    all(".lp-att i").forEach((day, i) =>
+      day.animate([{ transform: "scale(0)" }, { transform: "scale(1.18)", offset: 0.7 }, { transform: "none" }], {
+        duration: 380, delay: 100 + (i % 5) * 230 + Math.floor(i / 5) * 60, easing: "ease-out", fill: "backwards",
+      })
+    )
+  );
+  later(".lp-chart-bars", () => grow(all(".lp-chart-bars i"), "Y", 100, 32));
+  later(".lp-mandat-bars", () => {
+    grow(all(".lp-mandat-bars i"), "Y", 100, 50);
+    const average = find(".lp-mandat strong"), value = Number(average.textContent);
+    during(1500, (p) => (average.textContent = (value * lpEaseOut(p)).toFixed(1)));
+  });
+  // Halqa va o'sish chizig'i chiziladi
+  const trace = (selector, ms, follow) => {
+    const path = find(selector), length = path.getTotalLength();
+    path.style.strokeDasharray = `${length} ${length + 40}`;
+    path.style.strokeDashoffset = length + 20;
+    follow?.(path.getPointAtLength(0));
+    whenSeen(path.ownerSVGElement, () =>
+      during(ms, (p) => {
+        path.style.strokeDashoffset = length * (1 - lpInOut(p));
+        follow?.(path.getPointAtLength(length * lpInOut(p)));
+      }), 0.5);
+  };
+  trace(".lp-who-ring", 1500);
+  const end = find(".lp-who-line + circle");
+  trace(".lp-who-line", 1700, (point) => {
+    end.setAttribute("cx", point.x);
+    end.setAttribute("cy", point.y);
+  });
+
+  const table = find(".lp-who-table");
+  let tableSeen = false;
+  new IntersectionObserver((entries) => (tableSeen = entries.at(-1).isIntersecting)).observe(table);
+  const timer = setInterval(() => {
+    if (!page.isConnected) return clearInterval(timer);
+    if (!tableSeen || document.hidden) return;
+    const lessons = [...table.children], first = lessons[Math.floor(Math.random() * lessons.length)];
+    const others = lessons.filter((lesson) => lesson.className !== first.className);
+    const second = others[Math.floor(Math.random() * others.length)];
+    const from = [first, second].map((lesson) => lesson.getBoundingClientRect());
+    const mark = document.createComment("");
+    first.replaceWith(mark);
+    second.replaceWith(first);
+    mark.replaceWith(second);
+    [first, second].forEach((lesson, i) => {
+      const to = lesson.getBoundingClientRect(), x = from[i].left - to.left, y = from[i].top - to.top;
+      lesson.animate(
+        [
+          { transform: `translate(${x}px,${y}px)`, zIndex: 2 - i },
+          { transform: `translate(${x / 2}px,${y / 2}px) scale(1.16)`, zIndex: 2 - i },
+          { transform: "none", zIndex: 2 - i },
+        ],
+        { duration: 750, easing: "cubic-bezier(.45,0,.2,1)" }
+      );
+    });
+  }, 1900);
+
+  const bird = find(".lp-final-bird"), startX = -Math.min(innerWidth * 0.4, 520);
+  bird.style.opacity = 0;
+  whenSeen(find(".lp-final .lp-device"), () => {
+    grow(all(".lp-bars i"), "Y", 200, 70);
+    bird.style.opacity = "";
+    bird
+      .animate(
+        [
+          { transform: `translate(${startX}px,-190px) rotate(14deg) scale(.5)`, opacity: 0 },
+          { opacity: 1, offset: 0.2 },
+          { transform: "translate(0,-46px) rotate(-7deg)", offset: 0.66, easing: "ease-in" },
+          { transform: "scale(1.05,.92)", offset: 0.8, easing: "ease-out" },
+          { transform: "translate(0,-9px) scale(.985,1.02)", offset: 0.9 },
+          { transform: "none" },
+        ],
+        { duration: 1500, easing: "cubic-bezier(.25,.7,.3,1)" }
+      )
+      .finished.then(() => bird.classList.add("is-alive"));
+  }, 0.25);
+}
+
 // Kirmagan mehmon uchun sayt bosh sahifasi (landing); "Telegramda ochish" tugmalari kirish oynasini ochadi
 function renderWebLogin(errorText = "") {
   document.getElementById("web-sidebar")?.remove();
   document.documentElement.classList.remove("web-signed-in");
-  const rating = [["Dilnoza Karimova", 96], ["Jasur Aliyev", 84], ["Madina Yusupova", 78], ["Sardor Rahimov", 65]];
+  const rating = LP_PUPILS.map((pupil) => [pupil.name, lpScore(pupil)]); // yuqoridagi skaner sahnasi bilan bir xil
   // Hafta kunlari: 1 — keldi, 0 — kelmadi, 2 — kechikdi
   const attendance = [["Dilnoza", "11111"], ["Jasur", "11011"], ["Madina", "11112"], ["Sardor", "10111"]];
   // Savollar grafigi — PDF hisobotdagi bilan bir xil o'qiladi: har savolga nechta foiz to'g'ri javob bergan.
@@ -34637,6 +35067,7 @@ function renderWebLogin(errorText = "") {
   const shares = [
     88, 74, 81, 62, 55, 77, 48, 66, 35, 58, 71, 44, 29, 63, 52, 38, 69, 24, 46, 57, 33, 12, 49, 61, 27, 42, 19, 53, 36, 8, 45, 31, 22, 40, 11,
   ];
+  const results = [96, 92, 88, 84, 84, 81, 78, 76, 72, 70, 65, 58, 49, 36]; // Mandat kartasidagi namunaviy ballar
   const shareLevel = (share) => (share >= 70 ? "easy" : share >= 40 ? "mid" : share >= 15 ? "hard" : "top");
   // Har karta: belgi, nom, matn; ostida (bo'lsa) o'sha imkoniyatning haqiqiy ko'rinishi
   const feature = (icon, title, text, view = "", cls = "") => `
@@ -34682,60 +35113,7 @@ function renderWebLogin(errorText = "") {
                   : `<a class="lp-btn lp-btn-ghost" href="${APP_DOWNLOAD_URL}" target="_blank" rel="noopener">Android ilova</a>`}
               </div>
             </div>
-            <div class="lp-device" aria-hidden="true">
-              <div class="lp-float lp-float-a">
-                <span class="lp-float-icon">${LP_ICONS.sheet}</span>
-                <div><b>32 ta varaq</b><small>12 soniyada tekshirildi</small></div>
-              </div>
-              <div class="lp-float lp-float-b"><small>Rasch bali</small><b>78.4</b><em>▲ 6.2</em></div>
-              <div class="lp-phone">
-                <div class="lp-phone-status"><span>9:41</span><i></i><span class="lp-status-dots"><b></b><b></b><b></b></span></div>
-                <div class="lp-phone-top">
-                  <div class="lp-phone-head">${brand("is-small")}<span class="lp-bell"></span></div>
-                  <div class="lp-hello"><span class="lp-avatar">S</span><div><b>Salom, Suxrobjon!</b><small>O'qituvchi</small></div></div>
-                  <div class="lp-stats">
-                    <div><b>24</b><small>testlar</small></div>
-                    <div><b>68.4%</b><small>o'rtacha</small></div>
-                    <div class="is-best"><b>96%</b><small>eng yuqori</small></div>
-                  </div>
-                  <div class="lp-phone-cta">📷 Titulni tekshirish</div>
-                </div>
-                <div class="lp-phone-body">
-                  <div class="lp-mini">
-                    <div class="lp-mini-head"><b>Haftalik natijalar</b><span class="lp-pill">+12%</span></div>
-                    <div class="lp-bars">
-                      ${[46, 58, 52, 70, 64, 82, 76]
-                        .map((h, i) => `<div><i style="height:${h}%"${i === 5 ? ' class="is-top"' : ""}></i><small>${"DSCPJSY"[i]}</small></div>`)
-                        .join("")}
-                    </div>
-                  </div>
-                  <div class="lp-mini">
-                    <div class="lp-mini-head"><b>So'nggi testlar</b><small>Barchasi</small></div>
-                    ${[
-                      ["Algebra", "9-A sinf · 28 o'quvchi", 84],
-                      ["Geometriya", "10-B sinf · 25 o'quvchi", 71],
-                    ]
-                      .map(
-                        ([name, meta, score]) => `
-                      <div class="lp-test-row">
-                        <div><b>${name}</b><small>${meta}</small></div>
-                        <strong>${score}%</strong>
-                        <span class="lp-progress"><i style="width:${score}%"></i></span>
-                      </div>`
-                      )
-                      .join("")}
-                  </div>
-                  <div class="lp-mini lp-mini-credit"><b>Token balansi</b><strong>74 <small>ta</small></strong></div>
-                  <div class="lp-phone-nav">
-                    <span class="is-on">${LP_ICONS.school}</span>
-                    <span>${LP_ICONS.sheet}</span>
-                    <i>+</i>
-                    <span>${LP_ICONS.chart}</span>
-                    <span>${LP_ICONS.users}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+            ${lpScannerView().trimStart()}
           </div>
         </div>
       </section>
@@ -34767,18 +35145,41 @@ function renderWebLogin(errorText = "") {
                 <div class="lp-chart-numbers">${shares.map((_, i) => `<small>${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ""}</small>`).join("")}</div>
                 <p class="lp-chart-legend"><span><i class="is-easy"></i>70% va yuqori</span><span><i class="is-mid"></i>40–70%</span><span><i class="is-hard"></i>15–40%</span><span><i class="is-top"></i>15% dan past</span></p>
               </div>`, "is-dark")}
-            ${feature("clipboard", "Mandat", "Imtihon natijalarini avtomatik hisoblash va hisobotlar.")}
-            ${feature("users", "Barchasi uchun", "Maktablar, o'quv markazlari va repetitorlar uchun qulay va tushunarli platforma.")}
+            ${feature("clipboard", "Mandat", "Imtihon natijalarini avtomatik hisoblash va hisobotlar.", `
+              <div class="lp-mandat" aria-hidden="true">
+                <div class="lp-mandat-bars">${results.map((ball) => `<i style="height:${ball}%"${ball < 50 ? ' class="is-low"' : ""}></i>`).join("")}</div>
+                <div class="lp-mandat-foot"><span>O'rtacha ball</span><strong>${(results.reduce((sum, ball) => sum + ball, 0) / results.length).toFixed(1)}</strong></div>
+              </div>`)}
+            ${feature("users", "Barchasi uchun", "Maktablar, o'quv markazlari va repetitorlar uchun qulay va tushunarli platforma.", `
+              <div class="lp-who" aria-hidden="true">
+                <div><div class="lp-who-table">${[..."10230120131020310123"].map((kind) => `<i class="is-${kind}"></i>`).join("")}</div>Maktab</div>
+                <div><svg viewBox="0 0 240 140"><g fill="none" stroke-width="26"><path stroke="#eaf7ee" d="M20 127a100 100 0 0 1 200 0"/><path class="lp-who-ring" stroke="#00c853" d="M20 127a100 100 0 0 1 170.7-70.7"/></g></svg>O'quv markazi</div>
+                <div><svg viewBox="0 0 240 140"><path class="lp-who-line" d="M6 126L58 96L108 104L164 54L228 16" fill="none" stroke="#00c853" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle cx="228" cy="16" r="11" fill="#0b1f2a"/></svg>Repetitor</div>
+              </div>`)}
           </div>
         </div>
+      </section>
+
+      <section class="lp-section lp-field">
+        <div class="lp-wrap">
+          <h2>Kim darsda ekanini doim bilasiz</h2>
+          <div class="lp-field-text">
+            <p>Har plitka bitta o'quvchining bitta kuni. Kim keldi, kechikdi yoki kelmadi, hammasi bir qarashda.</p>
+            <p class="lp-legend"><span><i></i>Keldi</span><span><i class="is-2"></i>Kechikdi</span><span><i class="is-0"></i>Kelmadi</span></p>
+          </div>
+        </div>
+        <canvas aria-hidden="true"></canvas>
       </section>
 
       <section class="lp-section lp-how" id="lp-how">
         <div class="lp-wrap">
           <p class="lp-kicker">Qanday ishlaydi</p>
           <h2>Uch qadamda aniq natija</h2>
-          <div class="lp-steps">
-            ${steps.map(([title, text], i) => `<div class="lp-step"><span>${i + 1}</span><h3>${title}</h3><p>${text}</p></div>`).join("")}
+          <div class="lp-how-grid">
+            <ol class="lp-steps">
+              ${steps.map(([title, text], i) => `<li class="lp-step"><span aria-hidden="true">${i + 1}</span><div><h3><button type="button">${title}</button></h3><p>${text}</p></div></li>`).join("")}
+            </ol>
+            ${lpLayersView().trimStart()}
           </div>
         </div>
       </section>
@@ -34787,9 +35188,65 @@ function renderWebLogin(errorText = "") {
 
       <section class="lp-final">
         <div class="lp-wrap">
-          <h2>Chittak bilan <em>bugun boshlang</em></h2>
-          <p>Maktablar, o'quv markazlari va repetitorlar uchun to'liq platforma.<br>Telegramda oching va birinchi testni yarating.</p>
-          <button class="lp-btn" type="button" data-lp-login>Telegramda ochish</button>
+          <div>
+            <h2>Chittak bilan <em>bugun boshlang</em></h2>
+            <p>Maktablar, o'quv markazlari va repetitorlar uchun to'liq platforma.<br>Telegramda oching va birinchi testni yarating.</p>
+            <button class="lp-btn" type="button" data-lp-login>Telegramda ochish</button>
+          </div>
+          <div class="lp-device" aria-hidden="true">
+            <div class="lp-float lp-float-a">
+              <span class="lp-float-icon">${LP_ICONS.sheet}</span>
+              <div><b>32 ta varaq</b><small>12 soniyada tekshirildi</small></div>
+            </div>
+            <img class="lp-final-bird" src="/img/splash-bird.png" alt="">
+            <div class="lp-phone">
+              <div class="lp-phone-status"><span>9:41</span><i></i><span class="lp-status-dots"><b></b><b></b><b></b></span></div>
+              <div class="lp-phone-top">
+                <div class="lp-phone-head">${brand("is-small")}<span class="lp-bell"></span></div>
+                <div class="lp-hello"><span class="lp-avatar">S</span><div><b>Salom, Suxrobjon!</b><small>O'qituvchi</small></div></div>
+                <div class="lp-stats">
+                  <div><b>24</b><small>testlar</small></div>
+                  <div><b>68.4%</b><small>o'rtacha</small></div>
+                  <div class="is-best"><b>96%</b><small>eng yuqori</small></div>
+                </div>
+                <div class="lp-phone-cta">📷 Titulni tekshirish</div>
+              </div>
+              <div class="lp-phone-body">
+                <div class="lp-mini">
+                  <div class="lp-mini-head"><b>Haftalik natijalar</b><span class="lp-pill">+12%</span></div>
+                  <div class="lp-bars">
+                    ${[46, 58, 52, 70, 64, 82, 76]
+                      .map((h, i) => `<div><i style="height:${h}%"${i === 5 ? ' class="is-top"' : ""}></i><small>${"DSCPJSY"[i]}</small></div>`)
+                      .join("")}
+                  </div>
+                </div>
+                <div class="lp-mini">
+                  <div class="lp-mini-head"><b>So'nggi testlar</b><small>Barchasi</small></div>
+                  ${[
+                    ["Algebra", "9-A sinf · 28 o'quvchi", 84],
+                    ["Geometriya", "10-B sinf · 25 o'quvchi", 71],
+                  ]
+                    .map(
+                      ([name, meta, score]) => `
+                    <div class="lp-test-row">
+                      <div><b>${name}</b><small>${meta}</small></div>
+                      <strong>${score}%</strong>
+                      <span class="lp-progress"><i style="width:${score}%"></i></span>
+                    </div>`
+                    )
+                    .join("")}
+                </div>
+                <div class="lp-mini lp-mini-credit"><b>Token balansi</b><strong>74 <small>ta</small></strong></div>
+                <div class="lp-phone-nav">
+                  <span class="is-on">${LP_ICONS.school}</span>
+                  <span>${LP_ICONS.sheet}</span>
+                  <i>+</i>
+                  <span>${LP_ICONS.chart}</span>
+                  <span>${LP_ICONS.users}</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -34850,6 +35307,7 @@ function renderWebLogin(errorText = "") {
   `,
     { exitRoot: true }
   );
+  startLandingScenes();
   loadLandingPro();
   const modal = document.getElementById("lp-modal");
   // Oyna ochiq paytda orqadagi sahifa klaviaturaga berk; yopilganda fokus bosilgan tugmaga qaytadi

@@ -842,10 +842,10 @@ html.web-mode body:has(.lp) {
 
 .lp-hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 290px;
+  grid-template-columns: minmax(0, 1fr) 460px;
   align-items: center;
-  gap: 48px;
-  padding-top: 64px;
+  gap: 32px;
+  padding-top: 24px;
 }
 
 .lp-badge {
@@ -1927,4 +1927,660 @@ html.web-mode body:has(.lp) {
   .lp-footer-contact {
     grid-column: 1 / -1;
   }
+}
+
+/* ---------- Bosh sahifaning jonli sahnalari (app.js: startLandingScenes) ---------- */
+
+/* Hero: uch o'lchamli titul skaneri. Sahna 1080px uchun chizilgan, --lp-fit uni ekranga moslaydi */
+.lp-scan {
+  --lp-fit: 0.72;
+  position: relative;
+  height: 560px;
+  perspective: 1600px;
+  color: var(--lp-ink);
+}
+
+.lp-scan-tilt {
+  position: absolute;
+  left: 54%;
+  top: 52%;
+  width: 560px;
+  height: 720px;
+  margin: -350px 0 0 -330px;
+  transform: scale3d(var(--lp-fit), var(--lp-fit), var(--lp-fit)) rotateX(calc(52deg + var(--lean, 0) * 1deg)) rotateZ(calc(-34deg + var(--turn, 0) * 1deg));
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.lp-scan-shadow,
+.lp-scan-edge,
+.lp-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+
+.lp-scan-shadow {
+  inset: 30px -50px -60px 20px;
+  background: #000000;
+  filter: blur(46px);
+  opacity: 0.6;
+  transform: translateZ(-60px);
+}
+
+.lp-scan-edge {
+  background: #b9c6c0;
+  transform: translateZ(-7px);
+}
+
+.lp-scan-edge.is-2 {
+  background: #d5e0da;
+  transform: translateZ(-4px);
+}
+
+.lp-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  padding: 34px 38px;
+  background: linear-gradient(130deg, #ffffff 0%, #f3faf5 60%, #d9e6de 100%);
+}
+
+.lp-sheet-row,
+.lp-sheet-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lp-sheet-row i {
+  width: 24px;
+  height: 24px;
+  background: var(--lp-ink);
+}
+
+.lp-sheet-row b {
+  font-size: 23px;
+}
+
+.lp-sheet-name {
+  padding: 11px 0;
+  border-top: 2px solid var(--lp-ink);
+  border-bottom: 1px solid #9fb1b9;
+  font-size: 17px;
+}
+
+.lp-sheet-grid {
+  flex: 1;
+  columns: 2;
+  column-gap: 34px;
+}
+
+.lp-sheet-grid > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  break-inside: avoid;
+}
+
+.lp-sheet-grid small {
+  width: 26px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.lp-sheet-grid i {
+  width: 25px;
+  height: 25px;
+  box-sizing: border-box;
+  border: 1.5px solid #8499a2;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0 var(--lp-green);
+  transition: box-shadow 0.3s cubic-bezier(0.3, 1.8, 0.5, 1), background 0.3s, border-color 0.3s;
+}
+
+.lp-sheet-grid .is-on {
+  border-color: var(--lp-ink);
+  background: var(--lp-ink);
+}
+
+/* O'qilgan savol: to'g'risi yashil halqada, xatosi xira doirada qoladi */
+.lp-sheet-grid .is-read .is-on {
+  box-shadow: 0 0 0 4px var(--lp-green);
+}
+
+.lp-sheet-grid .is-read .is-wrong {
+  border: 7px solid #9fb1b9;
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.lp-beam {
+  position: absolute;
+  top: 0;
+  right: -26px;
+  left: -26px;
+  height: 4px;
+  background: var(--lp-green);
+  box-shadow: 0 0 22px 3px rgba(0, 200, 83, 0.6);
+}
+
+.lp-scan-rank,
+.lp-scan-ball {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 16px;
+}
+
+.lp-scan-rank {
+  left: 440px;
+  top: 250px;
+  width: 400px;
+  padding: 24px 26px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #112834;
+  color: #ffffff;
+  box-shadow: -34px 44px 60px rgba(0, 0, 0, 0.45);
+  transform: translateZ(120px);
+  animation: lp-hover 7s ease-in-out infinite;
+}
+
+.lp-scan-ball {
+  left: 250px;
+  top: 20px;
+  width: 240px;
+  padding: 20px 26px 22px;
+  background: var(--lp-green);
+  color: var(--lp-ink);
+  box-shadow: -44px 70px 70px rgba(0, 0, 0, 0.4);
+  transform: translateZ(210px);
+  animation: lp-hover 8s ease-in-out -3s infinite;
+}
+
+@keyframes lp-hover {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -14px; }
+}
+
+.lp-scan-title {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  font-size: 17px;
+}
+
+.lp-scan-title span {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.lp-scan-pupil {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px;
+  padding: 9px 0;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 18px;
+  transition: transform 0.55s cubic-bezier(0.3, 1.25, 0.4, 1), color 0.3s;
+}
+
+.lp-scan-pupil.is-now {
+  color: #ffffff;
+}
+
+.lp-scan-pupil i {
+  grid-column: 1 / -1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.lp-scan-pupil u {
+  display: block;
+  height: 100%;
+  background: var(--lp-green);
+  transform-origin: 0 50%;
+  transition: transform 0.3s ease-out;
+}
+
+.lp-scan-pupil.is-now u {
+  background: var(--lp-lime);
+}
+
+.lp-scan-ball span {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.lp-scan-ball b {
+  display: block;
+  font-size: 78px;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.lp-scan b,
+.lp-stack b,
+.lp-rating strong,
+.lp-mandat strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ko'ringuncha kutib turgan ko'rinishlar (keyin app.js o'zi jonlantiradi) */
+.lp-rating.is-waiting i b,
+.lp-att.is-waiting i,
+.lp-chart-bars.is-waiting i,
+.lp-mandat-bars.is-waiting i {
+  visibility: hidden;
+}
+
+.lp-rating i b { transform-origin: 0 50%; }
+.lp-chart-bars i,
+.lp-mandat-bars i,
+.lp-bars i { transform-origin: 50% 100%; }
+
+.lp-chart-bars i { transition: filter 0.2s; }
+.lp-chart-bars:hover i:not(:hover) { filter: brightness(0.6); }
+
+/* Mandat va «Barchasi uchun» kartalari */
+.lp-mandat,
+.lp-who {
+  margin-top: 28px;
+}
+
+.lp-mandat-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 132px;
+}
+
+.lp-mandat-bars i {
+  flex: 1;
+  border-radius: 5px 5px 0 0;
+  background: var(--lp-green);
+}
+
+.lp-mandat-bars .is-low {
+  background: var(--lp-ink);
+}
+
+.lp-mandat-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 2px solid var(--lp-ink);
+  font-size: 16px;
+}
+
+.lp-mandat strong {
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.lp-who {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 20px;
+}
+
+.lp-who > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 14px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lp-who svg {
+  width: 100%;
+  overflow: visible;
+}
+
+.lp-who-table {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.lp-who-table i {
+  position: relative;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--lp-soft);
+}
+
+.lp-who-table .is-1 { background: var(--lp-green); }
+.lp-who-table .is-2 { background: var(--lp-ink); }
+.lp-who-table .is-3 { background: var(--lp-lime); }
+
+/* Davomat maydoni */
+.lp-field {
+  padding: 100px 0 0;
+  overflow: hidden;
+  background: #0b1f2a;
+  color: #ffffff;
+}
+
+.lp-field .lp-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 64px;
+}
+
+.lp-field h2 {
+  flex: 2 1 520px;
+  max-width: 11em;
+  margin: 0;
+}
+
+.lp-field-text {
+  flex: 1 1 320px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.lp-field .lp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 16px;
+}
+
+.lp-field .lp-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-field .lp-legend i {
+  margin: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--lp-green);
+}
+
+.lp-field .lp-legend .is-2 { background: var(--lp-lime); }
+.lp-field .lp-legend .is-0 { background: #ffffff; }
+
+.lp-field canvas {
+  display: block;
+  width: 100%;
+  height: clamp(300px, 42vw, 560px);
+}
+
+/* Uch qadam: chapda qadamlar, o'ngda uch o'lchamli qatlamlar */
+.lp-how-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: 40px;
+}
+
+.lp-how .lp-steps {
+  grid-template-columns: 1fr;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-how .lp-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 0 18px;
+  padding: 22px 0 0;
+  border-top: 0;
+  cursor: pointer;
+}
+
+.lp-step::before,
+.lp-step::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: var(--lp-line);
+}
+
+.lp-step::after {
+  background: var(--lp-green);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.lp-step.is-on::after { transform: none; }
+.lp-steps.is-auto .lp-step.is-on::after { animation: lp-step-time 5s linear; }
+.lp-steps.is-auto:hover .lp-step::after,
+.lp-steps.is-auto:focus-within .lp-step::after { animation-play-state: paused; }
+
+@keyframes lp-step-time {
+  from { transform: scaleX(0); }
+}
+
+.lp-how .lp-step h3 {
+  margin: 0 0 6px;
+}
+
+.lp-step button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lp-stack {
+  --lp-fit: 0.86;
+  position: relative;
+  height: 600px;
+  perspective: 2200px;
+}
+
+.lp-stack-tilt {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  width: 540px;
+  height: 400px;
+  margin: -200px 0 0 -270px;
+  transform: scale3d(var(--lp-fit), var(--lp-fit), var(--lp-fit)) rotateX(58deg) rotateZ(-40deg);
+  transform-style: preserve-3d;
+}
+
+.lp-stack-shadow {
+  position: absolute;
+  inset: 20px -20px -50px 0;
+  background: #35505c;
+  filter: blur(50px);
+  opacity: 0.5;
+  transform: translateZ(-50px);
+}
+
+.lp-layer {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 30px;
+  border-radius: 22px;
+  transform: translateZ(var(--z, 0));
+  transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.2, 1);
+  animation: lp-breathe 6s ease-in-out infinite;
+}
+
+.lp-layer:nth-of-type(2) { animation-delay: -2s; }
+.lp-layer:nth-of-type(3) { animation-delay: -4s; }
+
+@keyframes lp-breathe {
+  0%, 100% { translate: 0 0 0; }
+  50% { translate: 0 0 12px; }
+}
+
+.lp-layer.is-sheet {
+  columns: 3;
+  column-gap: 24px;
+  background: #ffffff;
+  box-shadow: -1px 1px 0 #bdcbc4, -3px 3px 0 #bdcbc4, -6px 6px 0 #a9bab2;
+}
+
+.is-sheet > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 37px;
+  break-inside: avoid;
+}
+
+.is-sheet i {
+  width: 27px;
+  height: 27px;
+  box-sizing: border-box;
+  border: 2px solid #9fb1b9;
+  border-radius: 50%;
+}
+
+.is-sheet .is-on {
+  border-color: var(--lp-ink);
+  background: var(--lp-ink);
+}
+
+.lp-layer.is-score {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #0a7d3a;
+  color: #ffffff;
+  box-shadow: -1px 1px 0 #075c2a, -3px 3px 0 #075c2a, -6px 6px 0 #05481f, -40px 60px 70px rgba(11, 31, 42, 0.28);
+}
+
+.is-score > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  font-size: 25px;
+}
+
+.is-score i {
+  grid-column: 1 / -1;
+  height: 12px;
+  border-radius: 6px;
+  background: #075c2a;
+}
+
+.is-score u {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lp-lime);
+  transform-origin: 0 50%;
+}
+
+.lp-layer.is-rasch {
+  background: var(--lp-ink);
+  box-shadow: -1px 1px 0 #1d3846, -3px 3px 0 #1d3846, -6px 6px 0 #142b37, -40px 60px 70px rgba(11, 31, 42, 0.32);
+}
+
+.is-rasch svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.is-rasch path {
+  fill: none;
+  stroke: #6b858f;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.is-rasch .is-grid {
+  stroke: #24414f;
+  stroke-width: 2;
+}
+
+.is-rasch .is-main {
+  stroke: var(--lp-lime);
+  stroke-width: 10;
+}
+
+.is-rasch circle {
+  fill: #ffffff;
+}
+
+/* Yakuniy chaqiruv: telefon maketi pastdan chiqib turadi, qush ustiga qo'nadi */
+.lp-final .lp-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 48px;
+}
+
+.lp-final .lp-device {
+  height: 420px;
+  margin: 24px 0 -100px;
+}
+
+.lp-final-bird {
+  position: absolute;
+  z-index: 1;
+  top: -91px;
+  left: 96px;
+  width: 112px;
+  transform-origin: 50% 100%;
+}
+
+.lp-final-bird.is-alive {
+  animation: lp-bird 5.5s ease-in-out 1s infinite;
+}
+
+@keyframes lp-bird {
+  0%, 86%, 100% { transform: none; }
+  89% { transform: rotate(-5deg); }
+  92% { transform: translateY(-10px) rotate(2deg); }
+  95% { transform: scale(1.03, 0.96); }
+}
+
+@media (max-width: 1180px) {
+  .lp-scan { --lp-fit: 0.6; height: 480px; }
+  .lp-stack { --lp-fit: 0.72; height: 520px; }
+}
+
+@media (max-width: 900px) {
+  .lp-scan { --lp-fit: 0.7; height: 560px; }
+  .lp-how-grid,
+  .lp-final .lp-wrap { grid-template-columns: minmax(0, 1fr); }
+  .lp-field { padding-top: 70px; }
+  .lp-stack { --lp-fit: 0.8; height: 560px; }
+  .lp-final .lp-device { margin: 70px 0 -70px; }
+}
+
+@media (max-width: 600px) {
+  .lp-scan { --lp-fit: 0.5; height: 400px; }
+  .lp-stack { --lp-fit: 0.48; height: 350px; }
+  .lp-who { gap: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-scan-rank,
+  .lp-scan-ball,
+  .lp-layer { animation: none; }
+  .lp-layer,
+  .lp-sheet-grid i,
+  .lp-scan-pupil,
+  .lp-scan-pupil u { transition: none; }
+  .lp-beam { display: none; }
 }
