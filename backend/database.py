@@ -1101,6 +1101,10 @@ class PrivateSchool(Base):
     # To'lov muddati — har oyning shu kuni (1–28). Belgilansa, Telegram ulagan ota-onaga eslatma boradi:
     # 3 kun oldin, muddat kuni va 5 kun o'tib (hali to'lanmagan bo'lsa). Bo'sh — eslatmalar o'chiq
     fee_due_day: Mapped[int | None] = mapped_column(default=None)
+    # Moliya shu oygacha (o'zi ham) yopilgan: "2026-11". Yopiq oydagi to'lov va xarajat o'zgarmaydi
+    finance_closed: Mapped[str | None] = mapped_column(String(7), default=None)
+    # Shu summadan boshlab moliyachi yozgan xarajatni admin yoki direktor tasdiqlaydi. Bo'sh — tasdiqsiz
+    expense_limit: Mapped[int | None] = mapped_column(BigInteger, default=None)
     # Muassasa turi: school (xususiy maktab) | course (o'quv markazi) | club (repetitor:
     # yakka o'zi onlayn yoki oflayn dars o'tuvchi; kod nomi eski «to'garak» bo'limidan qolgan).
     # Hammasi bir xil tizimda ishlaydi; bir odam bir turdan bir nechtasini ochishi mumkin
@@ -1475,8 +1479,16 @@ class FeeChange(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
-EXPENSE_CATEGORIES = {"salary": "Ish haqi", "rent": "Ijara", "utilities": "Kommunal", "ads": "Reklama",
-                      "supplies": "Jihoz va kanselyariya", "tax": "Soliq", "other": "Boshqa"}
+EXPENSE_CATEGORIES = {"salary": "Ish haqi", "rent": "Ijara", "utilities": "Kommunal", "internet": "Internet va aloqa",
+                      "ads": "Reklama", "supplies": "Jihoz va kanselyariya", "food": "Oziq-ovqat",
+                      "transport": "Transport", "repair": "Ta'mirlash", "tax": "Soliq", "bank": "Bank xizmati",
+                      "other": "Boshqa"}
+# O'qish to'lovidan tashqari kirimlar (CashEntry.kind == "income")
+INCOME_CATEGORIES = {"lessons": "Qo'shimcha darslar", "clubs": "To'garaklar", "books": "Kitob va daftar", "food": "Ovqat", "dorm": "Yotoqxona", "transport": "Transport",
+                     "uniform": "Forma", "event": "Tadbir va olimpiada", "rent": "Xona ijarasi", "grant": "Homiylik",
+                     "other": "Boshqa kirim"}
+# Egasining puli va qarz: kassani o'zgartiradi, lekin foyda emas
+CAPITAL_CATEGORIES = {"owner": "Egasi", "loan": "Qarz"}
 
 
 class Expense(Base):
@@ -1496,9 +1508,16 @@ class Expense(Base):
     staff_user_id: Mapped[int | None] = mapped_column(default=None)
     for_month: Mapped[str | None] = mapped_column(String(7), default=None)  # ish haqi qaysi oy uchun: "2026-11"
     wallet: Mapped[str | None] = mapped_column(String(10), default=None)  # pul qayerdan ketdi (WALLETS); eski yozuvda bo'sh
+    # Doimiy xarajatdan (RecurringExpense) yozilgan bo'lsa — qaysi biri; for_month shunda ham to'ldiriladi
+    recurring_id: Mapped[int | None] = mapped_column(default=None, index=True)
     created_by: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Tasdiq kutmoqda: hech bir hisobga qo'shilmaydi (PrivateSchool.expense_limit)
+    pending: Mapped[bool] = mapped_column(default=False)
+    approved_by: Mapped[int | None] = mapped_column(default=None)
+    approved_at: Mapped[datetime | None] = mapped_column(default=None)
+    reject_reason: Mapped[str] = mapped_column(String(300), default="")
 
 
 class SalaryChange(Base):
@@ -1519,7 +1538,9 @@ class SalaryChange(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
-WALLETS = {"cash": "Naqd", "card": "Karta", "bank": "Hisob raqam"}
+WALLETS = {"cash": "Naqd", "card": "Karta", "bank": "Hisob raqam", "terminal": "Terminal", "payme": "Payme"}
+# Alohida yuritilmasa, bularga tushgan pul hisob raqamda ko'rinadi. Qoldig'i kiritilsa — o'shandan boshlab alohida hisob
+EXTRA_WALLETS = ("terminal", "payme")
 
 
 class WalletBalance(Base):
@@ -1535,6 +1556,190 @@ class WalletBalance(Base):
     wallet: Mapped[str] = mapped_column(String(10))
     amount: Mapped[int] = mapped_column(BigInteger)
     set_on: Mapped[date] = mapped_column()
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class CashEntry(Base):
+    """
+    O'qish to'lovi va xarajatdan boshqa pul harakatlari. kind:
+    income — boshqa kirim (kitob, ovqat...), foydaga qo'shiladi; refund — o'quvchiga qaytarilgan pul, kirimdan ayriladi;
+    transfer — hisoblar orasida (wallet → to_wallet); capital_in / capital_out — egasining puli yoki qarz: kassani
+    o'zgartiradi, foydani emas. O'chirilmaydi: bekor qilinsa cancelled_at.
+    """
+
+    __tablename__ = "cash_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    category: Mapped[str] = mapped_column(String(20), default="other")
+    amount: Mapped[int] = mapped_column(BigInteger)
+    happened_on: Mapped[date] = mapped_column(index=True)
+    wallet: Mapped[str] = mapped_column(String(10), default="cash")
+    to_wallet: Mapped[str | None] = mapped_column(String(10), default=None)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    # Qaytarilgan pul qaysi to'lovdan (guruh — foizli ish haqi ham kamayishi uchun)
+    payment_id: Mapped[int | None] = mapped_column(ForeignKey("tuition_payments.id"), default=None, index=True)
+    class_id: Mapped[int | None] = mapped_column(default=None)
+    student_id: Mapped[int | None] = mapped_column(default=None)
+    student_name: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class FinanceCategory(Base):
+    """Muassasaning o'z kirim yoki xarajat turi. Yozuvlarda kaliti "c<id>"; o'chirilsa ham eski yozuvda nomi qoladi."""
+
+    __tablename__ = "finance_categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # expense | income
+    name: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class RecurringExpense(Base):
+    """
+    Har oy takrorlanadigan xarajat (ijara, internet). O'zi yozilmaydi: muddati kelganda «Moliya»da eslatadi, moliyachi
+    bir bosishda tasdiqlaydi. skipped — to'lanmaydigan oylar ("2026-07,2026-08").
+    """
+
+    __tablename__ = "recurring_expenses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(20), default="other")
+    amount: Mapped[int] = mapped_column()
+    day: Mapped[int] = mapped_column(default=1)  # 1–28
+    wallet: Mapped[str] = mapped_column(String(10), default="cash")
+    from_month: Mapped[str] = mapped_column(String(7))
+    skipped: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class FinanceBudget(Base):
+    """Xarajat turiga oylik chegara. Har oy bir xil; yo'q bo'lsa — chegarasiz."""
+
+    __tablename__ = "finance_budgets"
+    __table_args__ = (UniqueConstraint("school_id", "category"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    category: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[int] = mapped_column(BigInteger)
+
+
+class TuitionContract(Base):
+    """
+    O'quvchi bilan shartnoma: shu oylarda guruh narxi va umumiy chegirma o'rniga ishlaydi. amount — oylik (monthly) yoki
+    butun muddat (yearly) summasi, chegirmadan oldin; discount — chegirma yoki grant foizi. Bekor qilinsa cancelled_at.
+    """
+
+    __tablename__ = "tuition_contracts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    number: Mapped[int] = mapped_column()  # muassasa ichida tartib raqami
+    kind: Mapped[str] = mapped_column(String(10), default="monthly")
+    amount: Mapped[int] = mapped_column(BigInteger)
+    discount: Mapped[int] = mapped_column(default=0)
+    from_month: Mapped[str] = mapped_column(String(7))
+    to_month: Mapped[str] = mapped_column(String(7))
+    months: Mapped[int] = mapped_column()  # tuzilgandagi muddat: yillik summa shunga bo'linadi, erta tugatilsa ham
+    due_day: Mapped[int | None] = mapped_column(default=None)  # bo'sh — muassasaning umumiy muddati
+    signed_on: Mapped[date] = mapped_column()
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class FinanceFile(Base):
+    """To'lov, xarajat yoki kassa yozuviga biriktirilgan chek/hujjat (rasm yoki PDF, base64)."""
+
+    __tablename__ = "finance_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # payment | expense | entry
+    ref_id: Mapped[int] = mapped_column(index=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    mime: Mapped[str] = mapped_column(String(40))
+    data: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class CashShift(Base):
+    """Kassa smenasi: ochilganda va yopilganda naqd pul sanaladi; expected — hisob bo'yicha, counted — sanalgani."""
+
+    __tablename__ = "cash_shifts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    opened_by: Mapped[int] = mapped_column()
+    opened_at: Mapped[datetime] = mapped_column(default=utcnow)
+    opening: Mapped[int] = mapped_column(BigInteger)
+    closed_by: Mapped[int | None] = mapped_column(default=None)
+    closed_at: Mapped[datetime | None] = mapped_column(default=None)
+    expected: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    counted: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    note: Mapped[str] = mapped_column(String(300), default="")
+
+
+ADJUSTMENT_KINDS = {"bonus": "Bonus", "reward": "Mukofot", "fine": "Jarima", "deduction": "Ushlanma"}
+
+
+class SalaryAdjustment(Base):
+    """Xodimning shu oy maoshiga qo'shimcha (bonus, reward) yoki undan ayirma (fine, deduction)."""
+
+    __tablename__ = "salary_adjustments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    month: Mapped[str] = mapped_column(String(7))
+    kind: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[int] = mapped_column()
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class DebtWaiver(Base):
+    """Kechirilgan qarz: o'quvchining shu oydagi to'lanadigan summasi shunchaga kamayadi. Bekor qilinsa cancelled_at."""
+
+    __tablename__ = "debt_waivers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    month: Mapped[str] = mapped_column(String(7))
+    amount: Mapped[int] = mapped_column()
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class DebtPromise(Base):
+    """Ota-ona qarzni qachon to'lashga va'da bergani. Oxirgi yozuv amalda; promised_on bo'sh — va'da olib tashlangan."""
+
+    __tablename__ = "debt_promises"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
+    promised_on: Mapped[date | None] = mapped_column(default=None)
+    note: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
@@ -3179,16 +3384,125 @@ class WalletsIn(BaseModel):
     cash: int | None = Field(default=None, ge=0, le=100_000_000_000)
     card: int | None = Field(default=None, ge=0, le=100_000_000_000)
     bank: int | None = Field(default=None, ge=0, le=100_000_000_000)
+    terminal: int | None = Field(default=None, ge=0, le=100_000_000_000)
+    payme: int | None = Field(default=None, ge=0, le=100_000_000_000)
+
+
+WalletKey = Literal["cash", "card", "bank", "terminal", "payme"]
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 
 
 class ExpenseIn(BaseModel):
-    category: Literal["salary", "rent", "utilities", "ads", "supplies", "tax", "other"] = "other"
+    category: str = Field(default="other", max_length=20)  # EXPENSE_CATEGORIES yoki o'z turi "c<id>" — serverda tekshiriladi
     amount: int = Field(gt=0, le=10_000_000_000)
     spent_on: date = Field(default_factory=date.today)
     note: str = Field(default="", max_length=300)
     staff_user_id: int | None = None
     for_month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")  # ish haqi qaysi oy uchun
-    wallet: Literal["cash", "card", "bank"] = "cash"
+    wallet: WalletKey = "cash"
+
+
+class CashEntryIn(BaseModel):
+    kind: Literal["income", "transfer", "capital_in", "capital_out"]
+    category: str = Field(default="other", max_length=20)
+    amount: int = Field(gt=0, le=10_000_000_000)
+    happened_on: date
+    wallet: WalletKey = "cash"
+    to_wallet: WalletKey | None = None
+    note: str = Field(default="", max_length=300)
+
+
+class RefundIn(BaseModel):
+    amount: int = Field(gt=0, le=1_000_000_000)
+    happened_on: date
+    wallet: WalletKey = "cash"
+    note: str = Field(default="", max_length=300)
+
+
+class FinanceCategoryIn(BaseModel):
+    kind: Literal["expense", "income"]
+    name: str = Field(min_length=2, max_length=60)
+
+
+class RecurringIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    category: str = Field(default="other", max_length=20)
+    amount: int = Field(gt=0, le=1_000_000_000)
+    day: int = Field(default=1, ge=1, le=28)
+    wallet: WalletKey = "cash"
+    from_month: str | None = Field(default=None, pattern=MONTH_PATTERN)  # bo'sh — joriy oydan
+
+
+class RecurringPayIn(BaseModel):
+    month: str = Field(pattern=MONTH_PATTERN)
+    amount: int = Field(gt=0, le=1_000_000_000)
+    spent_on: date
+    wallet: WalletKey = "cash"
+
+
+class MonthIn(BaseModel):
+    month: str = Field(pattern=MONTH_PATTERN)
+
+
+class FinanceCloseIn(BaseModel):
+    month: str | None = Field(default=None, pattern=MONTH_PATTERN)  # bo'sh — hamma oy ochiladi
+
+
+class BudgetsIn(BaseModel):
+    items: dict[str, int]  # tur → oylik chegara; 0 — chegara olib tashlanadi
+
+
+class WaiveIn(BaseModel):
+    month: str | None = Field(default=None, pattern=MONTH_PATTERN)  # bo'sh — hamma qarzli oylar to'liq
+    amount: int | None = Field(default=None, gt=0, le=1_000_000_000)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class ContractIn(BaseModel):
+    kind: Literal["monthly", "yearly"] = "monthly"
+    amount: int = Field(ge=0, le=1_000_000_000)
+    discount: int = Field(default=0, ge=0, le=100)
+    from_month: str = Field(pattern=MONTH_PATTERN)
+    to_month: str = Field(pattern=MONTH_PATTERN)
+    due_day: int | None = Field(default=None, ge=1, le=28)
+    signed_on: date | None = None
+    note: str = Field(default="", max_length=300)
+
+
+class ContractEndIn(BaseModel):
+    to_month: str | None = Field(default=None, pattern=MONTH_PATTERN)  # bo'sh — shartnoma butunlay bekor
+
+
+class ExpenseLimitIn(BaseModel):
+    limit: int | None = Field(default=None, ge=0, le=10_000_000_000)
+
+
+class FinanceFileIn(BaseModel):
+    kind: Literal["payment", "expense", "entry"]
+    ref_id: int
+    name: str = Field(default="", max_length=120)
+    file_base64: str = Field(min_length=8, max_length=5_600_000)
+
+
+class CashCountIn(BaseModel):
+    counted: int = Field(ge=0, le=100_000_000_000)
+    note: str = Field(default="", max_length=300)
+
+
+class AdjustmentIn(BaseModel):
+    kind: Literal["bonus", "reward", "fine", "deduction"]
+    month: str = Field(pattern=MONTH_PATTERN)
+    amount: int = Field(gt=0, le=1_000_000_000)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class PromiseIn(BaseModel):
+    promised_on: date | None = None
+    note: str = Field(default="", max_length=300)
+
+
+class DebtRemindIn(BaseModel):
+    student_ids: list[int] = Field(min_length=1, max_length=2000)
 
 
 class MistakeAnswerIn(BaseModel):
@@ -3260,7 +3574,7 @@ class PaymentIn(BaseModel):
 
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     amount: int = Field(gt=0, le=1_000_000_000)
-    method: Literal["cash", "card", "transfer"] = "cash"
+    method: Literal["cash", "card", "transfer", "terminal"] = "cash"
     paid_on: date = Field(default_factory=date.today)
     note: str = Field(default="", max_length=300)
 
@@ -3270,6 +3584,15 @@ class PaymentIn(BaseModel):
         if self.paid_on > date.today():
             raise ValueError("To'lov sanasi kelajakda bo'lishi mumkin emas")
         return self
+
+
+class PaymentSpreadIn(BaseModel):
+    """Bitta summa bir necha oyga: eng eski qarzdan boshlab taqsimlanadi, ortig'i keyingi oylarga."""
+
+    amount: int = Field(gt=0, le=1_000_000_000)
+    method: Literal["cash", "card", "transfer", "terminal"] = "cash"
+    paid_on: date
+    note: str = Field(default="", max_length=300)
 
 
 class PaymentCancelIn(BaseModel):
@@ -3353,9 +3676,9 @@ class StudentsBulkIn(BaseModel):
 
 
 class PositionIn(BaseModel):
-    """Xodim lavozimi: direktor, zam direktor, moliyachi, komendant yoki oddiy o'qituvchi (bo'sh)."""
+    """Xodim lavozimi: direktor, zam direktor, moliyachi, kassir, kadrlar, komendant yoki oddiy o'qituvchi (bo'sh)."""
 
-    position: Literal["director", "deputy", "accountant", "commandant"] | None = None
+    position: Literal["director", "deputy", "accountant", "cashier", "hr", "commandant"] | None = None
 
 
 class CuratorIn(BaseModel):

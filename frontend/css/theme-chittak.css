@@ -7875,6 +7875,1451 @@ html:root .sheet .btn.fin-danger {
   }
 }
 
+.fin-closed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  color: var(--cm-ink);
+  background: var(--cm-quiet-tint);
+  border-radius: 14px;
+}
+
+.fin-closed svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.fin-edits {
+  display: flex;
+  gap: 10px;
+}
+
+.fin-todo h3 {
+  margin: 10px 0 0;
+  font-size: 15px;
+}
+
+.fin-link:disabled,
+.fin-pay:disabled {
+  cursor: default;
+}
+
+a.fin-link {
+  text-decoration: none;
+}
+
+.fin-dock.is-single {
+  grid-template-columns: 1fr;
+}
+
+.fin-menu {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.fin-search-list {
+  min-height: 120px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.fin-quick.is-three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.fin-quick.is-three button {
+  font-size: 13px;
+}
+
+.sheet .input[hidden] {
+  display: none;
+}
+
+.fin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.fin-filters .input {
+  flex: 1 1 150px;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.fin-debt-actions {
+  margin-top: 12px;
+}
+
+.fin-more {
+  width: 100%;
+  min-height: 48px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: #2f7391;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--cm-hair);
+  cursor: pointer;
+}
+
+.fin-day-title {
+  margin: 0;
+  padding: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cm-muted);
+}
+
+.fin-day-title + .fin-pay {
+  border-top: 0;
+}
+
+.fin-pay-sum.is-neutral {
+  color: var(--cm-ink);
+}
+
+/* Nomi, summasi va ulushini ko'rsatadigan chiziq: hisobot va oylik chegara */
+.fin-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  padding: 9px 0;
+  font-size: 14px;
+}
+
+.fin-share b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-share i {
+  grid-column: 1 / -1;
+  height: 6px;
+  background: linear-gradient(var(--cm-student), var(--cm-student)) 0 / var(--w) 100% no-repeat var(--cm-quiet-tint);
+  border-radius: 999px;
+}
+
+.fin-share.is-over b {
+  color: #c4372b;
+}
+
+.fin-share.is-over i {
+  background-image: linear-gradient(var(--cm-debt), var(--cm-debt));
+}
+
+.cat-legend + .fin-share {
+  margin-top: 8px;
+}
+
+.fin-table-wrap {
+  overflow-x: auto;
+}
+
+.fin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-table th,
+.fin-table td {
+  padding: 9px 0 9px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-top: 1px solid var(--cm-hair);
+}
+
+.fin-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.fin-table thead th {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cm-muted);
+  border-top: 0;
+}
+
+.fin-table button {
+  margin: -9px 0;
+  padding: 9px 6px 9px 0;
+  font: inherit;
+  color: #2f7391;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.fin-table button:focus-visible,
+.fin-more:focus-visible {
+  outline: 3px solid var(--cm-student);
+  outline-offset: 2px;
+}
+
+.fin-budget-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+.fin-budget-row .input {
+  margin: 0;
+  text-align: right;
+}
+
+
+/* Ko'rsatkichlar: kartochkalar to'ri va ustunli grafiklar */
+.fin-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 46%), 1fr));
+  gap: 10px;
+}
+
+.fin-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--cm-ink);
+  background: #ffffff;
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+}
+
+.fin-kpi small {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--cm-muted);
+}
+
+.fin-kpi b {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-kpi em {
+  margin-left: 4px;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--cm-muted);
+}
+
+.fin-kpi-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 17px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cm-muted);
+}
+
+.fin-kpi-change i {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--cm-muted);
+}
+
+.fin-kpi-change.is-good {
+  color: #1d7a3e;
+}
+
+.fin-kpi-change.is-bad {
+  color: #c4372b;
+}
+
+.fin-kpi-change svg {
+  width: 15px;
+  height: 15px;
+}
+
+.fin-kpi:focus-visible,
+.fin-series-item:focus-visible {
+  outline: 3px solid var(--cm-student);
+  outline-offset: 2px;
+}
+
+.fin-steps {
+  margin: 0 0 8px !important;
+}
+
+.fin-series-note {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-series {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 170px;
+}
+
+.fin-series-item {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+button.fin-series-item {
+  cursor: pointer;
+}
+
+.fin-series-pair {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.fin-series i {
+  width: 100%;
+  max-width: 20px;
+  height: max(3px, var(--h));
+  background: var(--cm-student);
+  border-radius: 5px 5px 2px 2px;
+}
+
+.fin-series i.is-out {
+  background: var(--cm-debt);
+}
+
+.fin-series-item:hover i,
+.fin-series-item:focus i {
+  filter: brightness(0.88);
+}
+
+.fin-series small {
+  height: 15px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--cm-muted);
+}
+
+.fin-series.is-debt i {
+  flex: none;
+  max-width: 40px;
+  height: max(3px, calc(var(--h) * 0.72));
+  background: var(--cm-debt);
+}
+
+.fin-series.is-debt b {
+  font-size: 11.5px;
+  line-height: 1.2;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 10px;
+  font-size: 13.5px;
+  color: var(--cm-muted);
+}
+
+.fin-list-head .input {
+  width: auto;
+  margin: 0;
+}
+
+.fin-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-loading {
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
+.fin-export {
+  margin-top: 12px;
+}
+
+.fin-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.fin-files .share-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-files svg,
+.fin-page small > svg,
+.pay-history-actions svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+}
+
+.fin-file-view {
+  display: block;
+  width: 100%;
+  max-height: 56vh;
+  margin-bottom: 12px;
+  object-fit: contain;
+  background: var(--cm-quiet-tint);
+  border-radius: 14px;
+}
+
+.fin-shift-side {
+  display: grid;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-shift-side small {
+  color: var(--cm-muted);
+}
+
+.fin-pay-facts {
+  margin: 6px 0 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.fin-pay-facts span {
+  display: inline-block;
+  margin-right: 10px;
+}
+
+.fin-student-info .freeze-row:first-child {
+  margin-top: 0;
+}
+
+.fin-student-info .cm-hint {
+  margin: 10px 0 12px;
+}
+
+.fin-student-info .cm-hint a {
+  color: #2f7391;
+}
+
+.pay-history {
+  flex-wrap: wrap;
+}
+
+.pay-history > :first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.pay-history-actions {
+  flex-wrap: wrap;
+}
+
+.fin-page select.input {
+  padding-right: 32px;
+  text-overflow: ellipsis;
+}
+
+/* Keng sahifada (sayt) grafiklar ikki ustunda, tor ustunda — bittada */
+.fin-columns {
+  columns: 2 400px;
+  column-gap: 14px;
+}
+
+.fin-columns > .cm-card {
+  break-inside: avoid;
+}
+
+/* Moliya menyusi: keng ekranda chap ustun, telefonda sarlavhadagi tugma va «Bo'limlar» sahifasi */
+.fin-svg {
+  flex: none;
+  width: 21px;
+  height: 21px;
+}
+
+.fin-nav {
+  display: none;
+}
+
+.fin-menu-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #0a7d3a;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.fin-page .fin-link-icon .fin-svg,
+#finance-sections .fin-svg {
+  color: #0a7d3a;
+}
+
+.fin-sections .fin-link-icon,
+.fin-role .fin-link-icon {
+  background: #ddf5e6;
+}
+
+.fin-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 4px;
+  overflow-x: auto;
+  background: var(--soft);
+  border-radius: 16px;
+  scrollbar-width: none;
+}
+
+.fin-tabs button,
+.fin-segment button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--cm-ink);
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.fin-tabs button.is-active,
+.fin-segment button.active {
+  color: #ffffff;
+  background: var(--cm-ink);
+}
+
+.fin-segment {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0 0 10px;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 16px;
+}
+
+.fin-nav button:focus-visible,
+.fin-menu-button:focus-visible,
+.fin-tabs button:focus-visible,
+.fin-segment button:focus-visible,
+.fin-all-kpis:focus-visible,
+.fin-methods button:focus-visible {
+  outline: 3px solid var(--cm-student);
+  outline-offset: 2px;
+}
+
+/* Umumiy dashboard: telefonda bitta ustun, qatorlar tartibi order bilan */
+.fin-home {
+  display: flex;
+  flex-direction: column;
+}
+
+.fin-head,
+.fin-row {
+  display: contents;
+}
+
+.fin-home > *,
+.fin-row > * {
+  order: 5;
+}
+
+.fin-head > * {
+  order: 0;
+}
+
+.fin-home .fin-hero-box {
+  order: 1;
+}
+
+.fin-home > .fin-kpis {
+  order: 2;
+  margin-top: 12px;
+}
+
+.fin-home .fin-todo {
+  order: 3;
+}
+
+.fin-home > .fin-six {
+  order: 4;
+}
+
+.fin-home .fin-dock {
+  order: 9;
+}
+
+.fin-kpi {
+  border: 1px solid var(--cm-hair);
+}
+
+.fin-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fin-all-kpis {
+  align-self: flex-end;
+  min-height: 40px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0a7d3a;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.fin-edit {
+  color: #0a7d3a;
+}
+
+/* Grafik: o'q chiziqlari ustunlar ortida (ostki 19px — oy nomlari) */
+.fin-plot {
+  position: relative;
+  padding-top: 8px;
+}
+
+.fin-plot .fin-series {
+  position: relative;
+  padding-left: 54px;
+}
+
+.fin-grid {
+  position: absolute;
+  inset: 8px 0 19px;
+}
+
+.fin-grid span {
+  position: absolute;
+  right: 0;
+  bottom: var(--y);
+  left: 0;
+  height: 0;
+  font-size: 11.5px;
+  line-height: 0;
+  color: var(--cm-muted);
+}
+
+.fin-grid span::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 54px;
+  border-top: 1px solid var(--cm-hair);
+}
+
+.fin-debt-card .fin-series-item:not(:last-child) i {
+  background: #ffc9c2;
+}
+
+/* Qarzdorlar qatori: telefonda ism va qarz, keng ekranda jadval ustunlari */
+.fin-debtor-head {
+  display: none;
+}
+
+.fin-debtor-sub i {
+  font-style: normal;
+}
+
+.fin-debtor-sub em {
+  display: block;
+  font-style: normal;
+}
+
+.fin-debtor-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-size: 15px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-debtor-side small {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #8a5200;
+}
+
+.fin-debtor-side small.is-late {
+  color: #b93a2e;
+}
+
+.fin-debt-panel {
+  display: none;
+}
+
+.fin-debts #debt-share {
+  margin-top: 12px;
+}
+
+.fin-debts {
+  display: flex;
+  flex-direction: column;
+}
+
+.fin-debts > * {
+  order: 1;
+}
+
+.fin-debts .fin-export {
+  order: 2;
+}
+
+.fin-debts .fin-debt-remind {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 5;
+  order: 3;
+}
+
+.fin-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.fin-person h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.fin-person small,
+.fin-person-label {
+  font-size: 13px;
+  color: var(--cm-muted);
+}
+
+.fin-wallet-total.is-minus,
+.fin-fact b.is-minus,
+.fin-payer b.is-minus {
+  color: #b93a2e;
+}
+
+.fin-facts {
+  margin: 10px 0 16px;
+}
+
+.fin-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 14px;
+  border-top: 1px solid var(--cm-hair);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-fact span {
+  color: var(--cm-muted);
+}
+
+.fin-fact b {
+  text-align: right;
+}
+
+.fin-debtor-calls {
+  margin: 8px 0 6px;
+}
+
+.fin-debtor-calls a {
+  text-decoration: none;
+}
+
+.fin-debt-remind:empty,
+.fin-row:empty {
+  display: none;
+}
+
+.fin-debtor-calls > :only-child {
+  grid-column: 1 / -1;
+}
+
+.fin-role {
+  flex-wrap: wrap;
+  cursor: default;
+}
+
+.fin-role .fin-link-main {
+  flex: 1 1 200px;
+}
+
+.fin-role-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fin-role-people span {
+  padding: 5px 10px;
+  color: #0a7d3a;
+  background: #ddf5e6;
+  border-radius: 999px;
+}
+
+.fin-role-people small {
+  color: var(--cm-muted);
+}
+
+/* To'lov olish oynasi */
+.fin-payer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 18px;
+}
+
+.fin-amount {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  background: var(--cm-paper);
+  border: 2px solid var(--cm-ink);
+  border-radius: 18px;
+}
+
+.sheet .fin-amount .input {
+  flex: 1;
+  min-width: 0;
+  height: 66px;
+  margin: 0;
+  padding: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  background: none;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-amount:focus-within {
+  border-color: #0a7d3a;
+}
+
+.fin-amount span {
+  color: var(--cm-muted);
+}
+
+.fin-quick button[aria-pressed="true"] {
+  font-weight: 700;
+  color: #0a7d3a;
+  background: #ddf5e6;
+  border-color: #0a7d3a;
+}
+
+.fin-methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.fin-methods button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cm-ink);
+  background: var(--cm-paper);
+  border: 2px solid var(--cm-hair);
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.fin-methods .fin-svg {
+  color: #0a7d3a;
+}
+
+.fin-methods span {
+  flex: 1;
+  text-align: left;
+}
+
+.fin-methods i {
+  display: none;
+}
+
+.fin-methods button[aria-pressed="true"] {
+  border-color: var(--cm-ink);
+}
+
+.fin-methods button[aria-pressed="true"] i {
+  display: grid;
+}
+
+.fin-pay-sum-card {
+  margin: 14px 0 6px;
+  padding: 10px 16px 4px;
+  background: var(--cm-paper);
+  border: 1px solid var(--cm-hair);
+  border-radius: 18px;
+}
+
+.fin-pay-sum-card p {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.fin-more-fields summary {
+  padding: 12px 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0a7d3a;
+  cursor: pointer;
+}
+
+@media (min-width: 960px) {
+  /* :root:root — keyin yuklanadigan theme-web.css (html.web-signed-in …) qoidalaridan ustun turadi */
+  html:root:root.fin-mode body {
+    padding-left: 256px;
+  }
+
+  html:root:root.fin-mode .web-sidebar {
+    display: none;
+  }
+
+  html:root:root.fin-mode #app {
+    max-width: 1184px;
+    padding: 26px 32px 48px;
+  }
+
+  html:root:root.fin-mode :is(.toast, .support-row-bottom) {
+    left: 256px;
+  }
+
+  html.fin-mode .fin-nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 31;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-sizing: border-box;
+    width: 256px;
+    padding: 20px 16px;
+    overflow-y: auto;
+    background: var(--cm-paper);
+    border-right: 1px solid var(--cm-hair);
+  }
+
+  .fin-nav nav {
+    display: grid;
+    gap: 2px;
+  }
+
+  .fin-nav button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    font: inherit;
+    text-align: left;
+    color: var(--cm-ink);
+    background: none;
+    border: 0;
+    border-radius: 14px;
+    cursor: pointer;
+  }
+
+  .fin-nav .fin-nav-head {
+    padding: 6px 6px 16px;
+    border-bottom: 1px solid var(--cm-hair);
+    border-radius: 0;
+  }
+
+  .fin-nav-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    color: #ffffff;
+    background: var(--cm-ink);
+    border-radius: 13px;
+  }
+
+  .fin-nav-head > span:last-child {
+    display: grid;
+    min-width: 0;
+    font-size: 17px;
+  }
+
+  .fin-nav-head small {
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--cm-muted);
+  }
+
+  .fin-nav .fin-nav-item {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .fin-nav-item .fin-svg {
+    color: #0a7d3a;
+  }
+
+  .fin-nav button:hover {
+    background: #f3faf5;
+  }
+
+  .fin-nav .fin-nav-item.is-active {
+    font-weight: 700;
+    color: #0a7d3a;
+    background: #ddf5e6;
+  }
+
+  .fin-nav-item em {
+    min-width: 26px;
+    margin-left: auto;
+    padding: 3px 8px;
+    font-size: 12.5px;
+    font-style: normal;
+    font-weight: 700;
+    text-align: center;
+    color: #b93a2e;
+    background: #ffe5e1;
+    border-radius: 999px;
+  }
+
+  .fin-nav .fin-nav-brand {
+    margin-top: auto;
+    padding: 8px 6px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .fin-nav-brand img {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  html.fin-mode .fin-menu-button,
+  html.fin-root .page-header .back-button {
+    display: none;
+  }
+
+  html.fin-mode .page-header h2 {
+    font-size: 28px;
+  }
+
+  html.fin-mode .cm-page {
+    padding-bottom: 24px;
+  }
+
+  html.fin-mode .cm-page > .btn {
+    width: fit-content;
+    min-width: 260px;
+  }
+
+  html.fin-mode .fin-tabs {
+    display: inline-flex;
+  }
+
+  html.fin-mode .fin-page .audit-chips {
+    margin-right: 0;
+    margin-left: 0;
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  html.fin-mode .finance-month {
+    width: fit-content;
+    gap: 14px;
+    white-space: nowrap;
+  }
+
+  /* Sarlavha qatori: nom, oy va amallar yonma-yon */
+  html.fin-mode .fin-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  html.fin-mode .fin-head .page-header {
+    flex: 1;
+    margin: 0;
+  }
+
+  html.fin-mode .fin-head :is(.finance-month, .fin-export) {
+    margin: 0;
+  }
+
+  html.fin-mode .fin-head .finance-month {
+    padding: 3px;
+  }
+
+  html.fin-mode .fin-head .month-step {
+    width: 38px;
+    height: 38px;
+  }
+
+  html.fin-mode .fin-head .fin-dock,
+  html.fin-mode .fin-head .fin-debt-remind,
+  html.fin-mode .fin-head .fin-export {
+    position: static;
+    display: flex;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  html.fin-mode .fin-head :is(.fin-dock button, .fin-export .btn) {
+    width: auto;
+    min-height: 46px;
+    margin: 0;
+    padding: 0 18px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    border-radius: 14px;
+  }
+
+  html.fin-mode .fin-head :is(.is-quiet, .fin-export .btn) {
+    background: var(--cm-paper);
+    border: 1px solid var(--cm-hair);
+  }
+
+  html.fin-mode .fin-home {
+    gap: 16px;
+  }
+
+  html.fin-mode .fin-home > *,
+  html.fin-mode .fin-row > *,
+  html.fin-mode .fin-stack > * {
+    order: 0;
+    margin-top: 0;
+  }
+
+  html.fin-mode .fin-home .fin-row {
+    display: flex;
+    gap: 16px;
+  }
+
+  html.fin-mode :is(.fin-row, .fin-debt-remind):empty {
+    display: none;
+  }
+
+  html.fin-mode .fin-row > * {
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+
+  html.fin-mode .fin-row > .fin-series-card {
+    flex-grow: 2;
+  }
+
+  html.fin-mode .fin-row > .fin-stack {
+    gap: 16px;
+  }
+
+  html.fin-mode .fin-stack > .cm-card {
+    margin: 0;
+  }
+
+  html.fin-mode .fin-stack > :is(.fin-todo:first-child, .cm-card:last-child) {
+    flex: 1 0 auto;
+  }
+
+  html.fin-mode .fin-row > .cm-card,
+  html.fin-mode .fin-stack > .cm-card {
+    padding: 20px 22px;
+  }
+
+  html.fin-mode .fin-stack > .fin-todo {
+    padding-bottom: 8px;
+  }
+
+  html.fin-mode .fin-hero-box {
+    display: flex;
+    flex-direction: column;
+  }
+
+  html.fin-mode .fin-hero {
+    flex: 1;
+    padding: 22px 24px;
+  }
+
+  html.fin-mode .fin-hero-sum {
+    font-size: 42px;
+  }
+
+  html.fin-mode .fin-wallet .fin-wallet-total {
+    font-size: 34px;
+  }
+
+  html.fin-mode .fin-wallet-row {
+    grid-template-columns: repeat(auto-fit, minmax(110px, max-content));
+    justify-content: start;
+    gap: 12px 28px;
+  }
+
+  html.fin-mode .fin-home > .fin-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0;
+  }
+
+  html.fin-mode .fin-home .fin-kpi {
+    padding: 16px 18px;
+  }
+
+  html.fin-mode .fin-home .fin-kpi b {
+    font-size: 24px;
+  }
+
+  html.fin-mode .fin-all-kpis {
+    margin: -10px 0;
+  }
+
+  html.fin-mode .fin-home .fin-series {
+    height: 240px;
+  }
+
+  html.fin-mode .fin-home .fin-debt-card .fin-series {
+    height: 294px;
+  }
+
+  html.fin-mode .fin-series i {
+    max-width: 26px;
+  }
+
+  html.fin-mode .fin-series.is-debt i {
+    max-width: none;
+    border-radius: 8px 8px 2px 2px;
+  }
+
+  html.fin-mode .fin-series.is-debt {
+    gap: 8px;
+  }
+
+  /* Qarzdorlar: jadval va yonida tanlangan o'quvchi */
+  html.fin-mode .fin-debt-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+    margin-top: 14px;
+  }
+
+  html.fin-mode .fin-debt-cols > .cm-card {
+    margin: 0;
+  }
+
+  html.fin-mode #debt-list {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  html.fin-mode .fin-debt-panel {
+    position: sticky;
+    top: 20px;
+    display: block;
+    padding: 20px;
+  }
+
+  .fin-mode .fin-debtor-head,
+  .fin-mode .fin-debtor {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1.55fr) minmax(0, 0.9fr) minmax(0, 1.2fr) 150px 92px;
+    gap: 12px;
+    align-items: center;
+    padding: 11px 18px;
+  }
+
+  .fin-mode .fin-debtor-head {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cm-muted);
+  }
+
+  .fin-mode .fin-debtor-head span:first-child {
+    grid-column: 1 / 3;
+  }
+
+  .fin-mode .fin-debtor-head span:last-child {
+    text-align: right;
+  }
+
+  .fin-mode .fin-debtor {
+    border-top: 1px solid var(--cm-hair);
+  }
+
+  .fin-mode .fin-debtor:hover {
+    background: #f6f9f7;
+  }
+
+  .fin-mode .fin-debtor[aria-pressed="true"] {
+    background: #ddf5e6;
+  }
+
+  .fin-mode .fin-debtor[aria-pressed="true"] .lead-avatar {
+    background: var(--cm-paper);
+  }
+
+  .fin-mode .fin-debtor :is(.fin-link-main, .fin-debtor-sub, .fin-debtor-side) {
+    display: contents;
+  }
+
+  .fin-mode .fin-debtor-sub i {
+    display: none;
+  }
+
+  .fin-mode .fin-debtor-sub > span {
+    font-size: 14px;
+    color: var(--cm-ink);
+  }
+
+  .fin-mode .fin-debtor-sub em {
+    font-size: 12.5px;
+  }
+
+  .fin-mode .fin-debtor-side small {
+    order: 1;
+    justify-self: start;
+    padding: 4px 10px;
+    background: #fff1d9;
+    border-radius: 999px;
+  }
+
+  .fin-mode .fin-debtor-side small.is-late {
+    background: #ffe5e1;
+  }
+
+  .fin-mode .fin-debtor-side b {
+    order: 2;
+    text-align: right;
+  }
+
+  /* Oyna kengroq ekranda o'rtada, pastga yopishmaydi */
+  html.fin-mode .sheet-backdrop {
+    align-items: center;
+  }
+
+  html.fin-mode .sheet {
+    border-radius: 24px;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1180px) {
+  html.fin-mode .fin-debt-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html.fin-mode .fin-debt-panel {
+    position: static;
+    order: -1;
+  }
+
+  /* Oy va amallar sarlavha ostidagi qatorga tushadi */
+  html.fin-mode .fin-home .fin-head {
+    flex-wrap: wrap;
+  }
+
+  html.fin-mode .fin-home .fin-head .page-header {
+    flex-basis: 100%;
+  }
+
+  html.fin-mode .fin-home .fin-head .finance-month {
+    margin-right: auto;
+  }
+
+  html.fin-mode .fin-home .fin-kpi b {
+    font-size: 20px;
+  }
+
+  html.fin-mode .fin-home .fin-row {
+    flex-wrap: wrap;
+  }
+
+  html.fin-mode .fin-row > * {
+    flex-basis: 320px;
+  }
+}
+
 /* Moliya: boshqaruv paneli tugadi */
 
 /* ---------- Xatolar ustida mashq ----------
