@@ -30,7 +30,317 @@ html.web-mode {
 /* ---------- Kirish sahifasi ---------- */
 
 html.web-mode:not(.web-signed-in) body {
-  background: radial-gradient(circle at 20% 0%, #146b4f, var(--web-deep) 55%) fixed;
+  background: #ffffff;
+}
+
+/* O'quvchi kirish oynasi: oq fon, oq karta; kompyuterda chapda to'q kartada kabinet haqida qisqacha.
+   Telegram va ilovada bu qoidalar ishlamaydi — u yerda oddiy sahifa bo'lib qoladi */
+.pupil-enter-about {
+  display: none;
+}
+
+.pupil-enter-card h3 {
+  margin: 0 0 14px;
+}
+
+.pupil-enter-school {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--lp-soft, #eaf7ee);
+}
+
+.pupil-enter-school small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.pupil-enter-school .link-button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0a7d3a;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pupil-enter-card #pupil-login-status {
+  margin: 10px 0 0;
+  color: #b91c1c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pupil-enter-card #pupil-login-status:empty {
+  display: none;
+}
+
+.pupil-enter-card form .btn {
+  margin: 16px 0 0;
+}
+
+.pupil-enter-card .pupil-school-results .subtitle {
+  margin: 0;
+  font-size: 14px;
+  text-align: left;
+}
+
+.pupil-enter-card .pupil-enter-help {
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+  font-size: 14px;
+}
+
+html:root .pupil-enter-card {
+  padding: 24px 20px;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #ddefe2;
+}
+
+html:root .pupil-enter-about {
+  display: block;
+  margin: 8px 0 20px;
+}
+
+.pupil-enter-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.pupil-enter-about ul {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  html:root #app:has(.pupil-enter) {
+    max-width: 1040px;
+  }
+
+  html:root .pupil-enter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 24px;
+  }
+
+  html:root .pupil-enter-about {
+    margin: 0;
+    padding: 40px;
+    border-radius: 24px;
+    background: #0b1f2a;
+    color: #ffffff;
+    box-shadow: 0 24px 50px -24px rgba(0, 200, 83, 0.45);
+  }
+
+  html:root .pupil-enter-card {
+    padding: 32px;
+  }
+
+  .pupil-enter-title {
+    font-size: 36px;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  .pupil-enter-about ul {
+    display: grid;
+    gap: 14px;
+    margin: 32px 0 0;
+    padding: 0;
+    font-size: 17px;
+    list-style: none;
+  }
+
+  .pupil-enter-about li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .pupil-enter-about li span {
+    color: #a8f063;
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 340px) {
+  html:root .page:has(> .pupil-enter) > .page-header h2 {
+    font-size: 20px;
+  }
+}
+
+/* ---------- O'quvchi kabineti (sayt, bot va ilovada bir xil): oq fon, ingichka chiziqli oq kartalar, bitta to'q karta ---------- */
+
+html.pupil-page body {
+  background: #ffffff;
+}
+
+html:root .pupil-hero {
+  padding: 24px;
+  border-radius: 24px;
+  background: #0b1f2a;
+  box-shadow: 0 24px 50px -24px rgba(0, 200, 83, 0.45);
+}
+
+html:root .pupil-hero-avatar {
+  border: 0;
+  border-radius: 16px;
+  background: #a8f063;
+  color: #0b1f2a;
+}
+
+html:root .pupil-hero-stat {
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html:root .pupil-hero-stat:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html:root .pupil-hero-stat.is-bad {
+  background: rgba(229, 72, 77, 0.32);
+}
+
+html:root .pupil-hero .status-chip:not(.is-home, .is-leave, .is-sick, .is-trial) {
+  color: #0a6b32;
+}
+
+html:root .page:has(.pupil-hero) :is(.info-tile, .info-lesson, .subj-tile, .subj-lesson, .subj-focus, .subj-hero, .res-hero, .card),
+html:root .page:has(.asg-hero) .subj-hero {
+  border: 1px solid #ddefe2;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #0b1f2a;
+  box-shadow: none;
+}
+
+html:root .info-tile-icon,
+html:root .info-row > .subj-task-icon {
+  background: #eaf7ee;
+  color: #00a844;
+}
+
+html:root .page:has(.pupil-hero) .subj-tile.active {
+  border: 2px solid #0b1f2a;
+}
+
+html:root .subj-tile .subj-mark,
+html:root .subj-hero .subj-mark {
+  background: var(--subj-bg);
+  color: var(--subj-ink);
+}
+
+html:root .subj-tile .subj-bar {
+  background: #edf2ef;
+}
+
+html:root .subj-today {
+  background: var(--subj-bg);
+  color: var(--subj-ink);
+}
+
+html:root .subj-badge,
+html:root .subj-badge.is-calm {
+  background: #0b1f2a;
+  color: #ffffff;
+}
+
+html:root .subj-hero h3,
+html:root .res-hero h3 {
+  color: #0b1f2a;
+}
+
+html:root .subj-hero small,
+html:root .res-hero small,
+html:root .res-hero h3 span,
+html:root .res-hero-note {
+  color: #4f6670;
+  opacity: 1;
+}
+
+html:root .subj-hero-next,
+html:root .subj-hero-stats div,
+html:root .res-compare,
+html:root .res-delta,
+html:root .res-medal {
+  background: #f3faf5;
+  color: #0b1f2a;
+}
+
+html:root .res-compare-bar {
+  background: #dde8e1;
+}
+
+html:root .res-compare-bar i {
+  background: #7b8f97;
+}
+
+html:root .res-compare-row.is-mine .res-compare-bar i {
+  background: #00a844;
+}
+
+html:root .asg-hero .asg-chip:not(.is-late) {
+  background: #f3faf5;
+  color: #0b1f2a;
+}
+
+html:root .asg-hero .asg-chip.is-late {
+  background: #fdecec;
+}
+
+html:root .subj-go {
+  background: #00c853;
+  color: #0b1f2a;
+}
+
+html:root .page:has(.pupil-hero) .res-filter button.active,
+html:root .info-days button.active {
+  border-color: #0b1f2a;
+  background: #0b1f2a;
+}
+
+html:root .pupil-child.active {
+  border-color: #0b1f2a;
+  background: #ffffff;
+}
+
+/* O'tgan dars xira emas, faqat sokinroq: vaqti va nomi o'qilaversin */
+html:root .info-lesson.is-past {
+  opacity: 1;
+  background: #f6f9f7;
+}
+
+@media (min-width: 900px) {
+  html:root #app:has(.pupil-hero) {
+    max-width: 960px;
+  }
+
+  html:root .page:has(.pupil-hero) .info-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+
+  html:root .pupil-hero {
+    padding: 30px;
+  }
+
+  html:root .pupil-hero h3 {
+    font-size: 26px;
+  }
 }
 
 .web-login {
@@ -209,12 +519,19 @@ html.web-mode:not(.web-signed-in) body {
 
   /* Kompyuterda sahifa keng (ilovadagi tor ustun emas); forma sahifalari o'qishga qulay kenglikda qoladi */
   html.web-signed-in #app {
-    max-width: 1120px;
+    max-width: 1080px;
     padding-top: 36px;
   }
 
-  html.web-signed-in #app:has(> .page > :is(input.input, textarea, select, .field-label, .form-card)) {
+  /* Forma ham shu ustunning chap chetidan boshlanadi: sahifa almashganda kontent sakramaydi */
+  html.web-signed-in .page:has(> :is(input.input:not(.is-search), textarea, select, .field-label, .form-card)) {
     max-width: 760px;
+  }
+
+  /* Bo'lim menyusi ochiq bo'lsa, yonib turgan band faqat bitta — o'sha menyudagisi */
+  html.web-signed-in .web-sidebar:has(.web-subnav > .bottom-nav:not([hidden])) .web-nav-item.active {
+    background: transparent;
+    color: inherit;
   }
 
   /* Bosh sahifadagi «Boshqa bo'limlar» ro'yxati ikki ustunda */
@@ -420,6 +737,11 @@ html.web-mode body:has(.lp) {
   text-decoration: none;
   cursor: pointer;
   transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.lp :focus-visible {
+  outline: 3px solid var(--lp-lime);
+  outline-offset: 2px;
 }
 
 .lp-btn:hover {
@@ -689,7 +1011,7 @@ html.web-mode body:has(.lp) {
   border-radius: 999px;
   background: var(--lp-lime);
   color: var(--lp-ink);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -731,7 +1053,7 @@ html.web-mode body:has(.lp) {
 }
 
 .lp-stats small {
-  font-size: 9px;
+  font-size: 11px;
   opacity: 0.8;
 }
 
@@ -771,7 +1093,7 @@ html.web-mode body:has(.lp) {
 
 .lp-mini-head small {
   color: #0a7d3a;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -780,7 +1102,7 @@ html.web-mode body:has(.lp) {
   border-radius: 999px;
   background: var(--lp-soft);
   color: #0a7d3a;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
 }
 
@@ -814,7 +1136,7 @@ html.web-mode body:has(.lp) {
 .lp-bars small {
   margin-top: 4px;
   color: var(--lp-muted);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -832,7 +1154,7 @@ html.web-mode body:has(.lp) {
 
 .lp-test-row small {
   color: var(--lp-muted);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .lp-test-row strong {
@@ -865,7 +1187,7 @@ html.web-mode body:has(.lp) {
 }
 
 .lp-mini-credit small {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--lp-muted);
 }
 
@@ -985,41 +1307,6 @@ html.web-mode body:has(.lp) {
   color: var(--lp-lime);
 }
 
-/* Qiymatlar qatori */
-.lp-values {
-  padding: 36px 0;
-  background: var(--lp-soft);
-}
-
-.lp-values .lp-wrap {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-}
-
-.lp-value {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 18px;
-}
-
-.lp-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: #ffffff;
-  color: var(--lp-green);
-}
-
-.lp-icon svg {
-  width: 24px;
-  height: 24px;
-}
-
 /* Bo'limlar */
 .lp-section {
   padding: 100px 0;
@@ -1045,6 +1332,11 @@ html.web-mode body:has(.lp) {
   gap: 20px;
 }
 
+/* Savollar grafigi keng joy so'raydi: butun qatorni oladi, ostida ikkita karta teng turadi */
+.lp-feature.is-dark {
+  grid-column: 1 / -1;
+}
+
 .lp-feature {
   padding: 30px;
   border: 1px solid var(--lp-line);
@@ -1052,14 +1344,34 @@ html.web-mode body:has(.lp) {
   background: #ffffff;
 }
 
+.lp-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--lp-green);
+}
+
+.lp-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
 .lp-feature .lp-icon {
-  width: 58px;
-  height: 58px;
   background: var(--lp-soft);
 }
 
+.lp-feature-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+}
+
 .lp-feature h3 {
-  margin: 28px 0 14px;
+  margin: 0 0 6px;
   font-size: 24px;
 }
 
@@ -1083,6 +1395,196 @@ html.web-mode body:has(.lp) {
 
 .lp-feature.is-dark p {
   color: rgba(255, 255, 255, 0.8);
+}
+
+/* Haqiqiy ko'rinishlar: reyting, davomat, savollar grafigi (ranglar shu bo'lim o'zgaruvchilaridan) */
+.lp-rating {
+  display: grid;
+  gap: 18px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-rating li {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+}
+
+.lp-rating i {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--lp-soft);
+}
+
+.lp-rating i b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lp-green);
+}
+
+.lp-rating strong {
+  text-align: right;
+}
+
+.lp-att {
+  display: grid;
+  grid-template-columns: minmax(64px, 1fr) repeat(5, 32px);
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.lp-att b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.lp-att small {
+  color: var(--lp-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* To'la doira — keldi, bo'sh — kelmadi, yarimta — kechikdi: ma'no rangsiz ham bilinadi */
+.lp-att i,
+.lp-legend i {
+  display: block;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  justify-self: center;
+  border: 2px solid var(--lp-green);
+  border-radius: 50%;
+  background: var(--lp-green);
+}
+
+.lp-att .is-0,
+.lp-legend .is-0 {
+  border-color: var(--lp-muted);
+  background: transparent;
+}
+
+.lp-att .is-2,
+.lp-legend .is-2 {
+  background: linear-gradient(90deg, var(--lp-green) 50%, transparent 50%);
+}
+
+.lp-feature .lp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 18px;
+  font-size: 14px;
+}
+
+.lp-legend i {
+  width: 14px;
+  height: 14px;
+}
+
+.lp-legend i:not(:first-child) {
+  margin-left: 12px;
+}
+
+/* Savollar grafigi (PDF hisobotdagidek): chapda foiz, har savolga bitta ustun, pastda izoh */
+.lp-chart {
+  margin-top: 26px;
+}
+
+.lp-chart-title {
+  font-size: 16px;
+}
+
+.lp-chart small,
+.lp-feature .lp-chart-legend {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+}
+
+.lp-chart-plot {
+  position: relative;
+  height: 200px;
+  margin: 20px 0 0 48px;
+}
+
+.lp-chart-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.lp-chart-line small {
+  position: absolute;
+  top: -0.75em;
+  left: -48px;
+  width: 40px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.lp-chart-bars,
+.lp-chart-numbers {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.lp-chart-bars {
+  position: absolute;
+  inset: 0;
+  align-items: end;
+}
+
+.lp-chart-bars i {
+  width: 68%;
+  justify-self: center;
+  border-radius: 3px 3px 0 0;
+}
+
+.lp-chart-numbers {
+  margin: 8px 0 0 48px;
+}
+
+.lp-chart-numbers small {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.lp-chart .is-easy { background: var(--lp-lime); }
+.lp-chart .is-mid { background: var(--lp-green); }
+.lp-chart .is-hard { background: linear-gradient(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.4)), var(--lp-ink); }
+.lp-chart .is-top { background: #ffffff; }
+
+.lp-feature .lp-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 18px;
+}
+
+.lp-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-chart-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+@media (max-width: 600px) {
+  .lp-rating li { grid-template-columns: 132px minmax(0, 1fr) 26px; }
 }
 
 .lp-how {
@@ -1121,27 +1623,6 @@ html.web-mode body:has(.lp) {
   color: var(--lp-muted);
   font-size: 16px;
   line-height: 1.6;
-}
-
-/* Shior */
-.lp-quote {
-  padding: 90px 0;
-  background: var(--lp-green);
-}
-
-.lp-quote blockquote {
-  max-width: 640px;
-  margin: 0;
-  font-size: clamp(32px, 4.4vw, 56px);
-  font-weight: 800;
-  line-height: 1.08;
-  letter-spacing: -0.04em;
-}
-
-.lp-quote p {
-  margin-top: 22px;
-  font-size: 19px;
-  font-weight: 700;
 }
 
 /* Yakuniy chaqiruv */
@@ -1218,7 +1699,7 @@ html.web-mode body:has(.lp) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: 0;
 }
 
 .lp-footer-col h4 {
@@ -1230,6 +1711,9 @@ html.web-mode body:has(.lp) {
 
 .lp-footer-col a,
 .lp-footer-col button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
@@ -1331,10 +1815,6 @@ html.web-mode body:has(.lp) {
   }
 
 
-  .lp-values .lp-wrap {
-    grid-template-columns: 1fr 1fr;
-  }
-
   .lp-features,
   .lp-steps {
     grid-template-columns: 1fr;
@@ -1345,10 +1825,6 @@ html.web-mode body:has(.lp) {
     padding: 70px 0;
   }
 
-  .lp-quote {
-    padding: 64px 0;
-  }
-
   .lp-footer-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -1356,10 +1832,16 @@ html.web-mode body:has(.lp) {
   .lp-footer-about {
     grid-column: 1 / -1;
   }
+
+  /* Havolalar sig'may, tugmalar ikki qatorga bo'linardi — planshetda ham faqat tugmalar qoladi */
+  .lp-nav nav a {
+    display: none;
+  }
 }
 
 @media (max-width: 600px) {
-  .lp-nav nav a {
+  /* «O'quvchi» tugmasi pastda ham bor; bu yerda u «Kirish»ni ekrandan chiqarib yuborardi */
+  .lp-nav nav .lp-btn-ghost {
     display: none;
   }
 
@@ -1384,16 +1866,6 @@ html.web-mode body:has(.lp) {
     width: 100%;
   }
 
-  .lp-value {
-    font-size: 16px;
-    gap: 12px;
-  }
-
-  .lp-icon {
-    width: 44px;
-    height: 44px;
-  }
-
   .lp-feature {
     padding: 24px;
   }
@@ -1410,12 +1882,5 @@ html.web-mode body:has(.lp) {
   .lp-footer-about,
   .lp-footer-contact {
     grid-column: 1 / -1;
-  }
-}
-
-/* Kompyuterda o'qituvchi bosh sahifasi kengroq */
-@media (min-width: 1180px) {
-  html.web-signed-in #app:has(.teacher-home) {
-    max-width: 1080px;
   }
 }

@@ -211,13 +211,15 @@ function sendsViaBot() {
 function applyTheme() {
   // Ilova doim yorug' (oq) ko'rinadi — Telegram qorong'i rejimda bo'lsa ham
   document.documentElement.setAttribute("data-theme", "light");
+  // O'quvchi kabineti sahifalari oq fonda (syncPupilBackground)
+  const color = document.documentElement.classList.contains("pupil-page") ? "#ffffff" : "#f3faf5";
   try {
-    // Telegram'ning tepa paneli va fon rangi ham ilovaga mos (oq) bo'lsin
+    // Telegram'ning tepa paneli va fon rangi ham ilovaga mos bo'lsin
     if (telegram?.isVersionAtLeast?.("6.1")) {
-      telegram.setHeaderColor?.("#f3faf5");
-      telegram.setBackgroundColor?.("#f3faf5");
+      telegram.setHeaderColor?.(color);
+      telegram.setBackgroundColor?.(color);
     }
-    if (telegram?.isVersionAtLeast?.("7.10")) telegram.setBottomBarColor?.("#f3faf5");
+    if (telegram?.isVersionAtLeast?.("7.10")) telegram.setBottomBarColor?.(color);
   } catch (_) {
     /* eski Telegram versiyasi */
   }
@@ -657,6 +659,15 @@ function addPageBrand(page) {
   header.insertAdjacentHTML("beforeend", `<span class="page-brand is-compact"><img src="/img/chittak-icon.png" alt="Chittak"></span>`);
 }
 
+// O'quvchi kabineti sahifalari oq fonda: Telegram'ning tepa va past qismi ham shu rangga o'tadi
+const PUPIL_PAGES = ".pupil-hero, .pupil-enter, .asg-hero, .wb-stats, #pupil-new-password";
+function syncPupilBackground() {
+  const white = Boolean(appElement.querySelector(PUPIL_PAGES));
+  if (document.documentElement.classList.contains("pupil-page") === white) return;
+  document.documentElement.classList.toggle("pupil-page", white);
+  applyTheme();
+}
+
 function showPage(html, { exitRoot = false } = {}) {
   const scrollTarget = navScrollTarget();
   stopLiveScan(); // jonli skaner kamerasi boshqa sahifada yonib qolmasin
@@ -673,6 +684,7 @@ function showPage(html, { exitRoot = false } = {}) {
   // Suzuvchi "+" tugmasi (.fab) animatsiyali sahifa blokidan tashqariga chiqariladi: kirish
   // animatsiyasi (transform) paytida u blokka nisbatan joylashib, chapda chiqib keyin sakrardi
   appElement.firstElementChild.querySelectorAll(".fab").forEach((fab) => appElement.appendChild(fab));
+  syncPupilBackground();
   addPageBrand(appElement.firstElementChild);
   animatePageEntrance(appElement.firstElementChild);
   window.scrollTo(0, scrollTarget);
@@ -1485,7 +1497,8 @@ function showBottomNav(activeTab) {
       "click",
       guarded(async (event) => {
         const button = event.target.closest("[data-nav]");
-        if (!button || button.classList.contains("active")) return;
+        // Test ichida «Testlar» yonib turadi, lekin bosilsa ro'yxatga qaytaradi
+        if (!button || (button.classList.contains("active") && !host.classList.contains("is-side-only"))) return;
         if (!(await confirmLeave())) return;
 
         // Avval tugma darhol belgilanadi — bosilgani shu zahoti bilinadi
@@ -1510,9 +1523,20 @@ function showBottomNav(activeTab) {
   }
 
   host.hidden = false;
+  host.classList.remove("is-side-only");
   host.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.nav === activeTab);
   });
+  document.querySelectorAll("#web-sidebar [data-web-nav]").forEach((item) => {
+    item.classList.toggle("active", item.dataset.webNav === "teacher");
+  });
+}
+
+// Test ichidagi sahifalar: bo'lim menyusi faqat kompyuterdagi chap menyuda qoladi, telefonda ko'rinmaydi
+function keepSideNav(activeTab) {
+  if (!isTeacher) return;
+  showBottomNav(activeTab);
+  document.getElementById("bottom-nav-host").classList.add("is-side-only");
 }
 
 // Bo'lim menyulari: o'qituvchi, maktab, sinf
@@ -1921,7 +1945,7 @@ function homeResumeHtml(data) {
       `data-resume-code="${escapeHtml(item.code)}"`
     )
   );
-  return `<p class="section-label">DAVOM ETTIRISH</p><div class="home-list home-resume">${cards.join("")}</div>`;
+  return `<p class="section-label">Davom ettirish</p><div class="home-list home-resume">${cards.join("")}</div>`;
 }
 
 // Seriya kartasi: necha kun ketma-ket va bugungi vazifalar; bosilsa «Bugungi maqsad» sahifasi
@@ -2035,7 +2059,7 @@ async function renderStreakPage() {
     </section>
 
     <div class="streak-tasks">
-      <div class="streak-tasks-head"><span class="section-label" style="margin:0">KUNLIK VAZIFALAR</span>
+      <div class="streak-tasks-head"><span class="section-label" style="margin:0">Kunlik vazifalar</span>
         <b>${state.done_count} / ${state.tasks.length}</b></div>
       ${state.tasks.map(streakTaskHtml).join("")}
     </div>
@@ -2073,7 +2097,7 @@ async function renderStreakPage() {
 function homePlacesHtml(data) {
   const places = data?.places || [];
   if (!places.length) return "";
-  const titles = { school: "MENING MAKTABIM", course: "MENING O'QUV MARKAZIM", club: "REPETITOR KABINETIM" };
+  const titles = { school: "Mening maktabim", course: "Mening o'quv markazim", club: "Repetitor kabinetim" };
   const icons = { school: ROLE_ICONS.privateSchool, course: ROLE_ICONS.course, club: ROLE_ICONS.club };
   const cards = places.map((place) => {
     const terms = INST_KINDS[place.kind] || INST_KINDS.school;
@@ -2092,7 +2116,7 @@ function homePlacesHtml(data) {
       missing ? `Davomat olinmagan: ${missing} ta ${terms.group}` : ""
     );
   });
-  const label = places.length > 1 ? "MENING MUASSASALARIM" : titles[places[0].kind] || titles.school;
+  const label = places.length > 1 ? "Mening muassasalarim" : titles[places[0].kind] || titles.school;
   return `<p class="section-label">${label}</p><div class="home-list">${cards.join("")}</div>`;
 }
 
@@ -2116,7 +2140,7 @@ function homePupilPlacesHtml() {
     })
     .filter(Boolean);
   if (!cards.length) return "";
-  return `<p class="section-label">${cards.length > 1 ? "MENING MAKTABLARIM" : "MENING MAKTABIM"}</p><div class="home-list">${cards.join("")}</div>`;
+  return `<p class="section-label">${cards.length > 1 ? "Mening maktablarim" : "Mening maktabim"}</p><div class="home-list">${cards.join("")}</div>`;
 }
 
 // Bosh sahifa tugmalari: data-action → nima ochiladi (birinchi kirishda kanal obunasi so'raladi)
@@ -2627,7 +2651,7 @@ async function renderTeacherToday() {
       ${tile(data.review, "tekshirish kutmoqda", data.review ? "is-review" : "is-clear")}
     </div>
 
-    <p class="section-label">BUGUN NIMA QILAMIZ</p>
+    <p class="section-label">Bugun nima qilamiz</p>
     <div class="ttoday-actions">
       ${actions
         .map(
@@ -2643,7 +2667,7 @@ async function renderTeacherToday() {
 
     ${
       data.lessons.length
-        ? `<p class="section-label">BUGUNGI DARSLAR</p>
+        ? `<p class="section-label">Bugungi darslar</p>
            <div class="ttoday-lessons">
              ${data.lessons
                .map(
@@ -2667,7 +2691,7 @@ async function renderTeacherToday() {
 
     ${
       data.groups.length
-        ? `<p class="section-label">GURUHLAR: VAZIFA BAJARILISHI</p>
+        ? `<p class="section-label">Guruhlar: vazifa bajarilishi</p>
            <div class="ttoday-groups">
              ${data.groups
                .map(
@@ -2686,7 +2710,7 @@ async function renderTeacherToday() {
         : ""
     }
 
-    <p class="section-label">HAFTALIK FAOLLIK</p>
+    <p class="section-label">Haftalik faollik</p>
     <div class="ttoday-week">
       ${data.week
         .map(
@@ -2795,7 +2819,7 @@ async function renderBundle(bundleId) {
              }`
       }
     </section>
-    <p class="section-label">TO'PLAMDAGI TESTLAR</p>
+    <p class="section-label">To'plamdagi testlar</p>
     <div class="market-items">
       ${data.items
         .map(
@@ -2861,7 +2885,7 @@ async function renderMyShop() {
       <span>Har sotuvdan platforma ulushi ${data.commission_percent}%, qolgan ${100 - data.commission_percent}% darhol pul hisobingizga tushadi.</span>
     </div>
     <div class="row-between" style="margin:16px 0 8px">
-      <p class="section-label" style="margin:0">TO'PLAMLARIM</p>
+      <p class="section-label" style="margin:0">To'plamlarim</p>
       <button type="button" class="link-button" id="shop-new">＋ To'plam</button>
     </div>
     <div class="market-list">
@@ -2920,7 +2944,7 @@ function renderBundleForm(shop, bundle) {
         </div>
       </div>
       <p class="subtitle" id="bundle-share" style="margin:0"></p>
-      <p class="section-label" style="margin:6px 0 0">TESTLAR (KAMIDA 2 TA)</p>
+      <p class="section-label" style="margin:6px 0 0">Testlar (kamida 2 ta)</p>
       <div class="panel pick-list">
         ${
           tests.length
@@ -3595,7 +3619,7 @@ function homeQuickActions(hasPlaces, forPupil = false) {
       hasPlaces ? action("teacher-today", phIcon("chalkboard-teacher"), "Ustoz kuni") : action("my-tests", svgIcon("exam"), "Testlarim"),
       action("market", phIcon("books"), "Test bozori"),
       // O'qituvchi bo'limi — «Barcha bo'limlar»dan ko'chirilgan, Test bozorining o'ng tomonida
-      action("teacher", ROLE_ICONS.teacher, "O'qituvchi"),
+      action("teacher", ROLE_ICONS.teacher, "O'qituvchi paneli"),
     ].filter(Boolean);
   }
   // O'quvchi (yoki o'quvchi rejimidagi o'qituvchi): test kodi maydoni tepada, bu yerda — qolgan asosiy bo'limlar
@@ -3609,7 +3633,7 @@ function homeQuickActions(hasPlaces, forPupil = false) {
 
 function homeQuickHtml(quick) {
   return `
-    <p class="section-label">TEZKOR AMALLAR</p>
+    <p class="section-label">Tezkor amallar</p>
     <div class="quick-actions home-quick" style="--home-quick-cols:${quick.length}">
       ${quick
         .map(
@@ -3700,7 +3724,7 @@ function solverTodayHtml(data) {
 function homeTodayBlockHtml(data) {
   if (!data?.streak && !data?.game) return "";
   return `
-    <p class="section-label">O'YINLAR</p>
+    <p class="section-label">O'yinlar</p>
     <section class="today-block">
       <button type="button" class="today-block-more" data-action="games" aria-label="O'yinlar bo'limi">${phIcon("caret-right")}</button>
       ${solverTodayHtml(data)}
@@ -3712,7 +3736,7 @@ function solverBodyHtml() {
   // Asosiy bo'limlar — «Tezkor amallar»da. «Test tuzish» va «Ta'lim muassasasi» o'qituvchi bo'limida
   // (Akkaunt sahifasidan o'tiladi). Pastki ro'yxatda faqat admin paneli qoladi.
   const adminHtml = isAdmin
-    ? `<p class="section-label">BOSHQA BO'LIMLAR</p>
+    ? `<p class="section-label">Boshqa bo'limlar</p>
        <div class="home-list">${homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"')}</div>`
     : "";
   return `
@@ -3807,7 +3831,7 @@ function openModeSwitcher(chip, name, photoUrl) {
     pop.setAttribute("role", "dialog");
     pop.style.left = `${rect.left + window.scrollX}px`;
     pop.style.top = `${rect.bottom + window.scrollY + 8}px`;
-    pop.innerHTML = `<div class="mode-pop-head">REJIMNI TANLANG</div>${modeSwitcherListHtml(name, photoUrl)}`;
+    pop.innerHTML = `<div class="mode-pop-head">Rejimni tanlang</div>${modeSwitcherListHtml(name, photoUrl)}`;
     document.body.appendChild(pop);
     const close = () => {
       pop.remove();
@@ -3849,7 +3873,7 @@ function homeBodyHtml() {
     ${homeQuickHtml(quick)}
     ${homeResumeHtml(homeData)}
     ${homePlacesHtml(homeData)}
-    <p class="section-label">BARCHA BO'LIMLAR</p>
+    <p class="section-label">Barcha bo'limlar</p>
     <div class="home-list">${sections.join("")}</div>`;
 }
 
@@ -4063,8 +4087,7 @@ function renderHome(userName, backendOk) {
   modeChip?.addEventListener("click", () =>
     openModeSwitcher(modeChip, userName, homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url)
   );
-  // O'qituvchi akkauntida bosh sahifa — joriy rejim: chap menyuda «O'qituvchi» yoki «O'quvchi» yonadi
-  renderWebSidebar(isTeacher ? (pupilMode ? "student" : "teacher") : "home", userName);
+  renderWebSidebar(isTeacher && pupilMode ? "student" : "home", userName);
 
   // Bannerlar bloki — bosh sahifa tanasida birinchi karta (test kodi / yangi test) ostida turadi
   homeBannerBox = document.createElement("section");
@@ -4091,9 +4114,9 @@ function renderSchoolFolder() {
   // Bo'limlar ro'yxati — yangisini qo'shish uchun shu yerga bitta qator yetadi
   // Oxirgi ustun — bo'lim ochilganda nima bo'lishi (hozircha tayyorlari kam)
   const sections = [
-    ["private-school", ROLE_ICONS.privateSchool, "XUSUSIY MAKTAB", "Maktab oching yoki taklif bilan qo'shiling", () => openInstitutionList("school")],
-    ["course", ROLE_ICONS.course, "O'QUV MARKAZ", "Kurslar, guruhlar, lidlar va to'lovlar", () => openInstitutionList("course")],
-    ["club", ROLE_ICONS.club, "REPETITOR", "Yakka o'zi onlayn yoki oflayn dars o'tuvchilar uchun", () => openInstitutionList("club")],
+    ["private-school", ROLE_ICONS.privateSchool, "Xususiy maktab", "Maktab oching yoki taklif bilan qo'shiling", () => openInstitutionList("school")],
+    ["course", ROLE_ICONS.course, "O'quv markaz", "Kurslar, guruhlar, lidlar va to'lovlar", () => openInstitutionList("course")],
+    ["club", ROLE_ICONS.club, "Repetitor", "Yakka o'zi onlayn yoki oflayn dars o'tuvchilar uchun", () => openInstitutionList("club")],
   ];
 
   // Papkaning o'zida uch tur yonma-yon turadi — atamalar moslanmaydi
@@ -4102,7 +4125,7 @@ function renderSchoolFolder() {
   const choosingRole = shouldShowFirstSurvey(homeSnapshot);
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="home" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="home" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Ta'lim muassasalari</h2>
     </div>
     ${choosingRole ? `<div class="ts-note"><span>ℹ️</span><span>Bu bo'lim muassasa rahbarlari uchun. O'qituvchi yoki o'quvchi bo'lsangiz, ortga qaytib, o'z rolingizni tanlang.</span></div>` : ""}
@@ -4307,7 +4330,7 @@ function renderSchoolGroups(school) {
               </button>`
           )
           .join("");
-        return `<p class="section-label">${escapeHtml(subject.toUpperCase())}</p><div class="class-list">${rows}</div>`;
+        return `<p class="section-label">${escapeHtml(subject)}</p><div class="class-list">${rows}</div>`;
       })
       .join("");
     wireClassList(container);
@@ -5877,7 +5900,7 @@ async function renderStudentProfile(schoolClass, studentId) {
     <div class="student-hub" style="margin-top:0">
       <div class="hub-card" style="cursor:default">
         <span class="hub-icon">📍</span>
-        <span class="hub-text"><small class="hub-kicker">YASHASH MANZILI</small>${
+        <span class="hub-text"><small class="hub-kicker">Yashash manzili</small>${
           placeMain ? `<b>${escapeHtml(placeMain)}</b>${placeExtra ? `<small>${escapeHtml(placeExtra)}</small>` : ""}` : contactValue("", "Kiritilmagan")
         }</span>
       </div>
@@ -5885,20 +5908,20 @@ async function renderStudentProfile(schoolClass, studentId) {
         student.phone
           ? `<a class="hub-card" href="tel:${escapeHtml(student.phone)}" style="text-decoration:none">
                <span class="hub-icon">📞</span>
-               <span class="hub-text"><small class="hub-kicker">TELEFON RAQAMI</small><b>${escapeHtml(formatPhone(student.phone))}</b>
+               <span class="hub-text"><small class="hub-kicker">Telefon raqami</small><b>${escapeHtml(formatPhone(student.phone))}</b>
                  <small>Qo'ng'iroq qilish uchun bosing</small></span>
                <span class="hub-go">›</span>
              </a>`
           : `<div class="hub-card" style="cursor:default">
                <span class="hub-icon">📞</span>
-               <span class="hub-text"><small class="hub-kicker">TELEFON RAQAMI</small>${contactValue("", "Kiritilmagan")}</span>
+               <span class="hub-text"><small class="hub-kicker">Telefon raqami</small>${contactValue("", "Kiritilmagan")}</span>
              </div>`
       }
       ${
         student.birth_date
           ? `<div class="hub-card" style="cursor:default">
                <span class="hub-icon">🎂</span>
-               <span class="hub-text"><small class="hub-kicker">TUG'ILGAN SANA</small><b>${plainDate(student.birth_date)}</b></span>
+               <span class="hub-text"><small class="hub-kicker">Tug'ilgan sana</small><b>${plainDate(student.birth_date)}</b></span>
              </div>`
           : ""
       }
@@ -5906,7 +5929,7 @@ async function renderStudentProfile(schoolClass, studentId) {
         student.grade
           ? `<div class="hub-card" style="cursor:default">
                <span class="hub-icon">🎓</span>
-               <span class="hub-text"><small class="hub-kicker">O'QIYDIGAN SINFI</small><b>${student.grade}-sinf</b></span>
+               <span class="hub-text"><small class="hub-kicker">O'qiydigan sinfi</small><b>${student.grade}-sinf</b></span>
              </div>`
           : ""
       }
@@ -5916,7 +5939,7 @@ async function renderStudentProfile(schoolClass, studentId) {
     <div class="student-hub" id="student-hub-links">
       <button type="button" class="hub-card" data-hub="class">
         <span class="hub-icon">📚</span>
-        <span class="hub-text"><small class="hub-kicker">SINF</small><b>${escapeHtml(student.class_name)}</b>
+        <span class="hub-text"><small class="hub-kicker">Sinf</small><b>${escapeHtml(student.class_name)}</b>
           <small>${student.curator ? `Kurator: ${escapeHtml(student.curator)}` : "Kurator tayinlanmagan"}</small></span>
         <span class="hub-go">›</span>
       </button>
@@ -5924,7 +5947,7 @@ async function renderStudentProfile(schoolClass, studentId) {
         dorm || instKind === "school"
           ? `<button type="button" class="hub-card" data-hub="dorm" ${dorm ? "" : "disabled"}>
         <span class="hub-icon">🛏</span>
-        <span class="hub-text"><small class="hub-kicker">YOTOQXONA</small>${dormBody}</span>
+        <span class="hub-text"><small class="hub-kicker">Yotoqxona</small>${dormBody}</span>
         ${dorm ? `<span class="hub-go">›</span>` : ""}
       </button>`
           : ""
@@ -5933,7 +5956,7 @@ async function renderStudentProfile(schoolClass, studentId) {
         pay
           ? `<button type="button" class="hub-card" data-hub="payments">
                <span class="hub-icon">💳</span>
-               <span class="hub-text"><small class="hub-kicker">TO'LOV</small>${payBody}</span>
+               <span class="hub-text"><small class="hub-kicker">To'lov</small>${payBody}</span>
                <span class="hub-go">›</span>
              </button>`
           : ""
@@ -5942,7 +5965,7 @@ async function renderStudentProfile(schoolClass, studentId) {
 
     ${student.added_by ? `<p class="subtitle" style="margin:12px 2px 0">➕ Qo'shgan: <b>${escapeHtml(student.added_by)}</b> · ${formatDate(student.created_at)}</p>` : ""}
 
-    ${statusHistoryHtml ? `<p class="section-label" style="margin-top:18px">HOLAT TARIXI</p><div class="panel" style="padding:4px 0">${statusHistoryHtml}</div>` : ""}
+    ${statusHistoryHtml ? `<p class="section-label" style="margin-top:18px">Holat tarixi</p><div class="panel" style="padding:4px 0">${statusHistoryHtml}</div>` : ""}
 
     ${
       student.can_manage
@@ -5951,7 +5974,7 @@ async function renderStudentProfile(schoolClass, studentId) {
     }`;
 
   const resultsPanelHtml = `
-    <p class="section-label" style="margin-top:0">NATIJALAR (${student.results.length})</p>
+    <p class="section-label" style="margin-top:0">Natijalar (${student.results.length})</p>
     <div class="panel" style="padding:4px 0">${resultsHtml}</div>`;
 
   const attendancePanelHtml = `
@@ -5961,7 +5984,7 @@ async function renderStudentProfile(schoolClass, studentId) {
       <div class="stat-tile"><span class="stat-value" style="color:#e0a800">${stats.excused}</span>Sababli</div>
       <div class="stat-tile"><span class="stat-value" style="color:#2e75b6">${stats.late}</span>Kechikdi</div>
     </div>
-    <p class="section-label" style="margin-top:14px">DARSLAR TARIXI (${stats.total})</p>
+    <p class="section-label" style="margin-top:14px">Darslar tarixi (${stats.total})</p>
     <div class="panel" style="padding:4px 0">${historyHtml}</div>`;
 
   const activeTab = studentProfileTab.tab;
@@ -6060,7 +6083,7 @@ const studentContactFieldsHtml = (student, regions) => `
     <select id="info-grade"><option value="">— Ko'rsatilmagan —</option>${Array.from({ length: 11 }, (_, i) => i + 1)
       .map((grade) => `<option value="${grade}" ${student.grade === grade ? "selected" : ""}>${grade}-sinf</option>`)
       .join("")}</select>
-    <p class="section-label" style="margin:14px 0 4px">YASHASH MANZILI</p>
+    <p class="section-label" style="margin:14px 0 4px">Yashash manzili</p>
     <label class="field-label" for="info-region">Viloyat</label>
     <select id="info-region"><option value="">Viloyatni tanlang</option>${regions
       .map((region) => `<option value="${escapeHtml(region.name)}">${escapeHtml(region.name)}</option>`)
@@ -6073,7 +6096,7 @@ const studentContactFieldsHtml = (student, regions) => `
     <label class="field-label" for="info-address">Ko'cha, uy (ixtiyoriy)</label>
     <input class="input" id="info-address" maxlength="300" placeholder="Masalan: O'zbekiston ko'chasi, 12-uy"
            value="${escapeHtml(student.address || "")}" />
-    <p class="section-label" style="margin:14px 0 4px">ALOQA</p>
+    <p class="section-label" style="margin:14px 0 4px">Aloqa</p>
     <label class="field-label" for="info-phone">Telefon raqami</label>
     <input class="input" id="info-phone" type="tel" inputmode="tel" maxlength="30" placeholder="+998 90 123 45 67"
            value="${escapeHtml(student.phone ? formatPhone(student.phone) : "")}" />`;
@@ -6474,8 +6497,8 @@ function assignmentGroupsHtml(items) {
   const open = items.filter((item) => !isClosed(item)).sort((a, b) => (a.due_on || "9999").localeCompare(b.due_on || "9999"));
   const closed = items.filter(isClosed).sort((a, b) => b.due_on.localeCompare(a.due_on));
   return [
-    ["DAVOM ETYAPTI", open],
-    ["MUDDATI TUGAGAN", closed],
+    ["Davom etyapti", open],
+    ["Muddati tugagan", closed],
   ]
     .filter(([, group]) => group.length)
     .map(
@@ -6583,7 +6606,7 @@ async function renderClassTasksTab(schoolClass) {
     <div data-class-tab="tasks">
       ${classHeader(schoolClass)}
       <div class="row-between" style="margin:0 0 8px">
-        <p class="section-label" style="margin:0" id="class-tasks-label">VAZIFALAR</p>
+        <p class="section-label" style="margin:0" id="class-tasks-label">Vazifalar</p>
         <button type="button" class="link-button" id="assignment-stats-button" hidden>📊 Statistika</button>
       </div>
       <div id="class-assignments"><p class="subtitle">⏳ Yuklanmoqda...</p></div>
@@ -6602,12 +6625,12 @@ async function renderClassTasksTab(schoolClass) {
   const cards = data.subject_cards;
   const canAttach = schoolClass.can_manage && !schoolClass.is_group;
   if (cards.length === 1 && !canAttach) {
-    document.getElementById("class-tasks-label").textContent = cards[0].subject.toUpperCase();
+    document.getElementById("class-tasks-label").textContent = cards[0].subject;
     box.innerHTML = subjectTasksHtml(cards[0], data.assignments);
     wireSubjectTasks(schoolClass, cards[0], data.assignments);
     return;
   }
-  document.getElementById("class-tasks-label").textContent = "FANLAR";
+  document.getElementById("class-tasks-label").textContent = "Fanlar";
   const attached = cards.some((card) => card.attached);
   box.innerHTML = `
     ${
@@ -6798,9 +6821,9 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
     </ol>
     <section data-step="1" class="wizard-step">
       <div id="assignment-kinds">
-        ${fixedSubject ? `<p class="section-label tpq-group" style="margin-top:0">${escapeHtml(fixedSubject.toUpperCase())} UCHUN MOS</p>` : ""}
+        ${fixedSubject ? `<p class="section-label tpq-group" style="margin-top:0">${escapeHtml(fixedSubject)} uchun mos</p>` : ""}
         ${kindButtons(group.main)}
-        <p class="section-label tpq-group">BOSHQA TURLAR</p>
+        <p class="section-label tpq-group">Boshqa turlar</p>
         ${kindButtons(ASSIGNMENT_KINDS.map((item) => item.id).filter((id) => !group.main.includes(id)))}
       </div>
       <p class="subtitle" id="assignment-kind-hint" hidden></p>
@@ -6856,12 +6879,12 @@ function renderAssignmentForm(schoolClass, subjects = [], onDone = null) {
       </div>
       </div>
       <div data-for="truefalse" hidden>
-        <p class="section-label tpq-group">FIKRLAR</p>
+        <p class="section-label tpq-group">Fikrlar</p>
         <div id="assignment-statements" class="tpq-questions"></div>
         <button type="button" class="tpq-drop" id="add-statement-button">＋ Fikr qo'shish</button>
       </div>
       <div data-for="test reading listening video" hidden>
-        <p class="section-label tpq-group">SAVOLLAR (IXTIYORIY)</p>
+        <p class="section-label tpq-group">Savollar (ixtiyoriy)</p>
         <div id="assignment-questions" class="tpq-questions"></div>
         <button type="button" class="tpq-drop" id="add-question-button">＋ Savol qo'shish</button>
       </div>
@@ -7429,7 +7452,7 @@ async function renderAssignmentStats(schoolClass, subject = "") {
 
     ${
       data.trend.length > 1
-        ? `<p class="section-label">HAFTALAR BO'YICHA BAJARILISH</p>
+        ? `<p class="section-label">Haftalar bo'yicha bajarilish</p>
            <div class="astat-trend">${data.trend
              .map(
                (week) => `
@@ -7445,7 +7468,7 @@ async function renderAssignmentStats(schoolClass, subject = "") {
 
     ${
       debtors.length
-        ? `<p class="section-label">E'TIBOR KERAK: KO'P VAZIFA QOLDIRGANLAR${debtors.length > 5 ? ` (${debtors.length} tadan 5 tasi)` : ""}</p>
+        ? `<p class="section-label">E'tibor kerak: ko'p vazifa qoldirganlar${debtors.length > 5 ? ` (${debtors.length} tadan 5 tasi)` : ""}</p>
            <div class="ttoday-groups">${debtors.slice(0, 5).map((row) => studentRow(row, `${row.missed} ta vazifani bajarmagan · ${pct(row.percent)} bajarilish`)).join("")}</div>`
         : ""
     }
@@ -7453,7 +7476,7 @@ async function renderAssignmentStats(schoolClass, subject = "") {
     ${
       matrix
         ? `<div class="row-between" style="margin:16px 0 6px">
-             <p class="section-label" style="margin:0">O'QUVCHILAR</p>
+             <p class="section-label" style="margin:0">O'quvchilar</p>
              <div class="choice-toggle" id="astat-view" style="margin:0">
                <button type="button" class="active" data-view="list">Ro'yxat</button>
                <button type="button" data-view="table">Jadval</button>
@@ -7464,7 +7487,7 @@ async function renderAssignmentStats(schoolClass, subject = "") {
         : ""
     }
 
-    <p class="section-label" style="margin-top:16px">TOPSHIRIQLAR</p>
+    <p class="section-label" style="margin-top:16px">Topshiriqlar</p>
     <div class="ttoday-groups">${[...data.assignments]
       .reverse()
       .map((item) => {
@@ -7751,8 +7774,8 @@ async function renderAssignmentDetail(schoolClass, assignmentId) {
     ${schoolPageHeader("Topshiriq", "back-tasks")}
     ${hero}
     ${preview ? `<div class="tpq-card tpq-preview">${preview}</div>` : ""}
-    ${charts.length ? `<p class="section-label" style="margin:18px 2px 8px">TAHLIL</p><div class="tpq-charts">${charts.join("")}</div>` : ""}
-    <p class="section-label" style="margin:18px 2px 8px">O'QUVCHILAR</p>
+    ${charts.length ? `<p class="section-label" style="margin:18px 2px 8px">Tahlil</p><div class="tpq-charts">${charts.join("")}</div>` : ""}
+    <p class="section-label" style="margin:18px 2px 8px">O'quvchilar</p>
     ${filters}
     <div class="tpq-list" id="tpq-list">${data.students.map(rowHtml).join("") || `<p class="subtitle" style="padding:10px 14px;margin:0">Sinfda o'quvchi yo'q.</p>`}</div>
     <div class="tpq-actions">
@@ -8051,13 +8074,13 @@ async function renderReviewQueue({ classId = null, subject = "", back } = {}) {
       </div>
 
       <div class="rq-grade">
-        <p class="section-label" style="margin:0 0 8px">BALL (0–${item.max_score})</p>
+        <p class="section-label" style="margin:0 0 8px">Ball (0–${item.max_score})</p>
         ${
           chips
             ? `<div class="rq-scores">${Array.from({ length: item.max_score + 1 }, (_, value) => `<button type="button" data-score="${value}">${value}</button>`).join("")}</div>`
             : `<input class="input" id="review-score" type="number" inputmode="decimal" min="0" max="${item.max_score}" step="0.5" placeholder="Ball" />`
         }
-        <p class="section-label" style="margin:14px 0 8px">IZOH (IXTIYORIY)</p>
+        <p class="section-label" style="margin:14px 0 8px">Izoh (ixtiyoriy)</p>
         <div class="rq-comments">${REVIEW_COMMENTS.map((text) => `<button type="button" data-comment="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>
         <textarea class="input" id="review-comment" rows="2" maxlength="1000" placeholder="O'quvchiga izoh"></textarea>
         <div class="rq-actions">
@@ -8317,7 +8340,7 @@ async function renderClassResultsTab(schoolClass) {
   showPage(`
     <div data-class-tab="results">
       ${classHeader(schoolClass)}
-      <p class="section-label">IMTIHONLAR</p>
+      <p class="section-label">Imtihonlar</p>
       <!-- Tugmalar eng yuqorida, tablar ustida -->
       <div class="row-between" style="gap:8px;margin-top:4px">
         <button class="btn" id="class-new-exam-button" style="margin:0">📝 Yangi imtihon</button>
@@ -8514,7 +8537,7 @@ async function loadClassCenterTests(schoolClass) {
           const sure = await askConfirm(
             `«${test.title}» imtihonini «${schoolClass.name}» sinfidan olib tashlaysizmi?${scanned} ` +
               (test.is_mine
-                ? "Imtihonning o'zi o'chmaydi — «O'qituvchi» bo'limidagi testlaringiz orasida qoladi."
+                ? "Imtihonning o'zi o'chmaydi — «O'qituvchi paneli»dagi testlaringiz orasida qoladi."
                 : "Imtihonning o'zi o'chmaydi — uni yaratgan o'qituvchida qoladi.")
           );
           if (!sure) return;
@@ -8601,7 +8624,7 @@ async function renderClassTestDetail(testId, schoolClass, onBack = null) {
         .join("")}
     </div>
 
-    <p class="section-label" style="margin-top:18px">YUBORISH VA CHOP ETISH</p>
+    <p class="section-label" style="margin-top:18px">Yuborish va chop etish</p>
     <div class="contact-actions">
       <button class="btn btn-ghost" id="class-test-image">🖼 Rasm</button>
       <button class="btn btn-ghost" id="class-test-pdf">📄 PDF</button>
@@ -8720,7 +8743,7 @@ function renderClassTestForm(schoolClass, existing = null) {
     <label class="field-label" for="ct-max">Maksimal ball <span class="required-mark">*</span></label>
     <input class="input" id="ct-max" type="number" inputmode="decimal" min="1" max="1000" placeholder="Masalan: 30" value="${existing?.max_score ?? ""}" />
 
-    <p class="section-label" style="margin:18px 0 6px">O'QUVCHILAR BALLI</p>
+    <p class="section-label" style="margin:18px 0 6px">O'quvchilar balli</p>
     <p class="subtitle" style="margin:0 0 8px">Testda qatnashmagan o'quvchining balini bo'sh qoldiring.</p>
     <div class="panel" style="padding:4px 0">
       ${schoolClass.students
@@ -9148,7 +9171,7 @@ async function loadRegions() {
 function schoolPageHeader(title, action) {
   return `
     <div class="page-header">
-      <button class="back-button" type="button" data-action="${action}" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="${action}" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(title)}</h2>
     </div>`;
 }
@@ -9231,14 +9254,14 @@ function drawPrivateSchoolStart({ schools }) {
     <div id="my-schools-page">
       ${
         schools.length
-          ? `<p class="section-label">${schools.length > 1 ? "MAKTABLARIM" : "MAKTABIM"}</p>
+          ? `<p class="section-label">${schools.length > 1 ? "Maktablarim" : "Maktabim"}</p>
              <div class="home-list" style="margin-bottom:20px">${schools.map(card).join("")}</div>`
           : ""
       }
       ${roleCard(
         "school-register",
         "📝",
-        schools.length ? "YANGI MAKTAB OCHISH" : isTutor() ? "REPETITOR BO'LIB BOSHLASH" : "MAKTABNI RO'YXATDAN O'TKAZISH",
+        schools.length ? "Yangi maktab ochish" : isTutor() ? "Repetitor bo'lib boshlash" : "Maktabni ro'yxatdan o'tkazish",
         isTutor()
           ? "O'quvchilar, dars jadvali, davomat va to'lovlar bitta joyda"
           : schools.length ? "Yana bir maktabni ro'yxatdan o'tkazing" : "Maktabingizni platformada birinchi bo'lib oching"
@@ -9898,7 +9921,7 @@ async function renderJoinSchool({ onBack = renderPrivateSchoolStart, prefillCode
     </div>
     <input type="hidden" id="school-code-input" value="${escapeHtml(inviteCode)}" />
 
-    <p class="section-label" style="margin-top:18px">SIZNING PROFILINGIZ</p>
+    <p class="section-label" style="margin-top:18px">Sizning profilingiz</p>
     ${nameFields}
     ${phoneFieldHtml()}
 
@@ -10123,7 +10146,7 @@ async function refreshSchoolInBackground(tab) {
 function schoolTabHeader(title = "") {
   return `
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-folder" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-folder" style="margin:0" aria-label="Orqaga">←</button>
       ${title ? `<h2 style="margin:0;flex:1">${escapeHtml(title)}</h2>` : `<span style="flex:1"></span>`}
       <span class="page-brand">Chittak<img src="/img/chittak-icon.png" alt=""></span>
     </div>`;
@@ -10152,7 +10175,7 @@ function renderMySchool(school, { refresh = true } = {}) {
   showPage(`
     <div data-school-tab="school">
       <div class="page-header">
-        <button class="back-button" type="button" data-action="back-folder" style="margin:0">←</button>
+        <button class="back-button" type="button" data-action="back-folder" style="margin:0" aria-label="Orqaga">←</button>
         <div class="page-title-stack">
           <small>${schoolRoleLabel(school)} · ${escapeHtml((isTutor() && LESSON_FORMATS[school.lesson_format]) || school.district)}</small>
           <h2>${escapeHtml(school.name)}${schoolNameBadgeHtml(school)}</h2>
@@ -10198,12 +10221,12 @@ function renderMySchool(school, { refresh = true } = {}) {
              </div>`
       }
 
-      <p class="section-label" style="margin-top:22px">TEZKOR AMALLAR</p>
+      <p class="section-label" style="margin-top:22px">Tezkor amallar</p>
       <div class="quick-actions" id="school-quick-actions">${schoolQuickActionsHtml(school, schoolOverviewCache)}</div>
 
       <div id="school-attention">${schoolAttentionHtml(school, schoolOverviewCache)}</div>
 
-      <p class="section-label" style="margin-top:22px">BO'LIMLAR</p>
+      <p class="section-label" style="margin-top:22px">Bo'limlar</p>
       <div class="school-tiles">
         ${isSoloTutor(school)
           ? schoolMenuItem("classes-all", svgIcon("users"), "Guruhlarim", '<i class="menu-count" data-count="all">…</i>')
@@ -11424,7 +11447,7 @@ async function openSalarySheet(userId, month, onSaved) {
     }
     ${
       info.payments.length
-        ? `<p class="section-label" style="margin-top:16px">OXIRGI TO'LOVLAR</p>
+        ? `<p class="section-label" style="margin-top:16px">Oxirgi to'lovlar</p>
            ${info.payments
              .slice(0, 6)
              .map(
@@ -11502,7 +11525,7 @@ function openSalaryRuleSheet(info, month, onSaved) {
     <p class="cm-hint">Undan oldingi oylar eski maosh bilan hisoblanadi.</p>
     ${
       info.history.length
-        ? `<p class="section-label" style="margin-top:14px">MAOSH TARIXI</p>
+        ? `<p class="section-label" style="margin-top:14px">Maosh tarixi</p>
            ${info.history
              .map(
                (row) => `<div class="ledger-line"><span class="ledger-line-main"><b>${escapeHtml(row.label)}</b></span><b class="ledger-line-amount">${
@@ -11962,37 +11985,54 @@ function savedPupilSchool() {
   }
 }
 
+const PUPIL_SEARCH_HINT = `<p class="subtitle">Kamida 2 ta harf yozing, maktablar shu yerda chiqadi.</p>`;
+
 function renderPupilLogin(errorText = "") {
   let school = savedPupilSchool();
   const draw = () => {
     showPage(`
       <div class="page-header">
-        <button class="back-button" type="button" data-action="pupil-back" style="margin:0">←</button>
-        <h2 style="margin:0;flex:1">🎒 Maktab o'quvchisi</h2>
+        <button class="back-button" type="button" data-action="pupil-back" style="margin:0" aria-label="Orqaga">←</button>
+        <h2 style="margin:0;flex:1">O'quvchi kabineti</h2>
       </div>
-      <p class="subtitle" style="margin-top:0">Maktabingizni toping va maktab bergan <b>login</b> hamda <b>parol</b> bilan kiring.
-        Ularni sinf rahbaringiz (kurator) beradi.</p>
-      ${
-        school
-          ? `<div class="card pupil-school-card" style="cursor:default">
-               <div class="card-icon">🏫</div>
-               <div class="card-body">
-                 <h3 style="margin:0">${escapeHtml(school.name)}${school.verified ? VERIFIED_BADGE : ""}</h3>
-                 <p style="margin:2px 0 0">${escapeHtml(school.district)}, ${escapeHtml(school.region)}</p>
-               </div>
-               <button type="button" class="link-button" id="pupil-change-school">O'zgartirish</button>
-             </div>
-             <form id="pupil-login-form" style="display:grid;gap:10px;margin-top:12px">
-               <input class="input" id="pupil-login" inputmode="numeric" autocomplete="username" placeholder="Login (masalan: 1034)" required />
-               ${passwordField('id="pupil-password" autocomplete="current-password" placeholder="Parol" required')}
-               <button class="btn" type="submit" style="margin:0">Kirish</button>
-             </form>`
-          : `<input class="input is-search" id="pupil-school-search" type="search" autocomplete="off" enterkeyhint="search"
-                    placeholder="Maktab nomi yoki tumani" />
-             <div id="pupil-school-results" class="pupil-school-results"></div>`
-      }
-      <p class="subtitle" id="pupil-login-status" style="text-align:center;margin-top:12px;color:#dc2626">${escapeHtml(errorText)}</p>
-      <p class="subtitle" style="text-align:center;margin-top:8px;font-size:13px">Parolni unutdingizmi? Kuratoringiz yangisini beradi.</p>
+      <div class="pupil-enter">
+        <section class="pupil-enter-about">
+          <p class="pupil-enter-title">Darslar, vazifalar va natijalar bitta joyda</p>
+          <ul>
+            <li><span>📅</span>Bugungi va ertangi dars jadvali</li>
+            <li><span>📚</span>Uy vazifalari va muddatlari</li>
+            <li><span>📊</span>Test natijalari va sinfdagi o'rin</li>
+            <li><span>📋</span>Davomat</li>
+          </ul>
+        </section>
+        <section class="pupil-enter-card">
+          ${
+            school
+              ? `<h3>Login va parolni kiriting</h3>
+                 <div class="pupil-enter-school">
+                   <span aria-hidden="true">🏫</span>
+                   <div><b>${escapeHtml(school.name)}${school.verified ? VERIFIED_BADGE : ""}</b>
+                     <small>${escapeHtml(school.district)}, ${escapeHtml(school.region)}</small></div>
+                   <button type="button" class="link-button" id="pupil-change-school">O'zgartirish</button>
+                 </div>
+                 <form id="pupil-login-form">
+                   <label class="field-label" for="pupil-login">Login</label>
+                   <input class="input" id="pupil-login" inputmode="numeric" autocomplete="username" placeholder="Masalan: 1034" required />
+                   <label class="field-label" for="pupil-password">Parol</label>
+                   ${passwordField('id="pupil-password" autocomplete="current-password" required')}
+                   <p id="pupil-login-status" role="alert">${escapeHtml(errorText)}</p>
+                   <button class="btn" type="submit">Kirish</button>
+                 </form>`
+              : `<h3>Maktabingizni toping</h3>
+                 <label class="field-label" for="pupil-school-search">Maktab nomi yoki tumani</label>
+                 <input class="input is-search" id="pupil-school-search" type="search" autocomplete="off" enterkeyhint="search"
+                        placeholder="Masalan: Chilonzor" />
+                 <div id="pupil-school-results" class="pupil-school-results" aria-live="polite">${PUPIL_SEARCH_HINT}</div>
+                 <p id="pupil-login-status" role="alert">${escapeHtml(errorText)}</p>`
+          }
+          <p class="subtitle pupil-enter-help">Login va parolni sinf rahbaringiz (kurator) beradi. Parolni unutsangiz, yangisini ham undan so'rang.</p>
+        </section>
+      </div>
     `, { exitRoot: pupilIsRoot() });
 
     document.querySelector('[data-action="pupil-back"]').addEventListener(
@@ -12023,7 +12063,7 @@ function renderPupilLogin(errorText = "") {
           const results = document.getElementById("pupil-school-results");
           const query = search.value.trim();
           if (query.length < 2) {
-            results.innerHTML = "";
+            results.innerHTML = PUPIL_SEARCH_HINT;
             return;
           }
           let schools = [];
@@ -12114,10 +12154,10 @@ async function renderPupilSettings(login = "", name = "") {
     : `<small>${current.failed ? "Yuklanmadi — sahifani qayta oching" : "Ko'rsatib bo'lmaydi: kuratoringizdan yangi parol so'rang"}</small>`;
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="pupil-settings-back" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="pupil-settings-back" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">⚙️ Sozlamalar</h2>
     </div>
-    <p class="section-label" style="margin:0 0 6px">KIRISH MA'LUMOTLARIM</p>
+    <p class="section-label" style="margin:0 0 6px">Kirish ma'lumotlarim</p>
     <div class="panel pupil-login-card">
       <div><span>Login</span><b class="pupil-login-value">${escapeHtml(current.login)}</b></div>
       <div><span>Parol</span>${passwordHtml}</div>
@@ -12203,7 +12243,7 @@ function renderPupilTelegram(data) {
   const roleLabel = (role) => (role === "parent" ? "ota-ona" : "o'quvchi");
   root.innerHTML = `
     <div class="row-between" style="margin:0 2px 8px">
-      <p class="section-label" style="margin:0">TELEGRAM ESLATMALARI</p>
+      <p class="section-label" style="margin:0">Telegram eslatmalari</p>
       <span class="subj-chip ${linked ? "is-ok" : "is-soon"}">${linked ? `${data.links.length} ta ulangan` : "ulanmagan"}</span>
     </div>
     <div class="tg-card">
@@ -12468,7 +12508,7 @@ async function renderPupilHome() {
          ${
            upNext
              ? `<button type="button" class="subj-next subj-c${upNextSubject ? upNextSubject.color : 0}" data-pupil-assignment="${upNext.id}">
-                  <span class="subj-next-kicker">KEYINGI QADAM</span>
+                  <span class="subj-next-kicker">Keyingi qadam</span>
                   <span class="subj-next-row">
                     <span class="subj-task-icon kind-${escapeHtml(upNext.kind)}">${assignmentKindOf(upNext.kind).icon}</span>
                     <span class="subj-task-text">
@@ -12490,7 +12530,7 @@ async function renderPupilHome() {
     const lessonDay = (todayIndex + lessonOffset) % 7;
     const lessonSlots = me.schedule.filter((slot) => slot.weekday === lessonDay);
     return `<p class="section-label" style="margin:16px 2px 8px">${
-         lessonOffset === 1 ? "ERTANGI DARSLAR" : `${escapeHtml(String(lessonSlots[0].weekday_label || WEEKDAY_NAMES[lessonDay]).toUpperCase())} DARSLARI`
+         lessonOffset === 1 ? "Ertangi darslar" : `${escapeHtml(String(lessonSlots[0].weekday_label || WEEKDAY_NAMES[lessonDay]))} darslari`
        }</p>
        <div class="subj-lessons">
          ${lessonSlots
@@ -12596,7 +12636,7 @@ async function renderPupilHome() {
       return { kind, total: items.length, done: kindDone.length, avg: avgOf(kindDone.filter((item) => pct(item) !== null)) };
     }).filter((row) => row.total);
     const kindsHtml = kinds.length > 1 || (kinds.length === 1 && kinds[0].avg !== null)
-      ? `<p class="section-label" style="margin:18px 2px 8px">TURLAR BO'YICHA</p>
+      ? `<p class="section-label" style="margin:18px 2px 8px">Turlar bo'yicha</p>
          <div class="subj-results">
            ${kinds
              .map(
@@ -12625,7 +12665,7 @@ async function renderPupilHome() {
     }
     const trendHtml = timeline.length >= 2
       ? `<div class="row-between" style="margin:18px 2px 8px">
-           <p class="section-label" style="margin:0">DINAMIKA (OXIRGI ${timeline.length} TA)</p>
+           <p class="section-label" style="margin:0">Dinamika (oxirgi ${timeline.length} TA)</p>
            ${trendNote}
          </div>
          <div class="subj-spark" role="img" aria-label="Oxirgi topshiriqlar ballari">
@@ -12682,12 +12722,12 @@ async function renderPupilHome() {
     const filter = ["todo", "done", "stats"].includes(pupilSubjectFilter) ? pupilSubjectFilter : "todo";
     const byDue = (test) => pending.filter((item) => test(item.due_on ? daysUntil(item.due_on) : null));
     const pendingGroups = [
-      taskGroupHtml("MUDDATI O'TGAN", byDue((days) => days !== null && days < 0)),
+      taskGroupHtml("Muddati o'tgan", byDue((days) => days !== null && days < 0)),
       taskGroupHtml("7 KUN ICHIDA", byDue((days) => days !== null && days >= 0 && days <= 7)),
-      taskGroupHtml("KEYINROQ", byDue((days) => days !== null && days > 7)),
-      taskGroupHtml("MUDDATSIZ", byDue((days) => days === null)),
+      taskGroupHtml("Keyinroq", byDue((days) => days !== null && days > 7)),
+      taskGroupHtml("Muddatsiz", byDue((days) => days === null)),
     ].join("");
-    const doneGroup = taskGroupHtml("BAJARILGAN", done);
+    const doneGroup = taskGroupHtml("Bajarilgan", done);
     const emptyText = {
       todo: done.length ? "Barcha topshiriqlar bajarilgan — barakalla! 🎉" : "Bu fandan hozircha topshiriq yo'q.",
       done: "Hali bajarilgan topshiriq yo'q.",
@@ -12742,7 +12782,7 @@ async function renderPupilHome() {
        ${
          subjectList.length > 1
            ? `<div class="row-between" style="margin:16px 2px 8px">
-                <p class="section-label" style="margin:0">MENING FANLARIM (${subjectList.length})</p>
+                <p class="section-label" style="margin:0">Mening fanlarim (${subjectList.length})</p>
               </div>
               <div class="subj-grid">${subjectList.map(subjectTileHtml).join("")}</div>`
            : ""
@@ -12818,7 +12858,7 @@ async function renderPupilHome() {
   };
   const scheduleBlockHtml = me.schedule.length
     ? `<div class="row-between" style="margin:0 2px 8px">
-         <p class="section-label" style="margin:0">DARS JADVALI</p>
+         <p class="section-label" style="margin:0">Dars jadvali</p>
          <small class="subtitle" style="margin:0">haftasiga ${me.schedule.length} ta dars</small>
        </div>
        <div class="info-days">
@@ -12832,7 +12872,7 @@ async function renderPupilHome() {
            .join("")}
        </div>
        <div id="info-schedule">${scheduleBodyHtml()}</div>`
-    : `<p class="section-label" style="margin:0 2px 8px">DARS JADVALI</p><p class="subj-none" style="margin-top:0">Dars jadvali hali tuzilmagan.</p>`;
+    : `<p class="section-label" style="margin:0 2px 8px">Dars jadvali</p><p class="subj-none" style="margin-top:0">Dars jadvali hali tuzilmagan.</p>`;
 
   // 3) Maktabim
   const dorm = me.dorm;
@@ -12847,10 +12887,10 @@ async function renderPupilHome() {
   const payTile = !pay
     ? ""
     : !pay.monthly_fee
-      ? infoTile("💳", "TO'LOV", "Belgilanmagan", "Oylik to'lov hali kiritilmagan")
+      ? infoTile("💳", "To'lov", "Belgilanmagan", "Oylik to'lov hali kiritilmagan")
       : infoTile(
           "💳",
-          "TO'LOV",
+          "To'lov",
           pay.total_debt > 0 ? `Qarz: ${money(pay.total_debt)}` : "Qarzi yo'q ✅",
           [
             pay.debt_months > 1 ? `${pay.debt_months} oy to'lanmagan` : "",
@@ -12874,7 +12914,7 @@ async function renderPupilHome() {
   const gradeCell = (value) => (value ? `<b class="qg-cell g${value}">${value}</b>` : `<span class="qg-cell">—</span>`);
   const quarterHtml = quarter?.rows?.length
     ? `
-    <p class="section-label" style="margin:18px 2px 8px">CHORAK BAHOLARI · ${escapeHtml(quarter.label)}</p>
+    <p class="section-label" style="margin:18px 2px 8px">Chorak baholari · ${escapeHtml(quarter.label)}</p>
     <div class="panel qg-table">
       <div class="qg-table-row is-head"><span>Fan</span><span>I</span><span>II</span><span>III</span><span>IV</span><span>Yil</span></div>
       ${quarter.rows
@@ -12890,13 +12930,13 @@ async function renderPupilHome() {
     </div>`
     : "";
   const schoolHtml = `${quarterHtml}
-    <p class="section-label" style="margin:18px 2px 8px">MAKTABIM${me.school_name ? ` · ${escapeHtml(me.school_name).toUpperCase()}` : ""}</p>
+    <p class="section-label" style="margin:18px 2px 8px">Maktabim${me.school_name ? ` · ${escapeHtml(me.school_name)}` : ""}</p>
     <div class="info-tiles">
       ${infoTile("📚", "SINF", escapeHtml(me.class_name), me.curator ? `Kurator: ${escapeHtml(me.curator)}` : "Kurator tayinlanmagan")}
-      ${me.status ? infoTile(me.status.icon || "🏫", "HOLATIM", escapeHtml(me.status.label), [me.status.until ? `${plainDate(me.status.until)} gacha` : "", me.status.note ? escapeHtml(me.status.note) : ""].filter(Boolean).join(" · ")) : ""}
+      ${me.status ? infoTile(me.status.icon || "🏫", "Holatim", escapeHtml(me.status.label), [me.status.until ? `${plainDate(me.status.until)} gacha` : "", me.status.note ? escapeHtml(me.status.note) : ""].filter(Boolean).join(" · ")) : ""}
       ${infoTile(
         "🛏",
-        "YOTOQXONA",
+        "Yotoqxona",
         dorm ? `${dorm.building ? `${escapeHtml(dorm.building)} · ` : ""}${escapeHtml(dorm.room)}-xona` : "Yotoqxonada emas",
         dorm
           ? [dorm.floor !== null && dorm.floor !== undefined ? `${dorm.floor}-qavat` : "", dorm.warden ? `Tarbiyachi: ${escapeHtml(dorm.warden)}` : "Tarbiyachi tayinlanmagan"].filter(Boolean).join(" · ")
@@ -12906,7 +12946,7 @@ async function renderPupilHome() {
 
   // 💳 To'lov — alohida tab (fan guruhida to'lov ma'lumoti yo'q — tab ham chiqmaydi)
   const paymentsHtml = `
-    <p class="section-label" style="margin:0 2px 8px">O'QISH TO'LOVI</p>
+    <p class="section-label" style="margin:0 2px 8px">O'qish to'lovi</p>
     ${payTile}
     ${
       pay?.online?.length && pay.total_debt > 0
@@ -12927,7 +12967,7 @@ async function renderPupilHome() {
   const filled = personalRows.filter((row) => row[2]).length;
   const personalHtml = `
     <div class="row-between" style="margin:18px 2px 8px">
-      <p class="section-label" style="margin:0">SHAXSIY MA'LUMOTLAR</p>
+      <p class="section-label" style="margin:0">Shaxsiy ma'lumotlar</p>
       <span class="subj-chip ${filled === personalRows.length ? "is-ok" : "is-soon"}">${filled}/${personalRows.length} to'ldirilgan</span>
     </div>
     <div class="res-list">
@@ -12980,7 +13020,7 @@ async function renderPupilHome() {
       <div class="res-hero-top">
         <span class="res-medal">${rating.rank ? medal : "📊"}</span>
         <div style="min-width:0">
-          <small>SINFDAGI O'RNIM</small>
+          <small>Sinfdagi o'rnim</small>
           <h3>${rating.rank ? `${rating.rank}-o'rin <span>/ ${rating.class_size}</span>` : "Hali reyting yo'q"}</h3>
           ${
             delta !== null
@@ -13031,7 +13071,7 @@ async function renderPupilHome() {
     `<b>${escapeHtml(item.title)}</b><span>${plainDate(item.date)}${item.subject ? ` · ${escapeHtml(item.subject)}` : ""}</span><b class="res-pct ${resultLevel(item.percent)}">${Math.round(item.percent)}%</b>`;
   const chartHtml =
     chartPoints.length >= 2
-      ? `<p class="section-label" style="margin:18px 2px 8px">O'SISH DINAMIKASI · OXIRGI ${chartPoints.length} TA TEST (%)</p>
+      ? `<p class="section-label" style="margin:18px 2px 8px">O'sish dinamikasi · oxirgi ${chartPoints.length} TA TEST (%)</p>
          <div class="res-chart">
            <svg viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="none" role="img"
                 aria-label="Oxirgi ${chartPoints.length} ta test foizi: ${chartPoints.map((item) => Math.round(item.percent)).join(", ")}">
@@ -13065,7 +13105,7 @@ async function renderPupilHome() {
     .sort((a, b) => b.avg - a.avg);
   const subjectsHtml =
     subjectStats.length >= 2
-      ? `<p class="section-label" style="margin:18px 2px 8px">FANLAR BO'YICHA O'RTACHA (%)</p>
+      ? `<p class="section-label" style="margin:18px 2px 8px">Fanlar bo'yicha o'rtacha (%)</p>
          <div class="res-subjects">
            ${subjectStats
              .map((item, index) => {
@@ -13117,7 +13157,7 @@ async function renderPupilHome() {
     return months
       .map(({ key, items: monthItems }) => {
         const [year, month] = key.split("-");
-        return `<p class="section-label" style="margin:14px 2px 6px">${FEE_MONTH_NAMES[Number(month) - 1].toUpperCase()} ${year} (${monthItems.length})</p>
+        return `<p class="section-label" style="margin:14px 2px 6px">${FEE_MONTH_NAMES[Number(month) - 1]} ${year} (${monthItems.length})</p>
                 <div class="res-list">${monthItems.map(resultRowHtml).join("")}</div>`;
       })
       .join("");
@@ -13127,7 +13167,7 @@ async function renderPupilHome() {
     ${tilesHtml}
     ${chartHtml}
     ${subjectsHtml}
-    <p class="section-label" style="margin:18px 2px 8px">BARCHA NATIJALAR (${me.results.length})</p>
+    <p class="section-label" style="margin:18px 2px 8px">Barcha natijalar (${me.results.length})</p>
     ${
       resultSubjects.length >= 2
         ? `<div class="res-filter">
@@ -13250,7 +13290,7 @@ async function renderPupilHome() {
       </div>
       ${
         dayItems.length
-          ? `<p class="section-label" style="margin:12px 2px 6px">${escapeHtml(longDay(pupilAttDay)).toUpperCase()} · ${dayItems.length} TA DARS</p>
+          ? `<p class="section-label" style="margin:12px 2px 6px">${escapeHtml(longDay(pupilAttDay))}, ${dayItems.length} ta dars</p>
              <div class="res-list">
                ${dayItems
                  .slice()
@@ -13276,7 +13316,7 @@ async function renderPupilHome() {
     .sort((a, b) => a.rate - b.rate);
   const attSubjectsHtml =
     attSubjects.length >= 2
-      ? `<p class="section-label" style="margin:18px 2px 8px">FANLAR BO'YICHA DAVOMAT (%)</p>
+      ? `<p class="section-label" style="margin:18px 2px 8px">Fanlar bo'yicha davomat (%)</p>
          <div class="res-subjects">
            ${attSubjects
              .map(
@@ -13296,7 +13336,7 @@ async function renderPupilHome() {
 
   const attendancePanelHtml = `
     ${attSummaryHtml}
-    ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">OYLIK TAQVIM</p><div id="att-calendar">${calendarHtml()}</div>` : ""}
+    ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">Oylik taqvim</p><div id="att-calendar">${calendarHtml()}</div>` : ""}
     ${attSubjectsHtml}`;
 
   // 🪪 Bosh karta: salomlashuv, ID / maktab / holat, bugungi dars va 4 ta bosiladigan ko'rsatkich (bosilsa — o'sha tab).
@@ -13354,7 +13394,7 @@ async function renderPupilHome() {
              <button class="icon-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar">⚙️</button>
            </div>`
         : `<div class="page-header">
-             <button class="back-button" type="button" data-action="pupil-back" style="margin:0">←</button>
+             <button class="back-button" type="button" data-action="pupil-back" style="margin:0" aria-label="Orqaga">←</button>
              <h2 style="margin:0;flex:1">Kabinetim</h2>
              <button class="icon-button" type="button" id="pupil-settings" aria-label="Sozlamalar" title="Sozlamalar">⚙️</button>
            </div>`
@@ -13654,9 +13694,9 @@ async function renderPupilAssignment(assignmentId, mode = "") {
   if (kind.manual) {
     mainHtml = `
       ${data.media ? `<div style="margin-top:16px">${assignmentMediaHtml(data.media)}</div>` : ""}
-      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">${data.kind === "essay" ? "MAVZU" : "VAZIFA"}</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
+      ${data.body ? `<p class="section-label" style="margin:16px 2px 8px">${data.kind === "essay" ? "Mavzu" : "Vazifa"}</p><div class="asg-text">${escapeHtml(data.body)}</div>` : ""}
       <div class="row-between" style="margin:16px 2px 8px">
-        <p class="section-label" style="margin:0">JAVOBINGIZ</p>
+        <p class="section-label" style="margin:0">Javobingiz</p>
         <small class="subtitle" style="margin:0" id="task-count"></small>
       </div>
       <textarea class="input asg-answer" id="task-answer" rows="7" maxlength="5000" placeholder="Javobingizni shu yerga yozing…" ${graded ? "disabled" : ""}>${escapeHtml(mine?.text || "")}</textarea>
@@ -13686,16 +13726,16 @@ async function renderPupilAssignment(assignmentId, mode = "") {
         data.body
           ? data.kind === "reading"
             ? `<div class="row-between" style="margin:16px 2px 8px">
-                 <p class="section-label" style="margin:0">MATN</p>
+                 <p class="section-label" style="margin:0">Matn</p>
                  ${translates ? `<small class="subtitle" style="margin:0">👆 so'zga bosing — tarjimasi</small>` : ""}
                </div>
                <div class="asg-text" id="reading-text">${translates ? readingTextHtml(data.body) : escapeHtml(data.body)}</div>`
-            : `<p class="section-label" style="margin:16px 2px 8px">IZOH</p><div class="asg-text">${escapeHtml(data.body)}</div>`
+            : `<p class="section-label" style="margin:16px 2px 8px">Izoh</p><div class="asg-text">${escapeHtml(data.body)}</div>`
           : ""
       }
       ${
         data.questions.length
-          ? `<p class="section-label" style="margin:18px 2px 8px">${isOrder ? "HAR BIRIGA TARTIB RAQAMINI TANLANG" : `${data.kind === "truefalse" ? "FIKRLAR" : "SAVOLLAR"} (${data.questions.length})`}${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
+          ? `<p class="section-label" style="margin:18px 2px 8px">${isOrder ? "Har biriga tartib raqamini tanlang" : `${data.kind === "truefalse" ? "Fikrlar" : "Savollar"} (${data.questions.length})`}${marks.length ? " · OLDINGI URINISH BELGILANGAN" : ""}</p>${questionsHtml}`
           : ""
       }
       ${barHtml(data.questions.length ? (mine ? "🔁 Qayta topshirish" : "📤 Topshirish") : { test: "✅ Bajardim", reading: "✅ O'qidim", listening: "✅ Tingladim" }[data.kind] || "✅ Ko'rdim")}`;
@@ -13703,7 +13743,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="assignment-back" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="assignment-back" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(kind.label)}</h2>
       ${translates ? `<button class="back-button" type="button" id="open-word-bank" aria-label="So'z bankim" title="So'z bankim" style="margin:0">📚</button>` : ""}
     </div>
@@ -14022,7 +14062,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
     if (marks.length) {
       area.insertAdjacentHTML(
         "afterbegin",
-        `<p class="section-label" style="margin:0 2px 8px">OLDINGI URINISH · ${marks.filter(Boolean).length}/${words.length} TO'G'RI</p>
+        `<p class="section-label" style="margin:0 2px 8px">Oldingi urinish · ${marks.filter(Boolean).length}/${words.length} TO'G'RI</p>
          <div class="res-list" style="margin-bottom:16px">${words
            .map(
              (word, index) => `
@@ -14034,7 +14074,7 @@ async function renderPupilAssignment(assignmentId, mode = "") {
                </div>`
            )
            .join("")}</div>
-         <p class="section-label" style="margin:0 2px">YANA BIR BOR URINISH</p>`
+         <p class="section-label" style="margin:0 2px">Yana bir bor urinish</p>`
       );
     }
   };
@@ -14144,7 +14184,7 @@ async function openWordSheet(rawWord, { assignmentId = null, token = null, onBan
       </div>
       <p class="wb-translation">${escapeHtml(data.translation || "—")}</p>
       ${data.alternatives?.length ? `<p class="wb-alts">Boshqa ma'nolari: ${data.alternatives.map(escapeHtml).join(", ")}</p>` : ""}
-      <p class="section-label" style="margin:14px 2px 6px">INGLIZCHA IZOHI</p>
+      <p class="section-label" style="margin:14px 2px 6px">Inglizcha izohi</p>
       ${wordDefinitionsHtml(data.definitions, 4)}
       ${
         data.saved_id
@@ -14191,7 +14231,7 @@ async function renderPupilWordBank({ back = null, mode = wordBankMode } = {}) {
   const learning = words.length - data.learned;
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" id="wb-back" style="margin:0">←</button>
+      <button class="back-button" type="button" id="wb-back" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">So'z bankim</h2>
     </div>
     <div class="wb-stats">
@@ -14490,7 +14530,7 @@ async function renderPupilLogins(schoolClass) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-pupil-logins" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-pupil-logins" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Login va parollar</h2>
     </div>
     <p class="subtitle" style="margin:0 0 4px"><b>${escapeHtml(data.class_name)}</b> · ${data.students.length} o'quvchi, ${entered} tasi kirgan</p>
@@ -14608,12 +14648,12 @@ async function renderDorm() {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-school-home" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-school-home" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Yotoqxona</h2>
     </div>
     ${dormStatsHtml(totals)}
     ${dorm.rooms.length ? `<button class="btn btn-ghost" id="dorm-share" style="margin-top:12px">📤 Hisobotni yuborish (rasm, matn, PDF)</button>` : ""}
-    <p class="section-label" style="margin-top:18px">BINOLAR</p>
+    <p class="section-label" style="margin-top:18px">Binolar</p>
     ${
       dorm.buildings.length
         ? dorm.buildings.map(buildingCard).join("")
@@ -14672,7 +14712,7 @@ async function renderDormBuilding(buildingId) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-dorm" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-dorm" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(building.name)}</h2>
       ${manage ? `<button type="button" class="icon-button" id="dorm-building-settings" aria-label="Bino sozlamalari">⚙️</button>` : ""}
     </div>
@@ -14689,7 +14729,7 @@ async function renderDormBuilding(buildingId) {
             .sort(([a], [b]) => (a === "none" ? 1 : b === "none" ? -1 : a - b))
             .map(
               ([floor, list]) => `
-                <p class="section-label" style="margin-top:18px">${floor === "none" ? "QAVAT KO'RSATILMAGAN" : `${floor}-QAVAT`}</p>
+                <p class="section-label" style="margin-top:18px">${floor === "none" ? "Qavat ko'rsatilmagan" : `${floor}-qavat`}</p>
                 ${list.map(roomCard).join("")}`
             )
             .join("")
@@ -14756,7 +14796,7 @@ async function renderDormRoom(roomId) {
   const manage = room.can_manage;
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-dorm" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-dorm" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(dormRoomTitle(room))}</h2>
       ${manage ? `<button type="button" class="icon-button" id="dorm-room-settings" aria-label="Xona sozlamalari">⚙️</button>` : ""}
     </div>
@@ -14769,7 +14809,7 @@ async function renderDormRoom(roomId) {
            ${room.today ? dormCountsHtml(room.today) : ""}`
         : ""
     }
-    <p class="section-label" style="margin-top:16px">O'QUVCHILAR</p>
+    <p class="section-label" style="margin-top:16px">O'quvchilar</p>
     ${
       room.residents.length
         ? `<div class="panel pick-list">${room.residents
@@ -14790,7 +14830,7 @@ async function renderDormRoom(roomId) {
     }
     ${
       room.checks.length
-        ? `<p class="section-label" style="margin-top:18px">OXIRGI YO'QLAMALAR</p>
+        ? `<p class="section-label" style="margin-top:18px">Oxirgi yo'qlamalar</p>
            <div class="panel pick-list">${room.checks
              .map(
                (check) => `
@@ -15359,7 +15399,7 @@ function schoolAttentionHtml(school, overview) {
       </div>`;
   }
   return `
-    <p class="section-label" style="margin-top:22px">DIQQAT TALAB QILADI</p>
+    <p class="section-label" style="margin-top:22px">Diqqat talab qiladi</p>
     <div class="attention-list">
       ${items
         .map(
@@ -15401,7 +15441,7 @@ function schoolChartHtml(overview) {
     })
     .join("");
   return `
-    <p class="section-label" style="margin-top:22px">TEST NATIJALARI</p>
+    <p class="section-label" style="margin-top:22px">Test natijalari</p>
     <div class="panel school-chart">
       <div class="school-chart-head">
         <div><b>${Math.round(last.average)}%</b><small>o'rtacha natija · ${escapeHtml(last.label)}</small></div>
@@ -15555,7 +15595,7 @@ function feeMonthFieldHtml(id) {
 function feeHistoryHtml(history, fallbackLabel = "umumiy summa") {
   if (!history?.length) return "";
   return `
-    <p class="section-label" style="margin-top:14px">NARXLAR TARIXI</p>
+    <p class="section-label" style="margin-top:14px">Narxlar tarixi</p>
     <div class="fee-history">
       ${history
         .map(
@@ -15634,14 +15674,14 @@ async function openCashboxSheet(onSaved) {
   const { sheet, close } = openSheet(`
     <h3 style="margin:0 0 6px">💳 Online to'lov — maktab kassasi</h3>
     <p class="subtitle" style="margin:0 0 12px">Pul to'g'ridan-to'g'ri maktabingiz hisobiga tushadi, Chittak orqali o'tmaydi. Payme Business va/yoki Click'da kassa oching, quyidagi manzillarni kassa sozlamasiga kiriting, so'ng kalitlarni shu yerga yozing.</p>
-    <p class="section-label">PAYME</p>
+    <p class="section-label">Payme</p>
     <label class="field-label" for="cb-payme-id">Merchant ID (kassa ID)</label>
     <input class="input" id="cb-payme-id" value="${escapeHtml(box.payme.merchant_id)}" autocomplete="off" />
     <label class="field-label" for="cb-payme-key">Kalit (key)</label>
     <input class="input" id="cb-payme-key" type="password" autocomplete="new-password" placeholder="${secretHint(box.payme.secret_set)}" />
     <label class="cashbox-check"><input type="checkbox" id="cb-payme-test"${box.payme.test ? " checked" : ""} /> Sinov rejimi (test kassa)</label>
     ${urlRow("Payme'ga beriladigan manzil (Endpoint URL)", box.payme.webhook)}
-    <p class="section-label" style="margin-top:16px">CLICK</p>
+    <p class="section-label" style="margin-top:16px">Click</p>
     <div class="two-buttons">
       <div><label class="field-label" for="cb-click-service">Service ID</label><input class="input" id="cb-click-service" inputmode="numeric" value="${escapeHtml(box.click.service_id)}" /></div>
       <div><label class="field-label" for="cb-click-merchant">Merchant ID</label><input class="input" id="cb-click-merchant" inputmode="numeric" value="${escapeHtml(box.click.merchant_id)}" /></div>
@@ -15906,7 +15946,7 @@ async function renderPaymentsSummary(month = null) {
              </button>`
           : ""
       }
-      <p class="section-label">SINFLAR BO'YICHA</p>
+      <p class="section-label">Sinflar bo'yicha</p>
       <div class="student-list">${rows}</div>
     </div>
   `);
@@ -15976,7 +16016,7 @@ async function renderClassPayments(classId, month = null) {
                <button type="button" class="tab" data-pay-filter="debt">Qarzdor · ${info.totals.debtors}</button>
                <button type="button" class="tab" data-pay-filter="paid">To'lagan</button>
              </div>`
-          : `<p class="section-label">O'QUVCHILAR</p>`
+          : `<p class="section-label">O'quvchilar</p>`
       }
       <div class="student-list">${rows}</div>
     </div>
@@ -16104,9 +16144,9 @@ async function renderStudentPayments(classId, studentId, backMonth = null) {
                .join("")}`
           : ""
       }
-      <p class="section-label" style="margin-top:18px">OYLAR</p>
+      <p class="section-label" style="margin-top:18px">Oylar</p>
       <div class="panel pay-months">${monthsHtml || `<p class="subtitle" style="margin:0">Hali hisoblangan oy yo'q.</p>`}</div>
-      <p class="section-label" style="margin-top:18px">TO'LOVLAR TARIXI</p>
+      <p class="section-label" style="margin-top:18px">To'lovlar tarixi</p>
       <div class="pay-history-list">${historyHtml}</div>
     </div>
   `);
@@ -16468,8 +16508,9 @@ function myLessonsHtml(overview, slots) {
       slots.length
         ? ""
         : `<p class="subtitle" style="margin:14px 2px 0">Jadvalda sizga dars biriktirilmagan. ${
-            isLeader(currentSchool) ? "Sinflar jadvali — «Sinflar» bo'limida." : "Uni rahbariyat yoki sinf kuratori tuzadi."
-          }</p>`
+            isLeader(currentSchool) ? "" : "Uni rahbariyat yoki sinf kuratori tuzadi."
+          }</p>
+          <button type="button" class="btn btn-ghost" data-schedule-view="classes" style="margin-top:12px">Sinflar jadvalini ochish</button>`
     }`;
 }
 
@@ -16490,7 +16531,7 @@ function schoolAnnouncementsHtml(overview) {
     .join("");
   return `
     <div class="section-row" style="margin:22px 0 10px">
-      <p class="section-label" style="margin:0">E'LONLAR</p>
+      <p class="section-label" style="margin:0">E'lonlar</p>
       ${overview.can?.announce ? `<button type="button" class="share-pill" data-school-menu="new-announcement">+ E'lon</button>` : ""}
     </div>
     ${cards || `<p class="subtitle" style="margin:0">Hali e'lon yo'q. Ota-onalar majlisi, tadbir yoki o'zgarish haqida yozing.</p>`}
@@ -16509,7 +16550,7 @@ function weekScheduleHtml(slots, { editable = false, addable = editable } = {}) 
     .filter((day) => day.slots.length || (addable && day.index < 6))
     .map(
       (day) => `
-        <p class="section-label" style="margin-top:16px">${day.name.toUpperCase()}${day.index === today ? " · BUGUN" : ""}</p>
+        <p class="section-label" style="margin-top:16px">${day.name}${day.index === today ? " (bugun)" : ""}</p>
         <div class="panel lesson-list">
           ${
             day.slots.length
@@ -16948,7 +16989,7 @@ function classGridParts(schedule) {
     ${planProgressHtml(schedule.plan)}
     ${
       offGrid.length
-        ? `<p class="section-label" style="margin-top:16px">QO'NG'IROQ VAQTIGA TUSHMAGAN DARSLAR</p>${weekScheduleHtml(offGrid, { editable, addable: false })}`
+        ? `<p class="section-label" style="margin-top:16px">Qo'ng'iroq vaqtiga tushmagan darslar</p>${weekScheduleHtml(offGrid, { editable, addable: false })}`
         : ""
     }`;
   return { html };
@@ -16959,7 +17000,7 @@ function planProgressHtml(plan) {
   const total = plan.reduce((sum, row) => sum + row.hours, 0);
   const done = plan.reduce((sum, row) => sum + Math.min(row.placed, row.hours), 0);
   return `
-    <p class="section-label" style="margin-top:16px">O'QUV REJA · ${done}/${total} SOAT JADVALDA</p>
+    <p class="section-label" style="margin-top:16px">O'quv reja · ${done}/${total} SOAT JADVALDA</p>
     <div class="tt-plan">
       ${plan
         .map((row) => {
@@ -17416,7 +17457,7 @@ function autoTimetableResultHtml(data) {
     .join("");
   const placedAll = !data.unplaced.length;
   return `
-    <p class="section-label" style="margin-top:16px">NATIJA</p>
+    <p class="section-label" style="margin-top:16px">Natija</p>
     <div class="tt-auto-summary ${placedAll ? "is-ok" : "is-warn"}">
       ${
         placedAll
@@ -17972,7 +18013,7 @@ async function fillClassCounts() {
 function schoolSubHeader(title) {
   return `
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-school-home" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-school-home" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(title)}</h2>
     </div>`;
 }
@@ -18094,7 +18135,7 @@ function renderStaffDetail(member) {
     ${
       member.is_me
         ? ""
-        : `<p class="section-label" style="margin-top:18px">BOG'LANISH</p>
+        : `<p class="section-label" style="margin-top:18px">Bog'lanish</p>
            <div class="contact-actions">
              ${showPrivate && member.phone ? `<a class="btn" href="tel:${escapeHtml(member.phone)}">📞 Qo'ng'iroq</a>` : ""}
              ${telegramLink ? `<button class="btn btn-ghost" id="staff-telegram">✈️ Telegram'da yozish</button>` : ""}
@@ -18264,7 +18305,7 @@ async function renderInviteJoin(token, info = null) {
       </div>
     </div>
 
-    <p class="section-label" style="margin-top:18px">SIZNING PROFILINGIZ</p>
+    <p class="section-label" style="margin-top:18px">Sizning profilingiz</p>
     ${nameFields}
     ${phoneFieldHtml()}
 
@@ -18376,7 +18417,7 @@ function renderSchoolProfile(school) {
 
       ${
         school.code
-          ? `<p class="section-label" style="margin-top:18px">MAKTAB KODI</p>
+          ? `<p class="section-label" style="margin-top:18px">Maktab kodi</p>
              <div class="card" style="cursor:default">
                <div class="card-body" style="width:100%">
                  ${copyCodeChip(school.code)}
@@ -19682,7 +19723,7 @@ async function adminSystemView() {
             va testga ruxsat ochiladi.
           </p>
 
-          <p class="section-label" style="margin-top:14px">PAYME ${paymentStateBadge(pay.payme.enabled)}</p>
+          <p class="section-label" style="margin-top:14px">Payme ${paymentStateBadge(pay.payme.enabled)}</p>
           <p class="subtitle" style="margin:0 0 10px">
             Merchant ID: <b>${pay.payme.merchant_id ? escapeHtml(pay.payme.merchant_id) : "—"}</b>
             · Kalit: <b>${pay.payme.secret_set ? "qo'yilgan" : "yo'q"}</b>
@@ -19721,7 +19762,7 @@ async function adminSystemView() {
           <input class="input" id="pay-payme-vat" inputmode="numeric" autocomplete="off"
                  value="${Number(pay.payme.vat_percent) || 0}" />
 
-          <p class="section-label" style="margin-top:16px">CLICK ${paymentStateBadge(pay.click.enabled)}</p>
+          <p class="section-label" style="margin-top:16px">Click ${paymentStateBadge(pay.click.enabled)}</p>
           <label class="field-label" for="pay-click-service">Service ID</label>
           <input class="input" id="pay-click-service" autocomplete="off" value="${escapeHtml(pay.click.service_id || "")}" />
           <label class="field-label" for="pay-click-merchant">Merchant ID</label>
@@ -20257,7 +20298,7 @@ function commissionCardHtml(info) {
              value="${escapeHtml(adminState.commissionQuery || "")}" style="margin:0" />
       <button class="btn btn-ghost" id="commission-search-btn" style="width:auto;margin:0">🔍</button>
     </div>
-    ${found ? `<p class="section-label">QIDIRUV NATIJASI</p>${found}<p class="section-label" style="margin-top:12px">FOIZI BOR / DAROMAD QILGANLAR</p>` : ""}
+    ${found ? `<p class="section-label">Qidiruv natijasi</p>${found}<p class="section-label" style="margin-top:12px">Foizi bor / daromad qilganlar</p>` : ""}
     ${authors}
   `;
 }
@@ -20794,7 +20835,7 @@ function drawAiAdvisor(data) {
       <div class="adv-hero-top">
         <span class="adv-hero-icon">${ROLE_ICONS.advisor}</span>
         <div>
-          <small>MILLIY SERTIFIKAT MEZONLARI</small>
+          <small>Milliy sertifikat mezonlari</small>
           <h2>Yozma ishni AI tekshiradi</h2>
         </div>
       </div>
@@ -20821,7 +20862,7 @@ function drawAiAdvisor(data) {
         <span class="adv-notice-icon">🔒</span>
         <p>${notice}</p>
       </div>` : `
-      <p class="section-label">NIMANI TEKSHIRAMIZ?</p>
+      <p class="section-label">Nimani tekshiramiz?</p>
       <div class="adv-modes" role="tablist">
         ${ADVISOR_MODES.map((item) => `
           <button type="button" role="tab" aria-selected="${item.id === currentMode().id}" class="adv-mode tone-${item.tone} ${item.id === currentMode().id ? "active" : ""}" data-mode="${item.id}">
@@ -20834,7 +20875,7 @@ function drawAiAdvisor(data) {
         ${ROLE_ICONS.advisor}<span>Tekshirish · ${data.checks ? "paketdan" : `${formatNumber(data.price)} so'm`}</span>
       </button>
       <p class="adv-balance">${forPupil ? "Bu AI taxmini — imtihondagi rasmiy baho farq qilishi mumkin." : "Bu AI taxmini — yakuniy bahoni o'qituvchi qo'yadi."}</p>`}
-    ${history ? `<p class="section-label">OLDINGI TEKSHIRUVLAR</p><div class="adv-history-list">${history}</div>` : ""}
+    ${history ? `<p class="section-label">Oldingi tekshiruvlar</p><div class="adv-history-list">${history}</div>` : ""}
   `);
 
   document.querySelector('[data-action="back"]').addEventListener("click", guarded(loadHome));
@@ -21101,7 +21142,7 @@ function renderAiReview(review) {
       <div class="adv-result-top">
         ${ring}
         <div class="adv-result-meta">
-          <small>${escapeHtml(review.subject).toUpperCase()}</small>
+          <small>${escapeHtml(review.subject)}</small>
           ${review.task ? `<b>${escapeHtml(review.task.slice(0, 120))}${review.task.length > 120 ? "…" : ""}</b>` : ""}
           ${chips.length ? `<div class="adv-hero-chips">${chips.map((chip) => `<span>${chip}</span>`).join("")}</div>` : ""}
         </div>
@@ -21109,7 +21150,7 @@ function renderAiReview(review) {
       <p>${escapeHtml(review.summary)}</p>
     </section>
     ${criteria.length ? `
-      <p class="section-label">MEZONLAR BO'YICHA</p>
+      <p class="section-label">Mezonlar bo'yicha</p>
       <div class="adv-criteria tone-${mode.tone}">
         ${criteria.map((item) => `
           <div class="adv-crit ${advisorTone(item.score, item.max)}">
@@ -21118,9 +21159,9 @@ function renderAiReview(review) {
             ${item.comment ? `<small>${escapeHtml(item.comment)}</small>` : ""}
           </div>`).join("")}
       </div>` : ""}
-    ${card("YUTUQLAR", "✅", review.strengths, "is-good")}
+    ${card("Yutuqlar", "✅", review.strengths, "is-good")}
     ${review.mistakes.length ? `
-      <p class="section-label">XATOLAR · ${review.mistakes.length}</p>
+      <p class="section-label">Xatolar · ${review.mistakes.length}</p>
       ${review.mistakes.map((item) => `
         <div class="adv-mistake">
           <div class="adv-fix">
@@ -21130,7 +21171,7 @@ function renderAiReview(review) {
           </div>
           <small>${escapeHtml(item.why)}</small>
         </div>`).join("")}` : ""}
-    ${card("MASLAHATLAR", "💡", review.advice, "is-tip")}
+    ${card("Maslahatlar", "💡", review.advice, "is-tip")}
     ${review.task ? `<details class="adv-work"><summary>Topshiriq</summary><p>${escapeHtml(review.task)}</p></details>` : ""}
     <details class="adv-work"><summary>Ish matni</summary><p>${escapeHtml(review.text)}</p></details>
     <p class="adv-balance">${!isTeacher || pupilMode ? "Bu faqat AI taxmini — imtihondagi rasmiy baho farq qilishi mumkin." : "Bu faqat AI taxmini — yakuniy bahoni o'qituvchi qo'yadi."}</p>
@@ -21197,7 +21238,7 @@ function studentResultsChartHtml(completed) {
   if (!known.length) {
     return `
       <section class="hero-card pupil-chart" id="student-results-chart">
-        <div class="pupil-chart-head"><div><small>NATIJALARIM</small><b>—</b></div></div>
+        <div class="pupil-chart-head"><div><small>Natijalarim</small><b>—</b></div></div>
         <p class="pupil-chart-empty">Hali natija yo'q. Test yopilgach foizingiz shu grafikda chiqadi.</p>
       </section>`;
   }
@@ -21235,7 +21276,7 @@ function studentResultsChartHtml(completed) {
   return `
     <section class="hero-card pupil-chart" id="student-results-chart">
       <div class="pupil-chart-head">
-        <div><small>O'RTACHA NATIJA · ${known.length} TA TEST</small><b>${average}%</b></div>
+        <div><small>O'rtacha natija, ${known.length} ta test</small><b>${average}%</b></div>
         ${trendHtml}
       </div>
       <svg class="pupil-chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Natijalar grafigi">
@@ -21266,7 +21307,7 @@ function drawStudentHome(me, attempts) {
           </div>`
       )
       .join("") ||
-    `<div class="card" style="cursor:default"><div class="card-body"><p>Hozircha sizga hech qanday test belgilanmagan.</p></div></div>`;
+    `<div class="card" style="cursor:default"><div class="card-body"><p>Hozircha sizga test belgilanmagan.</p><button type="button" class="btn" data-enter-code style="margin-top:12px">Test kodini kiritish</button></div></div>`;
 
   const completedRows =
     attempts.completed
@@ -21282,7 +21323,7 @@ function drawStudentHome(me, attempts) {
           </div>`
       )
       .join("") ||
-    `<div class="card" style="cursor:default"><div class="card-body"><p>Siz hali birorta ham testni tugatmagansiz.</p></div></div>`;
+    `<div class="card" style="cursor:default"><div class="card-body"><p>Siz hali birorta ham testni tugatmagansiz.</p><button type="button" class="btn" data-enter-code style="margin-top:12px">Test kodini kiritish</button></div></div>`;
 
   showPage(`
     ${pageHeader("Natijalarim")}
@@ -21296,6 +21337,7 @@ function drawStudentHome(me, attempts) {
   `);
 
   // Tab almashganda faqat ro'yxat almashadi (ma'lumot allaqachon yuklangan); tanlov eslab qolinadi
+  document.querySelectorAll("[data-enter-code]").forEach((button) => button.addEventListener("click", () => renderTestCodeSearch()));
   document.querySelectorAll("[data-home-tab]").forEach((button) =>
     button.addEventListener("click", () => {
       studentHomeTab = button.dataset.homeTab;
@@ -21370,7 +21412,7 @@ async function renderMyAttemptReview(attemptId) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" data-action="back">←</button>
+      <button class="back-button" data-action="back" aria-label="Orqaga">←</button>
       <div class="page-title-stack">
         <small>${escapeHtml(review.subject)}</small>
         <h2>Natijangiz</h2>
@@ -21416,7 +21458,7 @@ async function renderMyAttemptReview(attemptId) {
     ${
       sections.length
         ? `<div class="panel section-bars">
-             <p class="section-label" style="margin:0 0 10px">FANLAR BO'YICHA</p>
+             <p class="section-label" style="margin:0 0 10px">Fanlar bo'yicha</p>
              ${sections
                .map(
                  ([name, value]) => `
@@ -21430,7 +21472,7 @@ async function renderMyAttemptReview(attemptId) {
         : ""
     }
     <div class="row-between" style="margin:22px 2px 8px">
-      <p class="section-label" style="margin:0">JAVOBLARINGIZ</p>
+      <p class="section-label" style="margin:0">Javoblaringiz</p>
       ${wrongCount ? `<button type="button" class="share-pill" id="only-wrong-button">❌ Faqat xatolar (${wrongCount})</button>` : ""}
     </div>
     <div id="review-answers">${review.questions.map(rowHtml).join("")}</div>
@@ -21465,7 +21507,7 @@ async function renderResultCard(attemptId) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" data-action="back">←</button>
+      <button class="back-button" data-action="back" aria-label="Orqaga">←</button>
       <div class="page-title-stack">
         <small>Natija kartasi</small>
         <h2>Natijani ulashish</h2>
@@ -21533,7 +21575,7 @@ function renderEditName(me, onDone) {
   const currentLast = rest.join(" ");
 
   showPage(`
-    <button class="back-button" data-action="back">←</button>
+    <button class="back-button" data-action="back" aria-label="Orqaga">←</button>
     <h2>Ism-familiyani tahrirlash</h2>
     <input class="input" id="edit-first-name" placeholder="Ism" value="${escapeHtml(currentFirst || "")}" />
     <input class="input" id="edit-last-name" placeholder="Familiya" value="${escapeHtml(currentLast || "")}" />
@@ -21556,7 +21598,7 @@ function renderEditName(me, onDone) {
 
 function renderTestCodeSearch() {
   showPage(`
-    <button class="back-button" data-action="student-home">←</button>
+    <button class="back-button" data-action="student-home" aria-label="Orqaga">←</button>
     <h2>Test qidirish</h2>
     <input
       class="input"
@@ -21588,7 +21630,7 @@ function renderTestCodeSearch() {
   kod sarlavha yonida (bir bosishda nusxalanadi). Kodni o'zi kiritgan o'quvchi qidiruv sahifasida qoladi.
 */
 const TEST_PAGE_HTML = `
-  <button class="back-button" data-action="student-home">←</button>
+  <button class="back-button" data-action="student-home" aria-label="Orqaga">←</button>
   <div id="search-result"></div>
 `;
 
@@ -21640,9 +21682,9 @@ function renderTestFound(test) {
          <button class="btn btn-sun" id="open-bundle-button">To'plamni ko'rish — ${formatNumber(test.bundle.price)} so'm</button>`
       : "";
   const actionButton = blockedMessage
-    ? `<button class="btn btn-sun" disabled>▶️ TESTNI BOSHLASH</button>`
+    ? `<button class="btn btn-sun" disabled>▶️ Testni boshlash</button>`
     : test.paid
-      ? `<button class="btn btn-sun" id="start-test-button">▶️ TESTNI BOSHLASH</button>`
+      ? `<button class="btn btn-sun" id="start-test-button">▶️ Testni boshlash</button>`
       : bundleOffer + (test.price ? studentPaymentHtml(test) : "");
 
   document.getElementById("search-result").innerHTML = `
@@ -22100,7 +22142,7 @@ function renderFullQuizQuestion() {
     <div class="progress-track"><div class="progress-fill" style="width:${progressPercent}%"></div></div>
     <h2>${escapeHtml(question.text)}</h2>
     <div id="options-container">${optionsHtml}</div>
-    <button class="btn" id="next-button">${isLast ? "🏁 TESTNI YAKUNLASH" : "Keyingi →"}</button>
+    <button class="btn" id="next-button">${isLast ? "🏁 Testni yakunlash" : "Keyingi →"}</button>
   `);
 
   setExitProtection(true); // test paytida Mini App tasodifan yopilmasin
@@ -22281,7 +22323,7 @@ function renderKeyQuizQuestion() {
     <div class="panel answer-sheet">${rowsHtml}</div>
     ${hasText ? `<p class="subtitle answer-hint">${answerInputHint()}</p>` : ""}
     ${quizState.essay ? quizEssayHtml() : ""}
-    <button class="btn" id="finish-quiz-button" style="margin-top:16px">🏁 TESTNI YAKUNLASH</button>
+    <button class="btn" id="finish-quiz-button" style="margin-top:16px">🏁 Testni yakunlash</button>
   `);
 
   updateAnsweredCounter();
@@ -22787,7 +22829,7 @@ function drawTeacherSurvey() {
 
   showPage(`
     <div class="ts-top">
-      <button class="back-button" type="button" id="ts-back" data-own-back style="margin:0">←</button>
+      <button class="back-button" type="button" id="ts-back" data-own-back style="margin:0" aria-label="Orqaga">←</button>
       <div class="ts-progress"><i style="width:${Math.round((step / TEACHER_SURVEY_STEPS) * 100)}%"></i></div>
       <span class="ts-step">${step}/${TEACHER_SURVEY_STEPS}</span>
     </div>
@@ -22932,7 +22974,7 @@ function renderFirstSurvey() {
       <div class="ts-hello">${phIcon("hand-waving")}</div>
       <h2 class="ts-title">Salom${name ? `, ${escapeHtml(name)}` : ""}! Chittak'ga xush kelibsiz</h2>
       <p class="subtitle">Bir necha savol bilan ilovani sizga moslaymiz. Bu bir daqiqa oladi.</p>
-      <p class="section-label">CHITTAK'DAN KIM SIFATIDA FOYDALANASIZ?</p>
+      <p class="section-label">Chittak'dan kim sifatida foydalanasiz?</p>
       ${surveyOptionHtml(["pupil", phIcon("student"), "O'quvchiman", "test ishlayman, imtihonga tayyorlanaman"], false)}
       ${surveyOptionHtml(["teacher", phIcon("chalkboard-teacher"), "O'qituvchiman", "titulni tekshiraman, test yarataman"], false)}
       ${surveyOptionHtml(["school", ROLE_ICONS.school, "Maktab yoki o'quv markazi", "muassasa ochaman: sinflar, o'qituvchilar, davomat"], false)}
@@ -23017,7 +23059,7 @@ function drawPupilSurvey() {
 
   showPage(`
     <div class="ts-top">
-      <button class="back-button" type="button" id="ts-back" data-own-back style="margin:0">←</button>
+      <button class="back-button" type="button" id="ts-back" data-own-back style="margin:0" aria-label="Orqaga">←</button>
       <div class="ts-progress"><i style="width:${Math.round((step / PUPIL_SURVEY_STEPS) * 100)}%"></i></div>
       <span class="ts-step">${step}/${PUPIL_SURVEY_STEPS}</span>
     </div>
@@ -23117,7 +23159,7 @@ function renderPupilWelcome(state, subjects) {
       <p>Hammasi <b>tayyor</b></p>
       <small>Test ishlang va natijangizni darhol biling</small>
     </div>
-    <p class="section-label">SIZ UCHUN BIRINCHI QADAMLAR</p>
+    <p class="section-label">Siz uchun birinchi qadamlar</p>
     ${steps
       .map(
         (item, index) => `
@@ -23171,7 +23213,7 @@ function renderTeacherWelcome(result, state, subjects) {
           : `<p>Siz endi <b>o'qituvchisiz</b></p>`
       }
     </div>
-    <p class="section-label">SIZ UCHUN BIRINCHI QADAMLAR</p>
+    <p class="section-label">Siz uchun birinchi qadamlar</p>
     ${steps
       .map(
         (item, index) => `
@@ -23718,7 +23760,7 @@ async function renderTeacherFinance() {
   showPage(`
     ${pageHeader("Moliya")}
     ${balanceCardHtml(stats, money.balance || 0)}
-    <p class="section-label" style="margin:20px 0 8px">BALANSGA TUSHGAN PULLAR</p>
+    <p class="section-label" style="margin:20px 0 8px">Balansga tushgan pullar</p>
     <div class="t-list fin-list">
       ${incomeRow("finance-tests-row", "📝", "Pullik testlar", money.tests)}
       ${incomeRow("finance-bundles-row", "🏷", "Do'kon", money.bundles)}
@@ -23743,7 +23785,7 @@ async function renderTeacherFinance() {
         ? `<p class="subtitle" style="margin:8px 4px 0">Sotuv summalari platforma ulushi ayirilgan holda ko'rsatiladi (pullik testlarda ${stats.commission_percent}%).</p>`
         : ""
     }
-    <p class="section-label" style="margin:20px 0 8px">KARTA VA TAKLIF</p>
+    <p class="section-label" style="margin:20px 0 8px">Karta va taklif</p>
     <div class="t-list fin-list">${accountRowsHtml(stats, { pro: false })}</div>
   `);
   wireTeacherChrome("finance");
@@ -24055,7 +24097,7 @@ async function renderTestPaymentsPage() {
     .join("");
 
   showPage(`
-    <button class="back-button" data-action="dashboard">←</button>
+    <button class="back-button" data-action="dashboard" aria-label="Orqaga">←</button>
     <h2>🧾 Ruxsat so'rovlari</h2>
     <p class="subtitle" style="margin-top:-6px">Chekni ko'ring va kartangizga pul tushganini tekshiring. "Ruxsat berish" bosilsa, o'sha o'quvchi testga kira oladi va unga botda xabar boradi.</p>
     <h3>Kutmoqda (${data.pending.length})</h3>
@@ -24190,7 +24232,7 @@ async function renderWithdrawalForm() {
       .join("") || "<p>Hali so'rovlar yo'q</p>";
 
   showPage(`
-    <button class="back-button" data-action="dashboard">←</button>
+    <button class="back-button" data-action="dashboard" aria-label="Orqaga">←</button>
     <h2>Pul yechish</h2>
     <div class="card" style="cursor:default">
       <div class="card-body">
@@ -24366,7 +24408,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
   const statusLine = `${status} · Hisobda: <b>${formatNumber(balanceInfo.balance)} so'm</b>`;
 
   showPage(`
-    <button class="back-button" data-action="dashboard">←</button>
+    <button class="back-button" data-action="dashboard" aria-label="Orqaga">←</button>
     <h2>Chittak Pro yoki token</h2>
     <p class="subtitle">${statusLine}</p>
 
@@ -24411,7 +24453,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     </section>
 
     <div id="purchase-pay" ${tab === "subscription" && !plans.length ? "hidden" : ""}>
-      <p class="section-label" style="margin-top:18px">TO'LOV — <span id="purchase-summary">—</span></p>
+      <p class="section-label" style="margin-top:18px">To'lov — <span id="purchase-summary">—</span></p>
       ${cardSection}
       ${paymeSection}
     </div>
@@ -24761,7 +24803,7 @@ function dtmCertificatesHtml(dtm) {
       </div>`;
   });
   return `
-    <p class="section-label" style="margin-top:6px">🎓 SERTIFIKATLAR</p>
+    <p class="section-label" style="margin-top:6px">🎓 Sertifikatlar</p>
     <div class="panel">
       <p class="subtitle" style="margin:0 0 4px;font-size:12px">${DTM_CERT_HINT}</p>
       ${rows.join("")}
@@ -25020,7 +25062,7 @@ function renderNewTestForm(testType, draft = {}) {
           .map(([value, item]) => selectOption(value, item.label, type))
           .join("")}
       </select>
-      <p class="subtitle" style="margin:-6px 0 0">${
+      <p class="subtitle" style="margin:6px 0 0">${
         msFormat
           ? offline
             ? "Offline, Milliy sertifikat formati: test savollari titulda bo'yaladi, yozma javoblar kataklarga yoziladi."
@@ -25162,8 +25204,8 @@ function renderNewTestForm(testType, draft = {}) {
 
     <p class="field-label" style="margin-top:14px">Testga qo'shilish turi</p>
     <div class="row-between" id="enrollment-toggle" data-value="${draft.enrollment || "open"}" style="gap:8px;margin-bottom:6px">
-      <button type="button" class="btn ${draft.enrollment === "closed" ? "btn-ghost" : ""}" id="enrollment-open-button" style="flex:1">Online test</button>
-      <button type="button" class="btn ${draft.enrollment === "closed" ? "" : "btn-ghost"}" id="enrollment-closed-button" style="flex:1">Offline test</button>
+      <button type="button" class="btn ${draft.enrollment === "closed" ? "btn-ghost" : ""}" id="enrollment-open-button" style="flex:1;margin:0">Online test</button>
+      <button type="button" class="btn ${draft.enrollment === "closed" ? "" : "btn-ghost"}" id="enrollment-closed-button" style="flex:1;margin:0">Offline test</button>
     </div>
     <p class="subtitle" id="enrollment-hint" style="margin-bottom:16px">
       ${
@@ -27628,7 +27670,7 @@ async function startLiveScan(testId, test, page = 1, collected = null) {
   }
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-live" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-live" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Skaner${page > 1 ? ` · ${page}-sahifa` : ""}</h2>
     </div>
     <div class="live-scan">
@@ -27997,7 +28039,7 @@ function renderScanReview(testId, test, scan) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-scan" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-scan" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Varaq tekshiruvi</h2>
     </div>
     ${
@@ -28331,7 +28373,7 @@ async function renderVariantsPage(testId, test) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-variants" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-variants" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Variantlar</h2>
     </div>
     <p class="subtitle">Savollari aralashtirilgan variantlar — yonma-yon o'tirganlar bir-biridan ko'chira olmaydi.
@@ -28404,7 +28446,7 @@ async function renderVariantEditor(testId, test, name, saved) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-variant-editor" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-variant-editor" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${name} variant kaliti</h2>
     </div>
     <p class="subtitle">Har savolning to'g'ri javobini belgilang (savollar tartibi ${name} variantdagi kabi).</p>
@@ -28493,7 +28535,7 @@ async function renderMainKeyEditor(testId, test, back) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-key-editor" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-key-editor" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">🔑 Javoblar kaliti</h2>
     </div>
     <p class="subtitle">To'g'ri javobni o'zgartirish uchun kerakli harfni bosing.${
@@ -28502,7 +28544,7 @@ async function renderMainKeyEditor(testId, test, back) {
     ${letterQuestions.length ? `<div class="panel answer-sheet">${letterQuestions.map(letterRow).join("")}</div>` : ""}
     ${
       textQuestions.length
-        ? `<p class="section-label">YOZMA JAVOBLAR</p>
+        ? `<p class="section-label">Yozma javoblar</p>
            <div class="panel" id="key-text-panel">
              ${textQuestions.map(textRow).join("")}
              <p class="subtitle answer-hint">${answerInputHint()}</p>
@@ -28736,7 +28778,7 @@ async function renderScanQueue(testId, test) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-queue" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-queue" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Navbatdagi varaqlar</h2>
     </div>
     <p class="subtitle">Internet yo'q paytda skanerlangan varaqlar. Internet kelganda o'zi yuboriladi;
@@ -28795,7 +28837,7 @@ async function renderAttachClasses(testId) {
   const { available, classes } = await api(`/api/teacher/tests/${testId}/classes`);
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-attach" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-attach" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Sinf / guruhni biriktirish</h2>
     </div>
     ${
@@ -28892,7 +28934,7 @@ async function renderWrittenOverview(testId) {
         }`;
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-written" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-written" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Yozma javoblar</h2>
     </div>
     <p class="subtitle" style="margin:0 4px 12px">
@@ -28949,7 +28991,7 @@ async function renderWrittenQuestion(testId, ref) {
   const keyText = (value) => escapeHtml(String(value || "").split("|").filter(Boolean).join(" yoki "));
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-written-question" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-written-question" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${escapeHtml(data.label)}-savol</h2>
     </div>
     <div class="written-key">🔑 To'g'ri javob: <b>${keyText(data.key)}</b></div>
@@ -29337,9 +29379,11 @@ async function renderTestDetail(testId) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" data-action="dashboard" style="margin:0">←</button>
+      <button class="back-button" data-action="dashboard" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Test</h2>
     </div>
+    <div class="test-cols">
+    <div>
     <section class="hero-card">
       <div class="hero-who">
         <div class="hero-hello">${escapeHtml(test.title)}</div>
@@ -29414,14 +29458,19 @@ async function renderTestDetail(testId) {
       : ""
     }
 
-    <input class="input is-search" id="student-filter-input" placeholder="O'quvchi ismi bo'yicha qidirish" />
-    <h3>O'quvchilar (${test.students.length} ta)</h3>
-    <div class="row-between subtitle" style="margin-bottom:10px">
-      <span style="color:var(--color-primary)">Javoblari kiritilgan — ${test.filled} ta</span>
-      <span style="color:#d97706">Kiritilmagan — ${test.missing} ta</span>
     </div>
+    <div>
+    <h3 class="test-cols-title">O'quvchilar (${test.students.length} ta)</h3>
+    <p class="subtitle test-cols-note">
+      <span style="color:var(--color-primary)">Kiritilgan: ${test.filled} ta</span>
+      ${test.missing ? `<span style="color:#d97706">Kiritilmagan: ${test.missing} ta</span>` : ""}
+    </p>
+    <input class="input is-search" id="student-filter-input" placeholder="O'quvchi ismi bo'yicha qidirish" />
     <div id="students-list"></div>
+    </div>
+    </div>
   `);
+  keepSideNav("list");
   maybeGuide("test-page");
 
   document.querySelector('[data-action="dashboard"]').addEventListener("click", guarded(renderTeacherTests));
@@ -29574,7 +29623,8 @@ async function renderTestDetail(testId) {
     button.addEventListener(
       "click",
       guarded(async () => {
-        if (!(await askConfirm("Bu o'quvchi ro'yxatdan o'chirilsinmi?"))) return;
+        const student = test.students.find((item) => item.id === Number(button.dataset.deleteStudent));
+        if (!(await askConfirm(`«${student?.name || "O'quvchi"}» ro'yxatdan o'chirilsinmi? Javoblari ham natijalardan chiqadi.`))) return;
         await api(`/api/teacher/tests/${testId}/students/${button.dataset.deleteStudent}`, { method: "DELETE" });
         showToast("🗑 O'quvchi o'chirildi");
         await renderTestDetail(testId);
@@ -29724,7 +29774,7 @@ async function renderStudentDetail(testId, attemptId) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="test" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="test" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">${edit.number ? `<span class="student-number">#${edit.number}</span> ` : ""}${escapeHtml(detail.name)}</h2>
     </div>
     <div class="stats-grid" id="ans-stats">${statsHtml()}</div>
@@ -30167,7 +30217,7 @@ function bindEssayGrading(testId, attemptId, essay) {
 
 async function renderAddStudentsForm(testId, testTitle) {
   showPage(`
-    <button class="back-button" data-action="test">←</button>
+    <button class="back-button" data-action="test" aria-label="Orqaga">←</button>
     <h2>O'quvchilarni qo'shish</h2>
     <p class="subtitle">
       ${escapeHtml(testTitle)} — har bir o'quvchining ism-familiyasini alohida qatorga yozing.
@@ -30272,7 +30322,7 @@ async function renderStudentAnswersForm(testId, attemptId) {
     .join("");
 
   showPage(`
-    <button class="back-button" data-action="test">←</button>
+    <button class="back-button" data-action="test" aria-label="Orqaga">←</button>
     <h2>${escapeHtml(saved.name)}</h2>
     <p class="subtitle">O'quvchi varaqasida belgilangan javoblarni kiriting — bot avtomatik tekshiradi.</p>
     ${variantChipsHtml(structure.variants, selectedVariant)}
@@ -30437,7 +30487,7 @@ async function renderQuestionStatsPage(testId, mode, onBack) {
   };
 
   showPage(`
-    <button class="back-button" data-action="back">←</button>
+    <button class="back-button" data-action="back" aria-label="Orqaga">←</button>
     <h2>Savol statistikasi</h2>
     <div class="row-between" style="margin-bottom:10px">
       <span class="subtitle" style="margin:0">${stats.total ?? ""} ta ishtirokchi</span>
@@ -30481,19 +30531,18 @@ async function renderTestResults(testId) {
   const isEssay = Boolean(results.essay_max) && results.uses_rasch;
   const essayRow = (row) => `
         <tr class="result-row">
-          <td>${row.rank}</td><td>${escapeHtml(row.name)}</td>
-          <td>${formatNumber(row.test_ball)}</td>
-          <td>${row.essay_pending ? "<small>⏳</small>" : formatNumber(row.essay_ball)}</td>
+          <td>${row.rank}</td><td>${escapeHtml(row.name)}<small>Test ${formatNumber(row.test_ball)}, esse ${
+            row.essay_pending ? "kutilmoqda" : formatNumber(row.essay_ball)
+          }</small></td>
           <td><b>${ballText(row.ball)}</b></td><td>${certPercentText(row.cert_percent)}</td><td><b>${escapeHtml(row.grade)}</b></td>
         </tr>`;
 
   const tableRow = (row) => isDtm ? dtmRow(row) : isEssay ? essayRow(row) : `
         <tr class="result-row">
-          <td>${row.rank}</td><td>${escapeHtml(row.name)}</td>
-          <td>${row.correct}</td><td>${row.wrong}</td>${
+          <td>${row.rank}</td><td>${escapeHtml(row.name)}${
             results.uses_rasch
-              ? `<td><b>${ballText(row.ball)}</b></td><td>${certPercentText(row.cert_percent)}</td><td><b>${escapeHtml(row.grade)}</b></td>`
-              : `<td>${row.percent}%</td>`
+              ? `<small>${row.correct} to'g'ri, ${row.wrong} xato</small></td><td><b>${ballText(row.ball)}</b></td><td>${certPercentText(row.cert_percent)}</td><td><b>${escapeHtml(row.grade)}</b></td>`
+              : `</td><td>${row.correct}</td><td>${row.wrong}</td><td><b>${row.percent}%</b></td>`
           }
         </tr>`;
 
@@ -30534,7 +30583,7 @@ async function renderTestResults(testId) {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" data-action="test">←</button>
+      <button class="back-button" data-action="test" aria-label="Orqaga">←</button>
       <div class="page-title-stack">
         <small>${results.code ? `#${escapeHtml(results.code)} · ` : ""}${summary.participants} ta natija</small>
         <h2>${escapeHtml(results.title)}</h2>
@@ -30558,18 +30607,18 @@ async function renderTestResults(testId) {
       <button class="btn btn-ghost" id="excel-button">📊 Excel</button>
       <button class="btn btn-ghost" id="results-certificates-button">🎓 Sertifikatlar</button>
     </div>
-    <button class="btn btn-ghost" id="results-send-students-button" style="margin-top:8px">📨 Sertifikatlarni o'quvchilarga yuborish</button>
+    <button class="btn btn-ghost" id="results-send-students-button" style="margin-top:8px" ${results.status === "closed" ? "" : "disabled"}>📨 Sertifikatlarni o'quvchilarga yuborish</button>
     ${
       results.status === "closed"
         ? ""
-        : `<p class="subtitle" style="margin:6px 4px 0;font-size:12px">🔒 Test yakunlangach yuborish mumkin bo'ladi</p>`
+        : `<p class="subtitle" style="margin:6px 4px 0;font-size:12px">Test yakunlangach yuborish mumkin bo'ladi</p>`
     }
     <div class="card row-between price-row" style="cursor:default" id="price-card">
       <span>💰 Narxi: <b id="price-display">${results.price ? formatNumber(results.price) + " so'm" : "Bepul"}</b></span>
       <button class="btn btn-ghost" id="edit-price-button" style="width:auto;padding:8px 16px">✏️ Tahrirlash</button>
     </div>
     ${essayFeeCardHtml(results.essay_fee_payer)}
-    <p class="section-label">O'QUVCHILAR</p>
+    <p class="section-label">O'quvchilar</p>
     <input class="input is-search" id="filter-input" placeholder="O'quvchini qidirish..." />
     <div class="results-table-wrap">
       <table>
@@ -30579,8 +30628,8 @@ async function renderTestResults(testId) {
                 .map((name, index) => `<th style="text-align:center">${dtmSectionTitle(name, index)}</th>`)
                 .join("")}<th style="text-align:center">Jami ball</th></tr>`
             : isEssay
-            ? `<tr><th>O'rin</th><th>O'quvchi</th><th>Test</th><th>Esse</th><th>Ball</th><th>%</th><th>Daraja</th></tr>`
-            : `<tr><th>O'rin</th><th>O'quvchi</th><th>✅</th><th>❌</th>${results.uses_rasch ? "<th>Ball</th><th>%</th><th>Daraja</th>" : "<th>%</th>"}</tr>`
+            ? `<tr><th>№</th><th>O'quvchi</th><th>Ball</th><th>Ball foizi</th><th>Daraja</th></tr>`
+            : `<tr><th>№</th><th>O'quvchi</th>${results.uses_rasch ? "<th>Ball</th><th>Ball foizi</th><th>Daraja</th>" : "<th>To'g'ri</th><th>Xato</th><th>Foiz</th>"}</tr>`
         }</thead>
         <tbody id="results-table-body"></tbody>
       </table>
@@ -30594,6 +30643,7 @@ async function renderTestResults(testId) {
         : ""
     }
   `);
+  keepSideNav("list");
   document.getElementById("item-analysis-button")?.addEventListener("click", () => openItemAnalysisSheet(results));
 
   document.querySelector('[data-action="test"]').addEventListener("click", guarded(() => renderTestDetail(testId)));
@@ -31416,7 +31466,7 @@ async function withChannelGate(next) {
 
 function renderChannelGate(missing, next) {
   showPage(`
-    <button class="back-button" type="button" data-action="home">←</button>
+    <button class="back-button" type="button" data-action="home" aria-label="Orqaga">←</button>
     <div class="result-number">📢</div>
     <h2 style="text-align:center">Kanalimizga obuna bo'ling</h2>
     <div class="card" style="cursor:default">
@@ -31641,7 +31691,7 @@ async function renderAccount() {
   // Balans — bitta umumiy hisob, hamma uchun ko'rinadi (o'quvchi uni pullik test va AI ustozga ishlatadi).
   // Moliya havolasi, tokenlar va obuna — faqat o'qituvchi rejimida.
   const teacherMode = account.is_teacher && !pupilMode;
-  const balanceHtml = `<p class="section-label" style="margin-top:20px">BALANS</p>
+  const balanceHtml = `<p class="section-label" style="margin-top:20px">Balans</p>
        <div class="account-balance">
          ${
            teacherMode
@@ -31707,7 +31757,7 @@ async function renderAccount() {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="home" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="home" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Akkaunt</h2>
     </div>
 
@@ -31723,7 +31773,7 @@ async function renderAccount() {
 
     ${balanceHtml}
 
-    <p class="section-label" style="margin-top:20px">FAOL QURILMALAR</p>
+    <p class="section-label" style="margin-top:20px">Faol qurilmalar</p>
     <div class="panel device-list">
       ${telegramRow}${sessionRows || (telegramRow ? "" : `<p class="subtitle" style="margin:0">Faol qurilma yo'q</p>`)}
     </div>
@@ -31816,7 +31866,7 @@ async function renderDeleteAccount() {
 
   showPage(`
     <div class="page-header">
-      <button class="back-button" type="button" data-action="back-account" style="margin:0">←</button>
+      <button class="back-button" type="button" data-action="back-account" style="margin:0" aria-label="Orqaga">←</button>
       <h2 style="margin:0;flex:1">Hisobni o'chirish</h2>
     </div>
     ${
@@ -31895,10 +31945,6 @@ async function appLogout() {
 const WEB_LOGO = `<img src="/img/chittak-icon.png" alt="">`;
 
 const LP_ICONS = {
-  shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>`,
-  bolt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>`,
-  layout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><path d="M14 15h6M14 19h6"/></svg>`,
-  trend: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>`,
   school: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>`,
   sheet: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></svg>`,
   chart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 20v-6M12 20V6M18 20v-9"/></svg>`,
@@ -31910,20 +31956,23 @@ const LP_ICONS = {
 function renderWebLogin(errorText = "") {
   document.getElementById("web-sidebar")?.remove();
   document.documentElement.classList.remove("web-signed-in");
-  const values = [
-    ["shield", "Ishonchli"],
-    ["bolt", "Tezkor"],
-    ["layout", "Sodda"],
-    ["trend", "Kelajak uchun"],
+  const rating = [["Dilnoza Karimova", 96], ["Jasur Aliyev", 84], ["Madina Yusupova", 78], ["Sardor Rahimov", 65]];
+  // Hafta kunlari: 1 — keldi, 0 — kelmadi, 2 — kechikdi
+  const attendance = [["Dilnoza", "11111"], ["Jasur", "11011"], ["Madina", "11112"], ["Sardor", "10111"]];
+  // Savollar grafigi — PDF hisobotdagi bilan bir xil o'qiladi: har savolga nechta foiz to'g'ri javob bergan.
+  // Chegaralar ham o'shaniki: 70, 40 va 15 foiz
+  const shares = [
+    88, 74, 81, 62, 55, 77, 48, 66, 35, 58, 71, 44, 29, 63, 52, 38, 69, 24, 46, 57, 33, 12, 49, 61, 27, 42, 19, 53, 36, 8, 45, 31, 22, 40, 11,
   ];
-  const features = [
-    // Titul birinchi: o'qituvchining eng katta og'rig'i — qog'oz tekshirish. CRM undan keyin
-    ["sheet", "Titulni tekshirish", "Titulni rasmga oling — natija bir daqiqada tayyor. Qog'ozdagi testlarni qo'lda tekshirish shart emas."],
-    ["school", "Maktab CRM", "O'quvchilar, sinflar, guruhlar va ta'lim jarayonini bitta tizimda boshqarish."],
-    ["chart", "Rasch modeli", "Natijalarni ilmiy asosda tahlil qilish va dinamikani kuzatish.", true],
-    ["clipboard", "Mandat", "Imtihon natijalarini avtomatik hisoblash va hisobotlar."],
-    ["users", "Barchasi uchun", "Maktablar, o'quv markazlari va repetitorlar uchun qulay va tushunarli platforma."],
-  ];
+  const shareLevel = (share) => (share >= 70 ? "easy" : share >= 40 ? "mid" : share >= 15 ? "hard" : "top");
+  // Har karta: belgi, nom, matn; ostida (bo'lsa) o'sha imkoniyatning haqiqiy ko'rinishi
+  const feature = (icon, title, text, view = "", cls = "") => `
+            <article class="lp-feature ${cls}">
+              <div class="lp-feature-head">
+                <span class="lp-icon">${LP_ICONS[icon]}</span>
+                <div><h3>${title}</h3><p>${text}</p></div>
+              </div>${view}
+            </article>`;
   const steps = [
     ["Testni yarating", "Yangi test yarating va uni sinf yoki guruhga biriktiring."],
     ["Javoblarni skanerlang", "Titul varaqlari skaner orqali avtomatik va tezkor tekshiriladi."],
@@ -31941,7 +31990,7 @@ function renderWebLogin(errorText = "") {
               <a href="#lp-features">Imkoniyatlar</a>
               <a href="#lp-how">Qanday ishlaydi</a>
               <button class="lp-btn lp-btn-sm lp-btn-ghost" type="button" data-pupil-login>🎒 O'quvchi</button>
-              <button class="lp-btn lp-btn-sm" type="button" data-lp-login>Telegramda ochish</button>
+              <button class="lp-btn lp-btn-sm" type="button" data-lp-login>Kirish</button>
             </nav>
           </header>
           <div class="lp-hero-grid">
@@ -31949,11 +31998,14 @@ function renderWebLogin(errorText = "") {
               <span class="lp-badge">Titulni rasmga oling — natija bir daqiqada</span>
               <h1>Ilg'or ta'lim,<br><em>tezkor natija</em></h1>
               <p class="lp-lead">Chittak — onlayn va qog'ozdagi testlarni bitta joyda tekshiradigan maktab tizimi.
-                Maktablar, o'quv markazlari va repetitorlar uchun: titul skaneri, onlayn testlar, natijalar tahlili va maktab boshqaruvi.</p>
+                Maktablar, o'quv markazlari va repetitorlar uchun: titul skaneri, onlayn testlar, natijalar tahlili va maktab boshqaruvi.
+                Skaner Android ilovada va shu saytda ishlaydi.</p>
               <div class="lp-actions">
                 <button class="lp-btn" type="button" data-lp-login>Telegramda boshlash</button>
                 <button class="lp-btn lp-btn-ghost" type="button" data-pupil-login>🎒 Maktab o'quvchisi</button>
-                <a class="lp-btn lp-btn-ghost" href="#lp-features">Imkoniyatlarni ko'rish</a>
+                ${IS_IOS
+                  ? `<a class="lp-btn lp-btn-ghost" href="#lp-features">Imkoniyatlarni ko'rish</a>`
+                  : `<a class="lp-btn lp-btn-ghost" href="${APP_DOWNLOAD_URL}" target="_blank" rel="noopener">Android ilova</a>`}
               </div>
             </div>
             <div class="lp-device" aria-hidden="true">
@@ -32014,27 +32066,35 @@ function renderWebLogin(errorText = "") {
         </div>
       </section>
 
-      <section class="lp-values">
-        <div class="lp-wrap">
-          ${values.map(([icon, text]) => `<div class="lp-value"><span class="lp-icon">${LP_ICONS[icon]}</span><b>${text}</b></div>`).join("")}
-        </div>
-      </section>
-
       <section class="lp-section" id="lp-features">
         <div class="lp-wrap">
           <p class="lp-kicker">Asosiy imkoniyatlar</p>
           <h2>Ta'lim jarayonining hammasi<br>bitta joyda</h2>
           <div class="lp-features">
-            ${features
-              .map(
-                ([icon, title, text, dark]) => `
-              <article class="lp-feature${dark ? " is-dark" : ""}">
-                <span class="lp-icon">${LP_ICONS[icon]}</span>
-                <h3>${title}</h3>
-                <p>${text}</p>
-              </article>`
-              )
-              .join("")}
+            ${feature("sheet", "Titulni tekshirish", "Titulni rasmga oling: natija va sinf reytingi bir daqiqada tayyor.", `
+              <ol class="lp-rating">${rating
+                .map(([name, score]) => `<li><span>${name}</span><i><b style="width:${score}%"></b></i><strong>${score}</strong></li>`)
+                .join("")}</ol>`)}
+            ${feature("school", "Maktab CRM", "O'quvchilar, davomat, dars jadvali va to'lovlar bitta tizimda.", `
+              <div class="lp-att" aria-hidden="true">
+                <span></span>${["Du", "Se", "Ch", "Pa", "Ju"].map((day) => `<small>${day}</small>`).join("")}
+                ${attendance.map(([name, days]) => `<b>${name}</b>${[...days].map((day) => `<i class="is-${day}"></i>`).join("")}`).join("")}
+              </div>
+              <p class="lp-legend" aria-hidden="true"><i class="is-1"></i>Keldi<i class="is-0"></i>Kelmadi<i class="is-2"></i>Kechikdi</p>`)}
+            ${feature("chart", "Rasch modeli", "Oson va qiyin savol bir xil sanalmaydi. Ball o'quvchining haqiqiy darajasini ko'rsatadi.", `
+              <div class="lp-chart" aria-hidden="true">
+                <b class="lp-chart-title">Savollar bo'yicha to'g'ri javoblar ulushi</b>
+                <div class="lp-chart-plot">
+                  ${[100, 75, 50, 25, 0].map((tick) => `<span class="lp-chart-line" style="bottom:${tick}%"><small>${tick}%</small></span>`).join("")}
+                  <div class="lp-chart-bars">${shares
+                    .map((share, i) => `<i class="is-${shareLevel(share)}" style="height:${share}%" title="${i + 1}-savol: ${share}%"></i>`)
+                    .join("")}</div>
+                </div>
+                <div class="lp-chart-numbers">${shares.map((_, i) => `<small>${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ""}</small>`).join("")}</div>
+                <p class="lp-chart-legend"><span><i class="is-easy"></i>70% va yuqori</span><span><i class="is-mid"></i>40–70%</span><span><i class="is-hard"></i>15–40%</span><span><i class="is-top"></i>15% dan past</span></p>
+              </div>`, "is-dark")}
+            ${feature("clipboard", "Mandat", "Imtihon natijalarini avtomatik hisoblash va hisobotlar.")}
+            ${feature("users", "Barchasi uchun", "Maktablar, o'quv markazlari va repetitorlar uchun qulay va tushunarli platforma.")}
           </div>
         </div>
       </section>
@@ -32046,13 +32106,6 @@ function renderWebLogin(errorText = "") {
           <div class="lp-steps">
             ${steps.map(([title, text], i) => `<div class="lp-step"><span>${i + 1}</span><h3>${title}</h3><p>${text}</p></div>`).join("")}
           </div>
-        </div>
-      </section>
-
-      <section class="lp-quote">
-        <div class="lp-wrap">
-          <blockquote>“Zamonaviy ta'lim – aqlli texnologiyalar bilan.”</blockquote>
-          <p>Kichik qadamlar – katta natijalar!</p>
         </div>
       </section>
 
@@ -32108,7 +32161,7 @@ function renderWebLogin(errorText = "") {
       </footer>
 
       <div class="lp-modal${errorText ? " is-open" : ""}" id="lp-modal">
-        <div class="web-login-card" id="web-login-card">
+        <div class="web-login-card" id="web-login-card" role="dialog" aria-modal="true" aria-label="Kirish">
           <h2>Kirish</h2>
           <p class="subtitle">Telegram akkauntingiz bilan kiring — testlar, natijalar va tokenlar botdagi bilan bir xil bo'ladi.</p>
           <button class="btn" id="web-login-button" type="button">✈️ Telegram orqali kirish</button>
@@ -32121,10 +32174,26 @@ function renderWebLogin(errorText = "") {
     { exitRoot: true }
   );
   const modal = document.getElementById("lp-modal");
-  const closeModal = () => modal.classList.remove("is-open");
-  document.querySelectorAll("[data-lp-login]").forEach((button) =>
-    button.addEventListener("click", () => modal.classList.add("is-open"))
-  );
+  // Oyna ochiq paytda orqadagi sahifa klaviaturaga berk; yopilganda fokus bosilgan tugmaga qaytadi
+  const behind = [...modal.parentElement.children].filter((element) => element !== modal);
+  let opener = null;
+  const closeModal = () => {
+    modal.classList.remove("is-open");
+    behind.forEach((element) => (element.inert = false));
+    opener?.focus({ preventScroll: true });
+  };
+  const openModal = (button) => {
+    opener = button;
+    modal.classList.add("is-open");
+    behind.forEach((element) => (element.inert = true));
+    modal.querySelector("button, a, input")?.focus({ preventScroll: true });
+  };
+  document.querySelectorAll("[data-lp-login]").forEach((button) => button.addEventListener("click", () => openModal(button)));
+  if (errorText) openModal(null);
+  document.addEventListener("keydown", function onKey(event) {
+    if (!modal.isConnected) return document.removeEventListener("keydown", onKey);
+    if (event.key === "Escape" && modal.classList.contains("is-open")) closeModal();
+  });
   document.querySelectorAll("[data-pupil-login]").forEach((button) => button.addEventListener("click", guarded(renderPupilEntry)));
   document.getElementById("lp-modal-close").addEventListener("click", closeModal);
   modal.addEventListener("click", (event) => {
@@ -32229,13 +32298,13 @@ function renderWebSidebar(active, userName) {
         }
         if (!(await confirmLeave())) return;
         sidebar.querySelectorAll("[data-web-nav]").forEach((el) => el.classList.toggle("active", el === item));
-        if (target === "home") await loadHome();
+        if (target === "home") await (isTeacher && pupilMode ? switchHomeMode(false) : loadHome());
         else if (target === "account") await renderAccount();
         // Bosh sahifadagi tugmalar bilan bir xil: rol bo'limi (birinchi kirishda — kanal obunasi)
         else if (target === "school-folder") await withChannelGate(renderSchoolFolder);
-        // O'qituvchi akkauntida «O'qituvchi»/«O'quvchi» — bosh sahifani shu rejimga o'tkazadi (akkaunt almashadi).
-        // O'qituvchi bo'lmaganga «O'qituvchi» — ro'yxatdan o'tish, «O'quvchi» — uning bosh sahifasi
-        else if (target === "teacher") await (isTeacher ? switchHomeMode(false) : withChannelGate(enterTeacherArea));
+        // «O'qituvchi paneli» — bosh sahifadagi shu nomli tugma bilan bir xil; o'qituvchi bo'lmaganga — ro'yxatdan o'tish.
+        // «O'quvchi rejimi» — bosh sahifani o'quvchi ko'rinishiga o'tkazadi; qaytish — «Bosh sahifa»
+        else if (target === "teacher") await withChannelGate(enterTeacherArea);
         else if (target === "student") await (isTeacher ? switchHomeMode(true) : loadHome());
         else if (target === "admin") {
           setInstKind("school");
@@ -32256,8 +32325,8 @@ function renderWebSidebar(active, userName) {
     <div class="web-brand"><span class="web-logo">${WEB_LOGO}</span><span>Chittak</span></div>
     <nav class="web-nav">
       ${item("home", WEB_NAV_ICONS.home, "Bosh sahifa")}
-      ${item("teacher", ROLE_ICONS.teacher, "O'qituvchi")}
-      ${item("student", ROLE_ICONS.student, "O'quvchi")}
+      ${item("teacher", ROLE_ICONS.teacher, isTeacher ? "O'qituvchi paneli" : "O'qituvchi")}
+      ${item("student", ROLE_ICONS.student, isTeacher ? "O'quvchi rejimi" : "O'quvchi")}
       ${isAdmin ? item("admin", ROLE_ICONS.admin, "Admin") : ""}
     </nav>
     <div class="web-subnav" id="web-subnav"></div>
