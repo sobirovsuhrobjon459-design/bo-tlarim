@@ -35,6 +35,7 @@ DB_PATH = Path(tempfile.mkdtemp(prefix="matemttest-")) / "test.db"
 
 os.environ.update(
     BOT_TOKEN=TEST_BOT_TOKEN,
+    PASSWORD_KEY="test-parol-kaliti",
     DATABASE_URL="sqlite:///" + DB_PATH.as_posix(),
     DEV_MODE="1",
     WELCOME_CREDITS="75",

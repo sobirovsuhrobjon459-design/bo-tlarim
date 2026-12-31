@@ -16,6 +16,7 @@ from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint, c
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, object_session, relationship, sessionmaker
 
 from .regions import REGIONS, is_valid_location
+from .secret_text import EncryptedText
 
 # ========== 1) Sozlamalar (.env) ==========
 
@@ -816,7 +817,8 @@ class PupilAccount(Base):
     Maktab o'quvchisining ilovaga kirishi: o'quvchi maktabini topadi, login va parol bilan kiradi.
     Login — o'quvchining ID'si (bo'lmasa — maktab ichida takrorlanmaydigan 6 xonali raqam).
     Boshlang'ich parolni maktab beradi (kurator ro'yxatni chop etadi). O'quvchi xohlasa, sozlamalarda o'z
-    parolini qo'yadi: tekshiruv PBKDF2 izi bilan, ochiq nusxasi (own_password) kurator va rahbariyatga ko'rinadi.
+    parolini qo'yadi: tekshiruv PBKDF2 izi bilan, o'zi (own_password) kurator va rahbariyatga ko'rinadi.
+    Ikkala parol ham bazada shifrlangan (secret_text.py), kalit faqat serverda.
     Bir akkaunt — bitta o'quvchi (asl sinfidagi yozuvi); o'quvchi va ota-onasi shu login bilan kiradi.
     """
 
@@ -827,9 +829,9 @@ class PupilAccount(Base):
     school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), unique=True, index=True)
     login: Mapped[str] = mapped_column(String(20))
-    initial_password: Mapped[str | None] = mapped_column(String(20), default=None)  # maktab bergan, almashtirilguncha
+    initial_password: Mapped[str | None] = mapped_column(EncryptedText, default=None)  # maktab bergan, almashtirilguncha
     password_hash: Mapped[str | None] = mapped_column(String(200), default=None)  # o'quvchi o'rnatgan parol izi
-    own_password: Mapped[str | None] = mapped_column(String(100), default=None)  # o'quvchi qo'ygan parol (kurator ko'radi)
+    own_password: Mapped[str | None] = mapped_column(EncryptedText, default=None)  # o'quvchi qo'ygan parol (kurator ko'radi)
     # O'chirilgan Telegram eslatma turlari, vergul bilan ("schedule,due"). Ertangi darslar — boshida o'chiq
     notify_off: Mapped[str] = mapped_column(String(100), default="schedule")
     must_change: Mapped[bool] = mapped_column(default=True)

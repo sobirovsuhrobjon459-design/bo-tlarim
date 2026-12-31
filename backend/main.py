@@ -62,10 +62,10 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.platypus import CondPageBreak, HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import String, and_, case, cast, delete, distinct, event, func, inspect, or_, select, text, update
+from sqlalchemy import String, Text, and_, case, cast, delete, distinct, event, func, inspect, or_, select, text, type_coerce, update
 from sqlalchemy.orm import Session, defer, object_session, selectinload
 
-from . import keymath
+from . import keymath, secret_text
 from .barcode import BAR_HEIGHT as BARCODE_HEIGHT, MODULE as BARCODE_MODULE, modules as barcode_modules
 from .barcode import parse_sheet_value, sheet_value as barcode_value
 from .memory import MEMORY_WARN_MB, limit_malloc_arenas, release_memory, rss_mb, storage_report
@@ -401,7 +401,7 @@ def _add_missing_columns() -> None:
             "media_name": "VARCHAR(200)", "media_size": "INTEGER", "glossary": "TEXT",
         },
         "pupil_sessions": {"user_id": "INTEGER"},
-        "pupil_accounts": {"own_password": "VARCHAR(100)", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
+        "pupil_accounts": {"own_password": "TEXT", "notify_off": "VARCHAR(100) DEFAULT 'schedule'"},
         "private_schools": {"monthly_fee": "INTEGER DEFAULT 0", "fee_due_day": "INTEGER", "kind": "VARCHAR(10) DEFAULT 'school'",
                             "deleted_at": "TIMESTAMP", "delete_requested_at": "TIMESTAMP", "verified_at": "TIMESTAMP",
                             "is_demo": "BOOLEAN DEFAULT FALSE", "lesson_format": "VARCHAR(10)"},
@@ -526,6 +526,46 @@ def _purchase_teacher_nullable() -> None:
 
 _purchase_teacher_nullable()
 _drop_removed_tables()
+
+
+def _encrypt_pupil_passwords() -> None:
+    """
+    Ochiq turgan o'quvchi parollarini (2026-12-31 gacha shunday edi) shifrlaydi; PASSWORD_KEY almashgan bo'lsa,
+    yangi kalitga o'tkazadi. Har ishga tushishda ishlaydi — o'tkaziladigani qolmasa, hech narsa yozmaydi.
+    Hammasi bitta tranzaksiyada: yarmi o'tib qolmaydi.
+    """
+    names = ("initial_password", "own_password")
+    unreadable = 0
+    with engine.begin() as connection:
+        if not IS_SQLITE:  # shifr eski VARCHAR(20) / VARCHAR(100) ga sig'maydi
+            for column in inspect(connection).get_columns("pupil_accounts"):
+                if column["name"] in names and getattr(column["type"], "length", None):
+                    connection.execute(text(f"ALTER TABLE pupil_accounts ALTER COLUMN {column['name']} TYPE TEXT"))
+        # Xom SQL: ORM orqali o'qilsa, qiymat allaqachon ochilgan bo'lardi
+        rows = connection.execute(text("SELECT id, initial_password, own_password FROM pupil_accounts "
+                                       "WHERE initial_password IS NOT NULL OR own_password IS NOT NULL")).mappings().all()
+        changed = []
+        for row in rows:
+            values = {name: row[name] for name in names}
+            for name, stored in values.items():
+                if stored is None or secret_text.is_current(stored):
+                    continue
+                try:
+                    values[name] = secret_text.encrypt(secret_text.decrypt(stored))
+                except ValueError:
+                    unreadable += 1  # kalit boshqa — tegilmaydi, to'g'ri kalit qaytarilsa yana ochiladi
+            if any(values[name] != row[name] for name in names):
+                changed.append({"id": row["id"], **values})
+        if changed:
+            connection.execute(text("UPDATE pupil_accounts SET initial_password = :initial_password, "
+                                    "own_password = :own_password WHERE id = :id"), changed)
+            logging.getLogger("backend").info("O'quvchi parollari shifrlandi: %s ta akkaunt", len(changed))
+    if unreadable:
+        logging.getLogger("backend").error("%s ta o'quvchi paroli ochilmadi — PASSWORD_KEY / .password_key almashib "
+                                           "qolgan. Eski kalitni qaytaring", unreadable)
+
+
+_encrypt_pupil_passwords()
 
 
 def _upgrade_sheet_versions() -> None:
@@ -1431,7 +1471,9 @@ def write_database_export(db: Session, out) -> int:
             write("]")
             continue
         blank = {"image": ""} if table.name == WrittenAnswer.__tablename__ else {}
-        columns = [column for column in table.columns if column.name not in blank]
+        # Shifrlangan ustun (o'quvchi paroli) bazada qanday tursa, nusxaga shunday tushadi — ochilmaydi
+        columns = [type_coerce(column, Text).label(column.name) if isinstance(column.type, secret_text.EncryptedText)
+                   else column for column in table.columns if column.name not in blank]
         rows = db.execute(select(*columns).execution_options(yield_per=200)).mappings()
         first = True
         for row in rows:

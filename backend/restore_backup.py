@@ -9,6 +9,10 @@ Ishlatish (loyihaning bosh papkasidan):
     #    qo'ying va istalgan bittasini ko'rsating — qolganlari yonidan o'zi topiladi
     python -m backend.restore_backup backup_2026-10-08_12-00.json.gz
 
+O'quvchi parollari nusxada shifrlangan. Tiklashdan OLDIN eski serverning kalitini qo'ying: .env dagi PASSWORD_KEY
+(yoki loyiha papkasiga .password_key fayli). Kalit yo'qolgan bo'lsa: --skip-passwords — parollarsiz tiklanadi,
+kuratorlar o'quvchilarga yangi parol beradi.
+
 Xavfsizlik: baza bo'sh bo'lmasa, skript hech narsa yozmaydi (mavjud
 ma'lumotlarni ustidan yozib, aralashtirib yubormaslik uchun). Ataylab
 ustiga yozish kerak bo'lsa: --force (avval eski bazaning nusxasini oling!).
@@ -27,14 +31,23 @@ from pathlib import Path
 from sqlalchemy import Boolean, Date, DateTime, func, insert, select, text
 
 from .database import IS_SQLITE, Base, SessionLocal, engine
+from .secret_text import EncryptedText, decrypt
 
 
-def _convert(value, column):
+def _convert(value, column, skip_passwords: bool = False):
     """JSON'dagi matnni ustun turiga qaytaradi (sana/vaqt, mantiqiy qiymat)."""
 
     if value is None:
         return None
     column_type = column.type
+    if isinstance(column_type, EncryptedText):
+        try:
+            return decrypt(value)  # yozishda hozirgi kalit bilan qayta shifrlanadi
+        except ValueError:
+            if skip_passwords:
+                return None
+            raise RuntimeError("O'quvchi parollarini ochadigan kalit topilmadi. Eski serverdagi PASSWORD_KEY ni .env ga "
+                               "(yoki .password_key faylini) qo'ying. Kalit yo'qolgan bo'lsa: --skip-passwords") from None
     if isinstance(column_type, DateTime) and isinstance(value, str):
         return datetime.fromisoformat(value)
     if isinstance(column_type, Date) and isinstance(value, str):
@@ -44,7 +57,7 @@ def _convert(value, column):
     return value
 
 
-def restore(backup: dict, force: bool = False) -> dict[str, int]:
+def restore(backup: dict, force: bool = False, skip_passwords: bool = False) -> dict[str, int]:
     """Zaxira nusxadagi barcha jadvallarni bazaga yozadi. Har jadvalga yozilgan qatorlar sonini qaytaradi."""
 
     Base.metadata.create_all(engine)
@@ -72,7 +85,7 @@ def restore(backup: dict, force: bool = False) -> dict[str, int]:
             rows = tables.get(table.name) or []
             columns = {column.name: column for column in table.columns}
             prepared = [
-                {name: _convert(value, columns[name]) for name, value in row.items() if name in columns}
+                {name: _convert(value, columns[name], skip_passwords) for name, value in row.items() if name in columns}
                 for row in rows
             ]
             if prepared:
@@ -123,12 +136,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Zaxira nusxadan bazani tiklash")
     parser.add_argument("file", help="botdan kelgan backup_*.json.gz fayli yoki uning istalgan qismi")
     parser.add_argument("--force", action="store_true", help="bo'sh bo'lmagan bazani tozalab, ustiga yozish")
+    parser.add_argument("--skip-passwords", action="store_true",
+                        help="parol kaliti yo'qolgan bo'lsa: o'quvchi parollarisiz tiklash")
     args = parser.parse_args()
 
     try:
         backup = load_backup(args.file)
         print(f"Zaxira sanasi: {backup.get('exported_at', '?')}")
-        restored = restore(backup, force=args.force)
+        restored = restore(backup, force=args.force, skip_passwords=args.skip_passwords)
     except (RuntimeError, OSError, EOFError, ValueError) as error:
         print(f"TO'XTATILDI: {error}")
         return 1
