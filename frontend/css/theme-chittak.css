@@ -11989,6 +11989,28 @@ html:root .broadcast-sheet .btn[disabled]:hover {
   flex: none;
 }
 
+/* Rahbar ko'rinishi: odam rasmi o'rnida muassasa belgisi */
+.mode-item-place {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  color: #166534;
+  background: #e3f5ea;
+  border-radius: 50%;
+}
+
+.mode-item-place svg {
+  width: 24px;
+  height: 24px;
+}
+
+.mode-item-text .verified-badge {
+  display: inline-flex;
+  margin: 0 0 0 5px;
+  vertical-align: -3px;
+}
+
 .mode-item-badge {
   position: absolute;
   right: -3px;

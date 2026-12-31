@@ -3752,17 +3752,34 @@ function solverBodyHtml() {
 /*
   O'qituvchi o'quvchi rejimiga o'tishi mumkin (bosh sahifa tepasidagi tugmadan): bosh sahifa o'quvchi ko'rinishida ochiladi.
   Tanlov qurilmada eslab qolinadi — ilova qayta ochilganda ham shu rejim.
+
+  Muassasa rahbari (egasi, direktor, zam direktor) uchinchi ko'rinishni — «Rahbar»ni ham tanlaydi: ilova
+  to'g'ridan-to'g'ri muassasa bosh sahifasidan ochiladi (openLeaderHome). Bu faqat ko'rinish: ruxsatni server a'zolik
+  bo'yicha beradi. Repetitorga kerak emas — u o'zi dars beradi, o'qituvchi sahifasi unga mos.
 */
-let pupilMode = (() => {
+const HOME_MODE_KEY = "home-mode"; // "pupil" | "leader:<tur>:<id>" | yo'q — o'qituvchi
+const savedHomeMode = (() => {
   try {
-    return localStorage.getItem("home-mode") === "pupil";
+    return localStorage.getItem(HOME_MODE_KEY) || "";
   } catch (_) {
-    return false;
+    return "";
   }
 })();
+let pupilMode = savedHomeMode === "pupil";
+let leaderHome = parseLeaderHome(savedHomeMode); // { kind, id } — «Rahbar» ko'rinishidagi muassasa
+
+function parseLeaderHome(value) {
+  const [, kind, id] = /^leader:(school|course):(\d+)$/.exec(value) || [];
+  return id ? { kind, id: Number(id) } : null;
+}
+
+function isLeaderPlace(kind, role, position) {
+  return kind !== "club" && (role === "owner" || ["director", "deputy"].includes(position));
+}
 
 function setPupilMode(toPupil) {
   pupilMode = toPupil;
+  leaderHome = null;
   try {
     if (toPupil) localStorage.setItem("home-mode", "pupil");
     else localStorage.removeItem("home-mode");
@@ -3771,27 +3788,94 @@ function setPupilMode(toPupil) {
   }
 }
 
+function setLeaderHome(kind, id) {
+  pupilMode = false;
+  leaderHome = { kind, id: Number(id) };
+  try {
+    localStorage.setItem(HOME_MODE_KEY, `leader:${kind}:${Number(id)}`);
+  } catch (_) {
+    /* xotira yopiq — shu seans uchun ishlaydi */
+  }
+}
+
+/*
+  «Rahbar» ko'rinishining bosh sahifasi — muassasa sahifasi. false — ochilmadi (muassasadan chiqqan, lavozimi
+  olingan yoki internet yo'q): loadHome odatdagi bosh sahifani chizadi.
+*/
+async function openLeaderHome() {
+  const { kind, id } = leaderHome;
+  setInstKind(kind);
+  setSchoolId(id);
+  const remembered = currentSchool?.id === id;
+  let school = currentSchool;
+  if (!remembered) {
+    renderSkeleton();
+    try {
+      ({ school } = await api("/api/schools/me"));
+    } catch (_) {
+      // Seans tugagan bo'lsa — kirish sahifasi allaqachon chiqqan
+      if ((NEEDS_LOGIN && !appSession) || initDataExpired) return true;
+      leaderHome = null; // tanlov xotirada qoladi — keyingi ochilishda yana urinib ko'riladi
+    }
+  }
+  if (!leaderHome || school?.id !== id || !isLeaderPlace(school.kind, school.my_role, school.my_position)) {
+    if (leaderHome) setPupilMode(false);
+    setSchoolId(null);
+    setInstKind("school");
+    return false;
+  }
+  renderMySchool(school, { refresh: remembered });
+  renderWebSidebar("home", homeSnapshot?.full_name);
+  refreshHomePlaces();
+  return true;
+}
+
 async function switchHomeMode(toPupil) {
   setPupilMode(toPupil);
   showToast(toPupil ? "🎒 O'quvchi rejimi" : "🧑‍🏫 O'qituvchi rejimi");
   await loadHome();
 }
 
-// Rejim tugmasi: bosh sahifa sarlavhasida, sana yonida kichik «O'qituvchi ⌄» / «O'quvchi ⌄»
+async function switchToLeader(kind, id) {
+  setLeaderHome(kind, id);
+  showToast("🏫 Rahbar rejimi");
+  await loadHome();
+}
+
+// Rejim tugmasi: bosh sahifa sarlavhasida, sana yonida kichik «O'qituvchi ⌄» / «O'quvchi ⌄» / «Rahbar ⌄»
 function homeModeChipHtml() {
   if (!isTeacher) return "";
-  const label = pupilMode ? "O'quvchi" : "O'qituvchi";
+  const label = leaderHome ? "Rahbar" : pupilMode ? "O'quvchi" : "O'qituvchi";
+  const icon = leaderHome ? leaderPlaceIcon(leaderHome.kind) : phIcon(pupilMode ? "student" : "chalkboard-teacher");
   return `
     <button type="button" class="mode-chip${pupilMode ? " is-pupil" : ""}" id="home-mode-chip" aria-haspopup="dialog" title="Rejimni almashtirish">
-      <span class="mode-chip-icon">${phIcon(pupilMode ? "student" : "chalkboard-teacher")}</span>${label}<span class="mode-chip-caret">${phIcon("caret-right")}</span>
+      <span class="mode-chip-icon">${icon}</span>${label}<span class="mode-chip-caret">${phIcon("caret-right")}</span>
     </button>`;
 }
 
-// Telegram'dagi akkaunt tanlash kabi: ism, avatar, rol belgisi, joriy rejimda ✓
+function leaderPlaceIcon(kind) {
+  return kind === "course" ? ROLE_ICONS.course : ROLE_ICONS.privateSchool;
+}
+
+// Foydalanuvchi rahbar bo'lgan muassasalar (ma'lumot: /api/home)
+function leaderPlaces() {
+  return (homeData?.places || []).filter((place) => isLeaderPlace(place.kind, place.role, place.position));
+}
+
+// Telegram'dagi akkaunt tanlash kabi: ism, avatar, rol belgisi, joriy rejimda ✓. Rahbarda muassasalari birinchi turadi
 function modeSwitcherListHtml(name, photoUrl) {
-  const row = (pupil) => {
-    const current = pupil === pupilMode;
-    return `
+  const mark = (current) =>
+    current ? `<span class="mode-item-check">${phIcon("check")}</span>` : `<span class="mode-item-empty"></span>`;
+  const place = (item) => `
+      <button type="button" class="mode-item" data-mode-pick="leader" data-mode-kind="${escapeHtml(item.kind)}" data-mode-school="${Number(item.school_id)}">
+        <span class="mode-item-avatar"><span class="mode-item-place">${leaderPlaceIcon(item.kind)}</span></span>
+        <span class="mode-item-text">
+          <b>${escapeHtml(item.name)}${item.verified ? VERIFIED_BADGE : ""}</b>
+          <span><i>${item.role === "owner" ? `${item.kind === "course" ? "Markaz" : "Maktab"} admini` : POSITION_TITLES[item.position]}</i> · davomat, to'lovlar</span>
+        </span>
+        ${mark(leaderHome?.id === item.school_id)}
+      </button>`;
+  const row = (pupil) => `
       <button type="button" class="mode-item" data-mode-pick="${pupil ? "pupil" : "teacher"}">
         <span class="mode-item-avatar">
           ${memberAvatarHtml({ name, photo_url: photoUrl }, 46)}
@@ -3803,10 +3887,10 @@ function modeSwitcherListHtml(name, photoUrl) {
             pupil ? "test ishlash, natijalarim" : "testlar, natijalar, do'kon"
           }</span>
         </span>
-        ${current ? `<span class="mode-item-check">${phIcon("check")}</span>` : `<span class="mode-item-empty"></span>`}
+        ${mark(!leaderHome && pupil === pupilMode)}
       </button>`;
-  };
-  return `<div class="mode-list">${row(false)}${row(true)}</div>`;
+  // data-raw: o'quv markaz sahifasida ham maktab qatoridagi so'zlar «markaz»ga almashmasin
+  return `<div class="mode-list" data-raw>${leaderPlaces().map(place).join("")}${row(false)}${row(true)}</div>`;
 }
 
 function openModeSwitcher(chip, name, photoUrl) {
@@ -3815,9 +3899,11 @@ function openModeSwitcher(chip, name, photoUrl) {
       button.addEventListener(
         "click",
         guarded(async () => {
-          const toPupil = button.dataset.modePick === "pupil";
+          const { modePick, modeKind, modeSchool } = button.dataset;
           close();
-          if (toPupil !== pupilMode) await switchHomeMode(toPupil);
+          if (modePick === "leader") {
+            if (leaderHome?.id !== Number(modeSchool)) await switchToLeader(modeKind, modeSchool);
+          } else if (leaderHome || (modePick === "pupil") !== pupilMode) await switchHomeMode(modePick === "pupil");
         })
       )
     );
@@ -3847,9 +3933,10 @@ function openModeSwitcher(chip, name, photoUrl) {
     pick(pop, close);
     return;
   }
+  const views = 2 + leaderPlaces().length;
   const { sheet, close } = openSheet(`
     <h3 class="mode-sheet-title">Kim sifatida kirasiz?</h3>
-    <p class="mode-sheet-sub">Bitta akkaunt, ikki ko'rinish. Istalgan payt almashtirasiz.</p>
+    <p class="mode-sheet-sub">Bitta akkaunt, ${{ 2: "ikki", 3: "uch", 4: "to'rt" }[views] || views} ko'rinish. Istalgan payt almashtirasiz.</p>
     ${modeSwitcherListHtml(name, photoUrl)}`);
   pick(sheet, close);
 }
@@ -3928,6 +4015,9 @@ async function refreshHomePlaces() {
     homeData = fresh;
     const container = document.getElementById("home-body");
     if (container && changed) drawHomeBody(container);
+    // «Rahbar» ko'rinishi: tana muassasaniki, bu yerdan faqat sana olinadi
+    const dateLine = container ? null : document.getElementById("home-date");
+    if (dateLine && homeDateText(fresh)) dateLine.textContent = homeDateText(fresh);
   } catch (_) {
     /* internet yo'q — eslangan holat qoladi */
   }
@@ -4055,6 +4145,35 @@ async function loadHomeBanners() {
   }
 }
 
+// Bosh sahifa sarlavhasi: rejim tugmasi, sana, salom (rahbarda — muassasa nomi) va akkaunt
+function homeHeadHtml(titleHtml, userName) {
+  return `
+    <div class="home-head fade-up">
+      <div class="home-head-text">
+        <div class="home-head-top">
+          ${homeModeChipHtml()}
+          <small id="home-date">${homeDateText(homeData) || "Chittak"}</small>
+        </div>
+        <h1>${titleHtml}</h1>
+      </div>
+      <button type="button" class="home-account" id="home-account-button" aria-label="Akkaunt" title="Akkaunt">
+        ${memberAvatarHtml({ name: userName, photo_url: homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url }, 42)}
+      </button>
+    </div>`;
+}
+
+function wireHomeHead(userName) {
+  document.getElementById("home-account-button").addEventListener("click", guarded(renderAccount));
+  const modeChip = document.getElementById("home-mode-chip");
+  modeChip?.addEventListener(
+    "click",
+    guarded(async () => {
+      if (!homeData) await refreshHomePlaces(); // muassasalar hali kelmagan — ro'yxat to'liq chiqsin
+      if (modeChip.isConnected) openModeSwitcher(modeChip, userName, homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url);
+    })
+  );
+}
+
 function renderHome(userName, backendOk) {
   const firstName = String(userName || "").trim().split(/\s+/)[0];
   const greeting = firstName ? `Salom, ${escapeHtml(firstName)}` : "Chittakka xush kelibsiz";
@@ -4063,18 +4182,7 @@ function renderHome(userName, backendOk) {
   const statusHtml = backendOk ? "" : `<p class="status">Backend bilan aloqa yo'q ❌</p>`;
 
   showPage(`
-    <div class="home-head fade-up">
-      <div class="home-head-text">
-        <div class="home-head-top">
-          ${homeModeChipHtml()}
-          <small id="home-date">${homeDateText(homeData) || "Chittak"}</small>
-        </div>
-        <h1>${greeting}</h1>
-      </div>
-      <button type="button" class="home-account" id="home-account-button" aria-label="Akkaunt" title="Akkaunt">
-        ${memberAvatarHtml({ name: userName, photo_url: homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url }, 42)}
-      </button>
-    </div>
+    ${homeHeadHtml(greeting, userName)}
 
     <section id="home-body" class="home-body"></section>
 
@@ -4082,11 +4190,7 @@ function renderHome(userName, backendOk) {
     ${supportCardHtml(undefined, { bottom: true })}
   `);
 
-  document.getElementById("home-account-button").addEventListener("click", guarded(renderAccount));
-  const modeChip = document.getElementById("home-mode-chip");
-  modeChip?.addEventListener("click", () =>
-    openModeSwitcher(modeChip, userName, homeSnapshot?.photo_url || telegram?.initDataUnsafe?.user?.photo_url)
-  );
+  wireHomeHead(userName);
   renderWebSidebar(isTeacher && pupilMode ? "student" : "home", userName);
 
   // Bannerlar bloki — bosh sahifa tanasida birinchi karta (test kodi / yangi test) ostida turadi
@@ -10110,6 +10214,10 @@ function showSchoolNav(activeTab) {
   host.hidden = false;
   host.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.schoolNav === activeTab);
+    // Menyu qayta chizilmaydi: o'quv markazdan maktabga o'tilganda «Markaz» yozuvi qolib ketmasin
+    const label = localizeInstText(SCHOOL_TABS.find((tab) => tab.id === button.dataset.schoolNav).label);
+    const text = button.lastElementChild;
+    if (text.textContent !== label) text.textContent = label;
   });
 }
 
@@ -10154,7 +10262,9 @@ function schoolTabHeader(title = "") {
 
 function wireSchoolTab(tab) {
   showSchoolNav(tab);
-  document.querySelector('[data-action="back-folder"]').addEventListener("click", renderSchoolFolder);
+  // «Rahbar» ko'rinishida muassasa sahifasining o'zi bosh sahifa: unda «←» yo'q, Profil'dan esa shunga qaytiladi
+  const isHome = leaderHome && leaderHome.id === currentSchool?.id;
+  document.querySelector('[data-action="back-folder"]')?.addEventListener("click", isHome ? () => loadHome() : renderSchoolFolder);
 }
 
 // 🏫 Maktab tabi: maktab haqida ma'lumot
@@ -10170,18 +10280,25 @@ function renderMySchool(school, { refresh = true } = {}) {
     isTeacher = true;
     // Qurilmada oldingi akkauntdan qolgan o'quvchi rejimi — «←» bosh sahifani o'quvchi ko'rinishida ochmasin
     setPupilMode(false);
+    // «Maktab yoki o'quv markazi» deb kirgan rahbar — ilova bundan keyin ham shu sahifadan ochiladi
+    if (isLeaderPlace(school.kind, school.my_role, school.my_position)) setLeaderHome(school.kind, school.id);
   }
+  const asHome = leaderHome?.id === school.id;
 
   showPage(`
     <div data-school-tab="school">
-      <div class="page-header">
+      ${
+        asHome
+          ? homeHeadHtml(`<span data-raw>${escapeHtml(school.name)}</span>${schoolNameBadgeHtml(school)}`, homeSnapshot?.full_name)
+          : `<div class="page-header">
         <button class="back-button" type="button" data-action="back-folder" style="margin:0" aria-label="Orqaga">←</button>
         <div class="page-title-stack">
           <small>${schoolRoleLabel(school)} · ${escapeHtml((isTutor() && LESSON_FORMATS[school.lesson_format]) || school.district)}</small>
           <h2>${escapeHtml(school.name)}${schoolNameBadgeHtml(school)}</h2>
         </div>
         <span class="page-brand is-compact"><img src="/img/chittak-icon.png" alt=""></span>
-      </div>
+      </div>`
+      }
       <section class="${isCenterBoard(school) ? "center-home" : "hero-card school-hero"}">
         <div id="school-stats">${schoolStatsHtml(schoolOverviewCache)}</div>
       </section>
@@ -10253,6 +10370,7 @@ function renderMySchool(school, { refresh = true } = {}) {
   `);
 
   wireSchoolTab("school");
+  if (asHome) wireHomeHead(homeSnapshot?.full_name);
   wireVerifyPromo(school);
   // O'quv markaz: «o'quvchi yo'li» bekatlari va «Bugun» qatorlari
   document.querySelector('[data-school-tab="school"]').addEventListener(
@@ -18668,12 +18786,13 @@ function showPendingPaymentsPrompt(count) {
 }
 
 async function loadHome() {
-  setInstKind("school");
+  setInstKind(leaderHome?.kind || "school");
   // Rol hali tanlanmagan — eslangan ma'lumotga ishonmaymiz: shu orada maktab ochgan yoki qo'shilgan bo'lishi mumkin
   if (homeSnapshot && shouldShowFirstSurvey(homeSnapshot)) homeSnapshot = null;
   if (homeSnapshot) {
-    renderHome(homeSnapshot.full_name || null, true);
     refreshHomeInBackground();
+    if (leaderHome && isTeacher && (await openLeaderHome())) return;
+    renderHome(homeSnapshot.full_name || null, true);
     return;
   }
 
@@ -18695,8 +18814,8 @@ async function loadHome() {
       await renderTestPaymentsPage();
       return;
     }
-    // Hamma bosh sahifadan boshlaydi: o'qituvchining testlari, darslari ham shu yerda
-    renderHome(me.full_name || null, true);
+    // Hamma bosh sahifadan boshlaydi: o'qituvchining testlari, darslari ham shu yerda. Rahbar — muassasasidan
+    if (!(leaderHome && isTeacher && (await openLeaderHome()))) renderHome(me.full_name || null, true);
     if (me.is_teacher && me.pending_payments > 0) showPendingPaymentsPrompt(me.pending_payments);
   } catch (error) {
     isAdmin = false;
