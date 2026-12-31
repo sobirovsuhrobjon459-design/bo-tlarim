@@ -3737,7 +3737,7 @@ let pupilMode = (() => {
   }
 })();
 
-async function switchHomeMode(toPupil) {
+function setPupilMode(toPupil) {
   pupilMode = toPupil;
   try {
     if (toPupil) localStorage.setItem("home-mode", "pupil");
@@ -3745,6 +3745,10 @@ async function switchHomeMode(toPupil) {
   } catch (_) {
     /* xotira yopiq — shu seans uchun ishlaydi */
   }
+}
+
+async function switchHomeMode(toPupil) {
+  setPupilMode(toPupil);
   showToast(toPupil ? "🎒 O'quvchi rejimi" : "🧑‍🏫 O'qituvchi rejimi");
   await loadHome();
 }
@@ -10103,6 +10107,8 @@ function renderMySchool(school, { refresh = true } = {}) {
   if (homeSnapshot?.needs_survey) {
     homeSnapshot = { ...homeSnapshot, needs_survey: false, is_teacher: true };
     isTeacher = true;
+    // Qurilmada oldingi akkauntdan qolgan o'quvchi rejimi — «←» bosh sahifani o'quvchi ko'rinishida ochmasin
+    setPupilMode(false);
   }
 
   showPage(`
@@ -22784,12 +22790,7 @@ async function submitTeacherRegister() {
   // Ro'yxatdan o'tgach — o'qituvchi bosh sahifasi (o'quvchi rejimi bo'lsa o'chadi, ism serverdan yangidan olinadi)
   homeSnapshot = null;
   pageDataCache.clear();
-  pupilMode = false;
-  try {
-    localStorage.removeItem("home-mode");
-  } catch (_) {
-    /* xotira yopiq */
-  }
+  setPupilMode(false);
   renderTeacherWelcome(result, state, subjects);
 }
 

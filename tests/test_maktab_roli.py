@@ -54,3 +54,22 @@ def test_forma_hamma_bosh_maydonni_belgilab_birinchisiga_qaytaradi():
     context.eval("let failed = ''; try { readFormOrThrow(bad('telefon'), () => 1, bad('nom')); } catch (e) { failed = String(e.shownInField); }")
     assert context.eval("failed + '|' + marked.join() + '|' + log.join()") == "true|telefon,nom|scroll:nom,focus:nom"
     assert context.eval("readFormOrThrow(() => 'a', () => 'b').join()") == "a,b"
+
+
+def test_maktab_ochgach_oldingi_akkauntdan_qolgan_oquvchi_rejimi_ochadi():
+    """Qurilmada boshqa akkauntdan o'quvchi rejimi qolgan: maktab ochilgach «←» o'quvchi sahifasiga olib bormasin."""
+    MiniRacer = pytest.importorskip("py_mini_racer").MiniRacer
+    set_mode = "function setPupilMode(" + APP_JS.split("function setPupilMode(", 1)[1].split("\n}", 1)[0] + "\n}"
+    body = APP_JS.split("function renderMySchool(", 1)[1].split("showPage(", 1)[0]
+    context = MiniRacer()
+    context.eval("""
+      const store = { "home-mode": "pupil" };
+      const localStorage = { setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
+      const setInstKind = () => {}, setSchoolId = () => {};
+      let pupilMode = true, isTeacher = false, currentSchool = null, schoolMembershipKnown = false, homeSnapshot = null;
+    """ + set_mode + "\nfunction renderMySchool(" + body + "}")
+    # Roli allaqachon bor o'qituvchi o'quvchi rejimini o'zi tanlagan — maktabiga kirishi uni o'chirmaydi
+    context.eval("homeSnapshot = { needs_survey: false, is_teacher: true }; renderMySchool({ id: 1, kind: 'school' });")
+    assert context.eval("pupilMode + '|' + store['home-mode']") == "true|pupil"
+    context.eval("homeSnapshot = { needs_survey: true, is_teacher: false }; renderMySchool({ id: 1, kind: 'school' });")
+    assert context.eval("[pupilMode, 'home-mode' in store, isTeacher].join()") == "false,false,true"
