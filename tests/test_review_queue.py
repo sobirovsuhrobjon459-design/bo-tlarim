@@ -89,7 +89,7 @@ def test_ai_tavsiyasi_pro_va_balans(monkeypatch):
     client.post(f"/api/pupil/assignments/{essay['id']}/submit", headers=pupils[0], json={"text": "I have a sister."})
     client.post(f"/api/pupil/assignments/{essay['id']}/submit", headers=pupils[1], json={"text": "xato"})
     queue = client.get("/api/assignments/review-queue", headers=as_user(702)).json()
-    assert queue["ai"] == {"enabled": True, "price": 500}
+    assert queue["ai"] == {"enabled": True, "price": 500, "free_left": 0}
     first, second = queue["items"]
     url = lambda item: f"/api/assignments/{essay['id']}/submissions/{item['student_id']}/ai-suggest"  # noqa: E731
 

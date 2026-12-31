@@ -7959,7 +7959,7 @@ function reviewAiHtml(item, ai) {
     return `
       <button type="button" class="rq-ai-ask" id="review-ai-ask">
         <span>✨</span>
-        <span class="rq-ai-ask-text"><b>AI tavsiyasi</b><small>Taxminiy ball va izoh · Pro, ${formatNumber(ai.price)} so'm</small></span>
+        <span class="rq-ai-ask-text"><b>AI tavsiyasi</b><small>Taxminiy ball va izoh · ${ai.free_left ? `Pro'da bepul, shu oy ${ai.free_left} ta qoldi` : `Pro, ${formatNumber(ai.price)} so'm`}</small></span>
       </button>`;
   }
   return `
@@ -18814,6 +18814,14 @@ async function loadHome() {
       await renderTestPaymentsPage();
       return;
     }
+    // Bot eslatmasidagi "⭐ Pro'ni uzaytirish" tugmasi — to'g'ridan-to'g'ri Pro xaridi (bir marta)
+    if (new URLSearchParams(window.location.search).get("open") === "pro" && me.is_teacher && !openedFromLink) {
+      openedFromLink = true;
+      isTeacher = true;
+      renderHome(me.full_name || null, true);
+      await renderCreditPurchaseForm("subscription");
+      return;
+    }
     // Hamma bosh sahifadan boshlaydi: o'qituvchining testlari, darslari ham shu yerda. Rahbar — muassasasidan
     if (!(leaderHome && isTeacher && (await openLeaderHome()))) renderHome(me.full_name || null, true);
     if (me.is_teacher && me.pending_payments > 0) showPendingPaymentsPrompt(me.pending_payments);
@@ -23417,12 +23425,17 @@ function heroAvatarHtml(me) {
             data-initials="${initials}" /></div>`;
 }
 
-// Chittak Pro afzalliklari — bosh sahifadagi kartada va xarid oynasida bir xil
-function proPerksHtml(essayPrice) {
+// Chittak Pro afzalliklari — bosh sahifadagi kartada va xarid oynasida bir xil. info — /api/teacher/balance javobi
+function proPerksHtml(info) {
+  const essayPrice = info?.pro_essay_price || 500;
+  const free = info?.pro_ai?.limit || 0;
+  const aiText = free
+    ? `oyiga ${free} ta bepul, keyin har biri ${formatNumber(essayPrice)} so'm`
+    : `faqat Pro'da, har esse ${formatNumber(essayPrice)} so'm`;
   return `
     <ul class="pro-perks">
       <li><span>♾️</span><span><b>Cheksiz tekshiruv</b> — natijalar uchun token yechilmaydi</span></li>
-      <li><span>🤖</span><span><b>Claude AI esse tekshiruvi</b> — faqat Pro'da, har esse ${formatNumber(essayPrice)} so'm</span></li>
+      <li><span>🤖</span><span><b>Claude AI tekshiruvi</b> (esse, yozma topshiriq) — ${aiText}</span></li>
       <li><span>⭐</span><span><b>Pro belgisi</b> — o'quvchilar testingizda ko'radi</span></li>
     </ul>`;
 }
@@ -23573,7 +23586,7 @@ async function openProOffer(reason = "essay") {
     <div class="pro-offer">
       <h3>${title}</h3>
       <p class="subtitle">${text}</p>
-      ${proPerksHtml(info?.pro_essay_price || 500)}
+      ${proPerksHtml(info)}
       ${
         plans.length
           ? `<button class="btn" type="button" id="pro-offer-buy">⭐ Pro olish · oyiga ${formatNumber(cheapest)} so'mdan</button>`
@@ -24560,7 +24573,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
       }
       ${
         plans.length
-          ? `${proPerksHtml(balanceInfo.pro_essay_price || 500)}
+          ? `${proPerksHtml(balanceInfo)}
              <p class="subtitle">${
                balanceInfo.subscription_active ? "Yangi muddat hozirgi Pro'ning qolgan kunlariga qo'shiladi." : "Muddatni tanlang:"
              }</p>
@@ -25293,7 +25306,7 @@ function renderNewTestForm(testType, draft = {}) {
         ${
           offline
             ? `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;color:#d97706;${essayMode === "ai" ? "" : "display:none"}">
-          ⚠️ <b>Pullik xizmat:</b> AI tekshirgan har bir esse — 500 so'm (Pro chegirmasi), pul hisobingizdan.
+          ⚠️ <b>Pullik xizmat:</b> Pro'dagi oylik bepul AI tekshiruvlar tugagach, har bir esse — 500 so'm, pul hisobingizdan.
           Qo'lyozma tushunarsiz bo'lsa AI xato o'qishi mumkin — natijalarda esse rasmi bilan solishtiring.</p>`
             : draft.paid
               ? `<p class="subtitle" id="essay-ai-warning" style="margin:8px 0 0;${essayMode === "ai" ? "" : "display:none"}">
@@ -25303,7 +25316,7 @@ function renderNewTestForm(testType, draft = {}) {
             Kim to'laydi?</p>
           <label class="setting-row" style="margin-top:6px">
             <input type="radio" name="essay-fee" value="teacher" ${draft.essayFee === "student" ? "" : "checked"} />
-            <span><b>Men to'layman</b> — har esse 500 so'm (Pro chegirmasi)
+            <span><b>Men to'layman</b> — avval Pro'dagi oylik bepul tekshiruvlar, keyin har esse 500 so'm
               <p class="subtitle" style="margin:2px 0 0">«Moliya» bo'limidagi balansingizdan yechiladi.
                 Mablag' yetmasa AI baholamaydi — esseni o'zingiz baholaysiz.</p></span>
           </label>
@@ -25311,7 +25324,7 @@ function renderNewTestForm(testType, draft = {}) {
             <input type="radio" name="essay-fee" value="student" ${draft.essayFee === "student" ? "checked" : ""} />
             <span><b>O'quvchi to'laydi</b>
               <p class="subtitle" style="margin:2px 0 0">Har bir o'quvchi testni boshlashdan oldin 1 000 so'mni
-                Payme yoki Click orqali to'laydi.</p></span>
+                Payme orqali to'laydi.</p></span>
           </label>
           <p class="subtitle" style="margin:6px 0 0">AI ham xato qilishi mumkin — shubhali ballarni ko'rib chiqing.</p>
         </div>`
@@ -30266,18 +30279,20 @@ function essayAiHtml(essay) {
                <button type="button" class="btn btn-ghost" id="essay-pro-button" style="margin:0">⭐ Chittak Pro olish</button>`
           : essay.ai_enabled
             ? `<p class="subtitle" style="margin:0 0 8px">${
-                essay.ai_fee && !essay.ai_paid
+                essay.ai_fee && !essay.ai_paid && !essay.ai_free?.left
                   ? `AI hali baholamagan. Balansingizda mablag' yetmagan bo'lishi mumkin — to'ldiring yoki esseni o'zingiz baholang.`
                   : "⏳ AI esseni baholamoqda — birozdan keyin sahifani yangilang. Uzoq kutilsa, quyidagi tugmani bosing."
               }</p>
                <button type="button" class="btn btn-ghost" id="essay-ai-button" style="margin:0">🤖 AI bilan baholash${
-                 essay.ai_fee && !essay.ai_paid ? ` · ${formatNumber(essay.ai_fee)} so'm` : ""
+                 essay.ai_fee && !essay.ai_paid ? (essay.ai_free?.left ? " · bepul" : ` · ${formatNumber(essay.ai_fee)} so'm`) : ""
                }</button>`
             : `<p class="subtitle" style="margin:0">AI ulanmagan — bu esseni o'zingiz baholang.</p>`
       }
       <p class="subtitle" style="margin:6px 0 0;font-size:12px">Ballni AI o'zi qo'yadi — kerak bo'lsa pastda o'zgartiring.${
         essay.ai_fee
-          ? ` <span style="color:#d97706">💰 AI tekshiruvi — har bir esse ${formatNumber(essay.ai_fee)} so'm, pul hisobingizdan
+          ? ` <span style="color:#d97706">💰 ${
+              essay.ai_free?.limit ? `Pro'da oyiga ${essay.ai_free.limit} ta AI tekshiruvi bepul (${essay.ai_free.left} ta qoldi), keyin` : "AI tekshiruvi —"
+            } har bir esse ${formatNumber(essay.ai_fee)} so'm, pul hisobingizdan
              (qayta baholash bepul).</span>`
           : ""
       }</p>
@@ -32071,6 +32086,68 @@ const LP_ICONS = {
   users: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-2.8-1.7-5-4-5.7"/></svg>`,
 };
 
+// Bosh sahifadagi «Chittak Pro»: imkoniyatlar batafsil, narxdan faqat bitta kichik qator (to'liq narxlar — ilovadagi
+// Pro sahifasida). Sonlar serverdan keladi; Pro sotilmasa yoki so'rov o'tmasa — bo'lim va havolasi ko'rinmaydi
+async function loadLandingPro() {
+  let info = null;
+  try {
+    const response = await fetch("/api/prices");
+    if (response.ok) info = await response.json();
+  } catch (_) {
+    /* ma'lumot yuklanmadi — bo'lim yashirin qoladi */
+  }
+  const section = document.getElementById("lp-pro");
+  if (!section || !info?.plans?.length) return;
+  const month = info.plans.find((plan) => plan.months === 1);
+  const priceText = month
+    ? `oyiga ${formatNumber(month.price)} so'm`
+    : `oyiga ${formatNumber(Math.min(...info.plans.map((plan) => Math.round(plan.price / plan.months))))} so'mdan`;
+  const card = (icon, title, text, view = "", cls = "") => `
+        <article class="lp-feature ${cls}">
+          <div class="lp-feature-head">
+            <span class="lp-icon">${LP_ICONS[icon]}</span>
+            <div><h3>${title}</h3><p>${text}</p></div>
+          </div>${view}
+        </article>`;
+  // AI javobining ko'rinishi: ball va izoh — o'qituvchi natijalarda ko'radigan shaklda
+  const sample = `
+          <figure class="lp-essay">
+            <figcaption>Namuna: AI bahosi</figcaption>
+            <div class="lp-essay-score"><b>19</b><span>/ 24 ball</span></div>
+            <p>Mavzu to'liq ochilgan, fikr izchil. «Kitob — eng yaqin do'st» fikri hayotiy misol bilan asoslangan.
+              Xulosa qisqa qolgan, ikki joyda vergul tushib qolgan.</p>
+          </figure>`;
+  const free = [
+    info.welcome_credits ? `ro'yxatdan o'tganda ${formatNumber(info.welcome_credits)} ta token` : "",
+    info.free_checks ? `har oy ${formatNumber(info.free_checks)} ta titul tekshiruvi` : "",
+  ].filter(Boolean);
+  section.innerHTML = `
+    <div class="lp-wrap">
+      <p class="lp-kicker">Chittak Pro</p>
+      <h2>Tekshirishga ketadigan vaqt o'zingizga qoladi</h2>
+      <div class="lp-features">
+        ${card(
+          "clipboard",
+          "Esseni AI o'qib, baholaydi",
+          `Ilovada yozilgan yoki qog'ozdan rasmga olingan esseni o'qiydi, ball qo'yadi, kuchli tomoni va xatolarini yozib beradi.
+             Oxirgi so'z sizniki: ballni istalgan payt o'zgartirasiz.${info.pro_ai_checks ? ` Har oy ${info.pro_ai_checks} ta AI tekshiruvi Pro'ga kiradi.` : ""}`,
+          sample,
+          "is-dark"
+        )}
+        ${card("sheet", "Cheksiz tekshiruv", "Bepul testlaringizda o'quvchi ham, natija ham cheklanmaydi. Token hisoblash va to'ldirib yurish kerak emas.")}
+        ${card("chart", "Yozma topshiriqqa AI tavsiyasi", "Uy vazifasidagi yozma javobni AI o'qib, taxminiy ball va izoh taklif qiladi. Ma'qul bo'lsa, bir bosishda qo'yasiz.")}
+        ${card("users", "Pro belgisi", "Belgi test sahifangizda turadi. O'quvchi va ota-onalar sizni birinchi ochishdayoq ajratib oladi.")}
+        ${card("school", "Kutilmagan to'lov yo'q", "Obuna o'zi uzaytirilmaydi, kartadan pul yechilmaydi. Tugashidan 3 kun oldin bot eslatadi, qolgan kunlaringiz yo'qolmaydi.")}
+      </div>
+      <div class="lp-pro-start">
+        <button class="lp-btn" type="button" data-lp-login>Pro bilan boshlash</button>
+        <span>${priceText}</span>
+      </div>
+      ${free.length ? `<p class="lp-pro-free">Avval bepul sinab ko'ring: ${free.join(" va ")} sovg'a.</p>` : ""}
+    </div>`;
+  document.querySelectorAll("[data-lp-pro]").forEach((element) => (element.hidden = false));
+}
+
 // Kirmagan mehmon uchun sayt bosh sahifasi (landing); "Telegramda ochish" tugmalari kirish oynasini ochadi
 function renderWebLogin(errorText = "") {
   document.getElementById("web-sidebar")?.remove();
@@ -32108,6 +32185,7 @@ function renderWebLogin(errorText = "") {
             <nav>
               <a href="#lp-features">Imkoniyatlar</a>
               <a href="#lp-how">Qanday ishlaydi</a>
+              <a href="#lp-pro" data-lp-pro hidden>Chittak Pro</a>
               <button class="lp-btn lp-btn-sm lp-btn-ghost" type="button" data-pupil-login>🎒 O'quvchi</button>
               <button class="lp-btn lp-btn-sm" type="button" data-lp-login>Kirish</button>
             </nav>
@@ -32228,6 +32306,8 @@ function renderWebLogin(errorText = "") {
         </div>
       </section>
 
+      <section class="lp-section" id="lp-pro" data-lp-pro hidden></section>
+
       <section class="lp-final">
         <div class="lp-wrap">
           <h2>Chittak bilan <em>bugun boshlang</em></h2>
@@ -32248,6 +32328,7 @@ function renderWebLogin(errorText = "") {
             <h4>Sahifalar</h4>
             <a href="#lp-features">Imkoniyatlar</a>
             <a href="#lp-how">Qanday ishlaydi</a>
+            <a href="#lp-pro" data-lp-pro hidden>Chittak Pro</a>
             <button type="button" data-lp-login>Kirish</button>
           </div>
           <div class="lp-footer-col">
@@ -32292,6 +32373,7 @@ function renderWebLogin(errorText = "") {
   `,
     { exitRoot: true }
   );
+  loadLandingPro();
   const modal = document.getElementById("lp-modal");
   // Oyna ochiq paytda orqadagi sahifa klaviaturaga berk; yopilganda fokus bosilgan tugmaga qaytadi
   const behind = [...modal.parentElement.children].filter((element) => element !== modal);
@@ -32307,7 +32389,11 @@ function renderWebLogin(errorText = "") {
     behind.forEach((element) => (element.inert = true));
     modal.querySelector("button, a, input")?.focus({ preventScroll: true });
   };
-  document.querySelectorAll("[data-lp-login]").forEach((button) => button.addEventListener("click", () => openModal(button)));
+  // Bitta tinglovchi: keyin chiziladigan «Chittak Pro» bo'limidagi tugmalar ham ishlaydi
+  modal.parentElement.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-lp-login]");
+    if (button) openModal(button);
+  });
   if (errorText) openModal(null);
   document.addEventListener("keydown", function onKey(event) {
     if (!modal.isConnected) return document.removeEventListener("keydown", onKey);

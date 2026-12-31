@@ -390,7 +390,8 @@ def _add_missing_columns() -> None:
                      "subscription_until": "TIMESTAMP", "commission_percent": "INTEGER", "created_at": "TIMESTAMP",
                      "subjects": "VARCHAR(300)", "workplace": "VARCHAR(20)", "goals": "VARCHAR(100)",
                      "heard_from": "VARCHAR(20)", "free_checks_period": "VARCHAR(7)",
-                     "free_checks_used": "INTEGER DEFAULT 0"},
+                     "free_checks_used": "INTEGER DEFAULT 0", "pro_soon_for": "TIMESTAMP", "pro_ended_for": "TIMESTAMP",
+                     "pro_ai_period": "VARCHAR(7)", "pro_ai_used": "INTEGER DEFAULT 0"},
         "school_classes": {
             "curator_user_id": "INTEGER", "code_start": "INTEGER", "code_end": "INTEGER", "shift_id": "INTEGER",
             "monthly_fee": "INTEGER", "subject": "VARCHAR(100)", "assistant_user_id": "INTEGER",
@@ -1693,6 +1694,10 @@ async def _finish_expired_tests_loop() -> None:
             await asyncio.to_thread(_pupil_reminders_once)
         except Exception:
             logging.getLogger("backend").warning("O'quvchi eslatmalari (muddat, jadval) yuborilmadi", exc_info=True)
+        try:
+            await asyncio.to_thread(_pro_reminders_once)
+        except Exception:
+            logging.getLogger("backend").warning("Pro tugashi haqida eslatma yuborilmadi", exc_info=True)
         try:
             await asyncio.to_thread(_teacher_digests_once)
         except Exception:
@@ -7117,10 +7122,9 @@ def _free_checks_view(db: Session, teacher: Teacher) -> dict:
     return {"limit": _free_checks_limit(db), "left": _free_checks_left(db, teacher)}
 
 
-def _take_free_check(db: Session, teacher: Teacher) -> bool:
-    """Shu oyning bepul tekshiruvidan bittasini atomar oladi; qolmagan bo'lsa — False (token yechiladi)."""
+def _take_monthly(db: Session, teacher: Teacher, period_column, used_column, limit: int) -> bool:
+    """Oylik bepul limitdan bittasini atomar oladi (yangi oyda hisob noldan); qolmagan bo'lsa — False."""
 
-    limit = _free_checks_limit(db)
     if limit <= 0:
         return False
     period = _free_checks_period()
@@ -7128,19 +7132,109 @@ def _take_free_check(db: Session, teacher: Teacher) -> bool:
     # Yangi oy — hisob noldan
     db.execute(
         update(Teacher)
-        .where(Teacher.id == teacher.id, or_(Teacher.free_checks_period.is_(None), Teacher.free_checks_period != period))
-        .values(free_checks_period=period, free_checks_used=0),
+        .where(Teacher.id == teacher.id, or_(period_column.is_(None), period_column != period))
+        .values({period_column: period, used_column: 0}),
         execution_options=options,
     )
-    # Bir vaqtda kelgan ikki varaq limitdan oshirib yubormasin: shart UPDATE ichida tekshiriladi
+    # Bir vaqtda kelgan ikki so'rov limitdan oshirib yubormasin: shart UPDATE ichida tekshiriladi
     taken = db.execute(
         update(Teacher)
-        .where(Teacher.id == teacher.id, Teacher.free_checks_period == period, Teacher.free_checks_used < limit)
-        .values(free_checks_used=Teacher.free_checks_used + 1),
+        .where(Teacher.id == teacher.id, period_column == period, used_column < limit)
+        .values({used_column: used_column + 1}),
         execution_options=options,
     ).rowcount
-    db.refresh(teacher, ["free_checks_period", "free_checks_used"])
+    db.refresh(teacher, [period_column.key, used_column.key])
     return bool(taken)
+
+
+def _take_free_check(db: Session, teacher: Teacher) -> bool:
+    """Shu oyning bepul tekshiruvidan bittasini atomar oladi; qolmagan bo'lsa — False (token yechiladi)."""
+
+    return _take_monthly(db, teacher, Teacher.free_checks_period, Teacher.free_checks_used, _free_checks_limit(db))
+
+
+# ---------- Chittak Pro: oylik bepul AI tekshiruvlar ----------
+# Pro'da har oy shuncha AI tekshiruvi (testdagi esse yoki topshiriqdagi AI tavsiyasi) bepul; tugagach har biri
+# avvalgidek balansdan (AI_ESSAY_PRICE_PRO, AI_TASK_PRICE). AI xato bersa — tekshiruv hisobga qaytadi.
+
+PRO_FREE_AI_CHECKS = int(os.getenv("PRO_FREE_AI_CHECKS") or 20)
+
+
+def _pro_ai_view(teacher: Teacher | None) -> dict:
+    """{"limit": 20, "left": 17}; Pro faol bo'lmasa left — 0."""
+    if not teacher or not _subscription_active(teacher):
+        return {"limit": PRO_FREE_AI_CHECKS, "left": 0}
+    used = (teacher.pro_ai_used or 0) if teacher.pro_ai_period == _free_checks_period() else 0
+    return {"limit": PRO_FREE_AI_CHECKS, "left": max(0, PRO_FREE_AI_CHECKS - used)}
+
+
+def _take_pro_ai(db: Session, teacher: Teacher) -> bool:
+    return _take_monthly(db, teacher, Teacher.pro_ai_period, Teacher.pro_ai_used, PRO_FREE_AI_CHECKS)
+
+
+def _return_pro_ai(db: Session, teacher: Teacher) -> None:
+    """AI xato berdi — olingan bepul tekshiruv qaytariladi."""
+    db.execute(
+        update(Teacher).where(Teacher.id == teacher.id, Teacher.pro_ai_used > 0)
+        .values(pro_ai_used=Teacher.pro_ai_used - 1),
+        execution_options={"synchronize_session": False},
+    )
+    db.refresh(teacher, ["pro_ai_used"])
+
+
+# ---------- Chittak Pro tugashi haqida eslatma ----------
+# Tugashiga 3 kun qolganda va tugaganida bittadan xabar, kunduzi (Toshkent vaqti 9:00–21:00).
+
+PRO_REMINDER_HOURS = (9, 21)
+PRO_REMINDER_AHEAD = timedelta(days=3)
+
+
+def _pro_reminder_text(db: Session, teacher: Teacher, ended: bool) -> str:
+    until = f"{teacher.subscription_until + TASHKENT_OFFSET:%d.%m.%Y %H:%M}"
+    tokens = f"Hisobingizda {teacher.credits:,} ta token bor".replace(",", " ")
+    if ended:
+        lines = ["⭐ Chittak Pro muddati tugadi.", "",
+                 f"Endi har bir natija uchun 1 token yechiladi. {tokens}.",
+                 "Esseni AI tekshirishi va testdagi Pro belgisi ham o'chdi."]
+    else:
+        lines = [f"⏳ Chittak Pro {until} da tugaydi.", "",
+                 "Shundan keyin har bir natija uchun token yechiladi, esseni AI tekshirishi to'xtaydi. " + tokens + "."]
+    plans = _subscription_plans(db)
+    if plans:
+        lines += ["", *[f"• {plan['months']} oy — {_format_sum(plan['price'])} so'm" for plan in plans]]
+        if not ended:
+            lines += ["", "Hozir uzaytirsangiz, qolgan kunlaringiz yo'qolmaydi — yangi muddat ustiga qo'shiladi."]
+    return NEWLINE.join(lines)
+
+
+def _pro_reminders_once(now: datetime | None = None) -> list[tuple[int, str, dict | None]]:
+    """Fon jarayoni: muddati yaqinlashgan yoki tugagan Pro egalariga xabar (yuborilganlar qaytadi — testlar uchun)."""
+
+    now = now or utcnow()
+    if not PRO_REMINDER_HOURS[0] <= (now + TASHKENT_OFFSET).hour < PRO_REMINDER_HOURS[1]:
+        return []
+    messages = []
+    with SessionLocal() as db:
+        # Ancha oldin tugaganlarga (3 kundan ortiq) yozilmaydi: eslatma birinchi ishga tushganda eskilar bezovta bo'lmasin
+        teachers = db.scalars(select(Teacher).where(
+            Teacher.subscription_until > now - PRO_REMINDER_AHEAD, Teacher.subscription_until <= now + PRO_REMINDER_AHEAD
+        )).all()
+        for teacher in teachers:
+            until, ended = teacher.subscription_until, teacher.subscription_until <= now
+            column = Teacher.pro_ended_for if ended else Teacher.pro_soon_for
+            # Belgilash avval — boshqa jarayon bir vaqtda ikkinchi marta yubormasin
+            claimed = db.execute(
+                update(Teacher).where(Teacher.id == teacher.id, Teacher.subscription_until == until,
+                                      or_(column.is_(None), column != until)).values({column: until}),
+                execution_options={"synchronize_session": False},
+            ).rowcount
+            db.commit()
+            if not claimed or not teacher.user or teacher.user.tg_id <= 0:
+                continue
+            markup = _webapp_markup("⭐ Pro'ni uzaytirish", "open=pro") if _subscription_plans(db) else None
+            messages.append((teacher.user.tg_id, _pro_reminder_text(db, teacher, ended), markup))
+    _pupil_dispatch(messages)
+    return messages
 
 
 # Hisobdagi puldan (method="balance") qilingan xarid platformaga yangi pul olib kelmaydi — u pul
@@ -7269,8 +7363,8 @@ def _purchase_granted_text(purchase: CreditPurchase, teacher: Teacher) -> str:
     if purchase.kind == "subscription":
         until = (teacher.subscription_until + TASHKENT_OFFSET).strftime("%d.%m.%Y")
         return (f"⭐ Chittak Pro faollashdi ({purchase.months} oy) — {until} gacha: tekshiruvlar cheksiz (token "
-                f"yechilmaydi), esseni Claude AI tekshiradi ({AI_ESSAY_PRICE_PRO:,} so'm), testlaringizda Pro belgisi."
-                .replace(",", " "))
+                f"yechilmaydi), oyiga {PRO_FREE_AI_CHECKS} ta AI tekshiruvi bepul (keyin har biri {AI_ESSAY_PRICE_PRO} so'm), "
+                "testlaringizda Pro belgisi.")
     return f"Hisobingizga {purchase.credits} ta token qo'shildi.\nJoriy token: {teacher.credits} ta"
 
 
@@ -8692,6 +8786,13 @@ def _read_saved_answers(attempt: Attempt) -> dict[str, str]:
 def ping() -> dict:
     """Autentifikatsiyasiz oddiy tekshiruv — backend ishlayotganini ko'rsatadi."""
     return {"status": "ok", "message": " ishlayapti ✅"}
+
+
+@app.get("/api/prices")
+def public_prices(db: Session = Depends(get_db)) -> dict:
+    """Bosh sahifadagi «Chittak Pro» bo'limi uchun — kirishsiz. Narxlarni admin panelda admin belgilaydi."""
+    return {"plans": _subscription_plans(db), "welcome_credits": WELCOME_CREDITS, "free_checks": _free_checks_limit(db),
+            "pro_ai_checks": PRO_FREE_AI_CHECKS, "pro_ai_price": AI_ESSAY_PRICE_PRO}
 
 
 @app.get("/api/me")
@@ -10783,7 +10884,7 @@ def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Sessio
         "credits": teacher.credits,
         "subscription_until": teacher.subscription_until,
         "subscription_active": _subscription_active(teacher),
-        "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
+        "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO, "pro_ai": _pro_ai_view(teacher),
         # Bosh sahifadagi Pro banneri: 1 oylik narx (0 — sotilmaydi) va shu oyning token xarajati
         "pro_month_price": _subscription_prices(db).get(1, 0),
         **_month_usage(db, teacher),
@@ -10812,7 +10913,7 @@ def teacher_balance(teacher: Teacher = Depends(get_current_teacher), db: Session
         "subscription_until": teacher.subscription_until,
         "subscription_active": _subscription_active(teacher),
         "subscription_plans": _subscription_plans(db),
-        "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO,
+        "essay_price": AI_ESSAY_PRICE, "pro_essay_price": AI_ESSAY_PRICE_PRO, "pro_ai": _pro_ai_view(teacher),
         **_month_usage(db, teacher),
         "free_checks": _free_checks_view(db, teacher),
         "admin_card": ADMIN_CARD_NUMBER,
@@ -12399,6 +12500,7 @@ def _essay_review(test: Test, attempt: Attempt) -> dict | None:
         # O'quvchi to'laydigan testda — o'qituvchidan olinmaydi
         "ai_fee": AI_ESSAY_PRICE_PRO if test.price == 0 and not _essay_fee_by_student(test) else 0,
         "ai_paid": bool(attempt.essay_ai_paid),
+        "ai_free": _pro_ai_view(test.teacher),  # Pro'ning shu oydagi bepul AI tekshiruvlari
         "pro": bool(test.teacher and _subscription_active(test.teacher)),  # AI tekshiruvi faqat Chittak Pro'da
     }
 
@@ -12412,7 +12514,7 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
 
     from .ai_reader import AIReadError, grade_essay
 
-    charged = _charge_essay_ai(db, test, attempt)
+    charged, from_free = _charge_essay_ai(db, test, attempt)
     try:
         text_value = _essay_text_for_ai(db, test, attempt)
         if text_value:
@@ -12420,10 +12522,13 @@ def _ai_grade_essay_now(db: Session, test: Test, attempt: Attempt, *, overwrite:
         else:
             score, comment = 0, "Esse beti bo'sh — AI qo'lyozmada matn topmadi."
     except AIReadError:
-        if charged:  # AI baholay olmadi — pul qaytariladi (qayta so'ralganda yana yechiladi)
+        if charged or from_free:  # AI baholay olmadi — pul yoki bepul tekshiruv qaytadi (qayta so'ralganda yana olinadi)
             db.refresh(attempt)
             attempt.essay_ai_paid = False
-            add_balance(test.teacher, charged)
+            if from_free:
+                _return_pro_ai(db, test.teacher)
+            else:
+                add_balance(test.teacher, charged)
             db.commit()
         raise
     db.refresh(attempt)  # AI o'qiyotganda o'qituvchi ball qo'ygan bo'lishi mumkin — bazadagisi olinadi
@@ -12462,29 +12567,34 @@ class EssayFeeError(Exception):
     """AI esse tekshiruvi to'lanmadi: muallifda Chittak Pro yo'q yoki (bepul testda) balansida mablag' yetmaydi."""
 
 
-def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> int:
+def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> tuple[int, bool]:
     """
     AI (Claude) bahosi faqat Chittak Pro'da: muallifning Pro'si faol bo'lmasa — EssayFeeError.
-    Bepul testda test tuzuvchining pul balansidan AI_ESSAY_PRICE_PRO so'm (Pro chegirmasi) yechiladi — bitta essega
+    Bepul testda avval Pro'ning oylik bepul tekshiruvi ishlatiladi, u tugagan bo'lsa test tuzuvchining pul
+    balansidan AI_ESSAY_PRICE_PRO so'm (Pro chegirmasi) yechiladi — bitta essega
     bir marta (qayta baholash bepul). Pullik testda olinmaydi. Yetmasa — EssayFeeError (AI baholamaydi, o'qituvchi
-    o'zi baholaydi). Natija: shu chaqiruvda yechilgan summa (0 — yechilmadi).
+    o'zi baholaydi). Natija: (shu chaqiruvda yechilgan summa, bepul tekshiruv ishlatildimi).
     """
 
     if attempt.essay_ai_paid:
-        return 0
+        return 0, False
     # O'quvchi pulni testdan oldin to'lagan bo'lsa (o'shanda Pro faol edi) — Pro keyin tugagan yoki o'qituvchi
     # to'lovchini keyin o'ziga almashtirgan bo'lsa ham baholanadi, o'qituvchidan yechilmaydi
     if test.price <= 0 and attempt.user_id and db.scalar(
         select(Payment.id).where(Payment.user_id == attempt.user_id, Payment.test_id == test.id,
                                  Payment.status == "paid")
     ):
-        return 0
+        return 0, False
     if not test.teacher or not _subscription_active(test.teacher):
         raise EssayFeeError(PRO_ONLY_AI_MESSAGE)
     # Pullik testda — bepul. O'quvchi to'laydigan testda bu yergacha faqat to'lamasdan boshlagan o'quvchi keladi
     # (to'lovchi u testni boshlagandan keyin o'quvchiga almashgan) — uning essesi uchun o'qituvchi to'laydi
     if test.price > 0:
-        return 0
+        return 0, False
+    if _take_pro_ai(db, test.teacher):
+        attempt.essay_ai_paid = True
+        db.commit()
+        return 0, True
     if not withdraw_balance(test.teacher, AI_ESSAY_PRICE_PRO):
         raise EssayFeeError(
             f"Balansingizda mablag' yetarli emas — AI tekshiruvi {AI_ESSAY_PRICE_PRO:,} so'm (har bir esse). "
@@ -12492,7 +12602,7 @@ def _charge_essay_ai(db: Session, test: Test, attempt: Attempt) -> int:
         )
     attempt.essay_ai_paid = True
     db.commit()  # pul yechildi — AI javobini kutayotganda boshqa so'rov ikkinchi marta yechmasin
-    return AI_ESSAY_PRICE_PRO
+    return AI_ESSAY_PRICE_PRO, False
 
 
 @event.listens_for(Session, "after_commit")
@@ -15226,7 +15336,7 @@ def get_teacher_card(teacher: Teacher = Depends(get_current_teacher), db: Sessio
     return {"card_number": teacher.card_number or "", "card_holder": teacher.card_holder or "",
             "card_expiry": teacher.card_expiry or "", "payment_providers": _enabled_providers(),
             "commission_percent": _commission_percent(db, teacher),
-            "pro": _subscription_active(teacher), "pro_essay_price": AI_ESSAY_PRICE_PRO}
+            "pro": _subscription_active(teacher), "pro_essay_price": AI_ESSAY_PRICE_PRO, "pro_ai": _pro_ai_view(teacher)}
 
 
 @app.put("/api/teacher/card")
@@ -24060,7 +24170,8 @@ def assignment_review_queue(class_id: int | None = None, subject: str = "", user
             }
             for submission, assignment, student, school_class in rows[:200]
         ],
-        "ai": {"enabled": _essay_ai_ready(), "price": AI_TASK_PRICE},
+        "ai": {"enabled": _essay_ai_ready(), "price": AI_TASK_PRICE,
+               "free_left": _pro_ai_view(ensure_school_teacher(db, user))["left"]},
     }
 
 
@@ -24080,8 +24191,8 @@ def assignment_ai_suggest(assignment_id: int, student_id: int, user: User = Depe
                           db: Session = Depends(get_db)):
     """
     Yozma javobga AI (Claude) taxminiy ball va izoh beradi — bahoni o'qituvchi qo'yadi.
-    Faqat Chittak Pro'da; har javob uchun bir marta AI_TASK_PRICE so'm (qayta so'ralsa — saqlangani, bepul).
-    AI xato bersa — pul qaytariladi.
+    Faqat Chittak Pro'da; avval Pro'ning oylik bepul tekshiruvi, u tugagach har javob uchun bir marta AI_TASK_PRICE
+    so'm (qayta so'ralsa — saqlangani, bepul). AI xato bersa — pul yoki bepul tekshiruv qaytariladi.
     """
 
     from .ai_reader import AIReadError, suggest_task_grade
@@ -24098,27 +24209,31 @@ def assignment_ai_suggest(assignment_id: int, student_id: int, user: User = Depe
     if not _essay_ai_ready():
         raise HTTPException(status_code=400, detail="AI ulanmagan — administrator API kalitini sozlashi kerak")
 
-    charged = 0
+    charged, from_free = 0, False
     if not submission.ai_paid:
         teacher = ensure_school_teacher(db, user)
         if not teacher or not _subscription_active(teacher):
             raise HTTPException(status_code=402, detail=PRO_ONLY_TASK_AI_MESSAGE)
-        if not withdraw_balance(teacher, AI_TASK_PRICE):
+        from_free = _take_pro_ai(db, teacher)
+        if not from_free and not withdraw_balance(teacher, AI_TASK_PRICE):
             raise HTTPException(status_code=402, detail=(
                 f"Balansingizda mablag' yetarli emas — AI tavsiyasi {AI_TASK_PRICE} so'm. "
                 "«Moliya» → «To'ldirish», yoki javobni o'zingiz baholang"))
         submission.ai_paid = True
         db.commit()  # pul yechildi — AI javobini kutayotganda ikkinchi so'rov qayta yechmasin
-        charged = AI_TASK_PRICE
+        charged = 0 if from_free else AI_TASK_PRICE
 
     try:
         score, comment = suggest_task_grade(assignment.subject, assignment.title, assignment.body,
                                             submission.answer_text, assignment.max_score)
     except AIReadError as error:
-        if charged:  # AI tavsiya bera olmadi — pul qaytariladi
+        if charged or from_free:  # AI tavsiya bera olmadi — pul yoki bepul tekshiruv qaytariladi
             db.refresh(submission)
             submission.ai_paid = False
-            add_balance(ensure_school_teacher(db, user), charged)
+            if from_free:
+                _return_pro_ai(db, ensure_school_teacher(db, user))
+            else:
+                add_balance(ensure_school_teacher(db, user), charged)
             db.commit()
         raise HTTPException(status_code=502, detail=f"AI tavsiya bera olmadi: {error}") from error
     db.refresh(submission)
@@ -28903,8 +29018,9 @@ LEGAL_BOT = os.getenv("LEGAL_BOT", "@chittakapp").strip()
 LEGAL_SUPPORT = ", ".join(f"@{name}" for name in SUPPORT_CONTACTS)
 
 
+PRIVACY_EDITED = "31.12.2026"
 WITHDRAWAL_DAYS = 3  # o'qituvchi /pul bilan so'rov yuborgach, pul shuncha ish kunida kartasiga o'tkaziladi
-OFERTA_EDITED = "23.12.2026"
+OFERTA_EDITED = "31.12.2026"
 
 
 def _oferta_html(db: Session) -> str:
@@ -28968,6 +29084,7 @@ qaytarilmaydi.</p>"""))
 <table>{rows}</table>
 <ul>
   <li>Obuna davrida bepul testlar natijalari uchun token yechilmaydi — tekshiruvlar soni cheklanmaydi.</li>
+  {f"<li>Obunaga har oy {PRO_FREE_AI_CHECKS} ta AI tekshiruvi (esse yoki yozma topshiriq) kiradi; undan keyingi har biri {AI_ESSAY_PRICE_PRO} so'm. Ishlatilmagani keyingi oyga o'tmaydi.</li>" if PRO_FREE_AI_CHECKS else ""}
   <li>Obuna to'lov tasdiqlangan paytdan boshlanadi. Faol obuna ustiga yana obuna olinsa, yangi muddat qolgan kunlarga qo'shiladi.</li>
   <li>Obuna avtomatik uzaytirilmaydi va kartadan o'z-o'zidan pul yechilmaydi.</li>
 </ul>"""))
@@ -29090,6 +29207,8 @@ def oferta_page(db: Session = Depends(get_db)):
 
 
 def _privacy_html() -> str:
+    # Matn haqiqatga mos tursin: server, AI yoki tashqi xizmat almashsa (ai_reader.py, dictionary.py,
+    # deploy-oracle.yml), shu yerni va PRIVACY_EDITED sanasini ham yangilang.
     contacts = "".join(
         f"<li>{label}: {html_escape(text)}</li>"
         for label, text in (("Telegram", LEGAL_SUPPORT), ("Telefon", LEGAL_PHONE), ("E-mail", LEGAL_EMAIL))
@@ -29109,13 +29228,18 @@ def _privacy_html() -> str:
   .muted {{ color: var(--muted); font-size: 14px }}
 </style></head><body><main>
 <h1>Maxfiylik siyosati</h1>
-<p class="muted">Chittak — onlayn test va ta'lim muassasalari platformasi (Telegram bot, Mini App, Android ilova va web sayt).</p>
+<p class="muted">Chittak — onlayn test va ta'lim muassasalari platformasi (Telegram bot, Mini App, Android ilova va web sayt).
+Oxirgi tahrir: {PRIVACY_EDITED}.</p>
 {owner}
 
 <h2>1. Qanday ma'lumotlar saqlanadi</h2>
 <ul>
   <li>Telegram akkaunti: ID, ism, username va profil rasmi havolasi.</li>
-  <li>Test natijalari, javoblar va xizmat ichida kiritilgan ma'lumotlar (o'quvchilar ro'yxati, davomat, to'lovlar).</li>
+  <li>Test natijalari, javoblar, yozma ishlar va ularning rasmlari (titul, esse).</li>
+  <li>Ta'lim muassasasi o'quvchisi haqida: ism, sinf, tug'ilgan sana, yashash manzili, telefon raqami, davomat, baholar,
+    o'qish to'lovlari va yotoqxona yozuvlari. Ularni muassasa yoki o'quvchining o'zi kiritadi, hammasini to'ldirish shart emas.</li>
+  <li>Muassasa xodimi haqida: ism, lavozim, fanlar, telefon raqami va tug'ilgan sana. Pasport raqami endi so'ralmaydi,
+    lekin ilgari kiritilgan bo'lsa, bazada saqlanib turibdi — uni o'chirishni so'rashingiz mumkin.</li>
   <li>Foydalanuvchi o'zi kiritgan profil ma'lumotlari (masalan, telefon raqami).</li>
 </ul>
 
@@ -29128,23 +29252,38 @@ def _privacy_html() -> str:
 
 <h2>3. Ma'lumotlar kimga beriladi</h2>
 <p>Ma'lumotlar sotilmaydi va reklama uchun ishlatilmaydi. Ular faqat xizmatni ko'rsatish uchun zarur hollarda beriladi:
-to'lov tizimlari (Payme, Click) to'lovni amalga oshirish uchun, hamda qonunchilikda nazarda tutilgan hollarda.</p>
+to'lov tizimi (Payme) to'lovni amalga oshirish uchun, hamda qonunchilikda nazarda tutilgan hollarda.</p>
 <p>Xizmat ishlashi uchun quyidagi texnik xizmatlardan foydalaniladi:</p>
 <ul>
-  <li>Server va ma'lumotlar bazasi — Render (Yevropa Ittifoqi, Germaniya); sayt trafigi Cloudflare orqali o'tadi.</li>
-  <li>Xabar va fayllar (natija, hisobot, chek) Telegram orqali yetkaziladi.</li>
-  <li>O'qituvchi tituldagi qo'lda yozilgan javoblarni avtomatik o'qishni yoqsa, faqat javob kataklarining rasmlari
-    sun'iy intellekt xizmatiga (Google Gemini yoki Anthropic Claude) yuboriladi. O'quvchining ismi, sinfi va ID raqami yuborilmaydi.</li>
+  <li>Server va ma'lumotlar bazasi — Oracle Cloud (Germaniya, Frankfurt).</li>
+  <li>Xabar va fayllar (natija, hisobot, chek, topshiriq fayllari) Telegram orqali yetkaziladi. Bazaning zaxira nusxasi ham
+    muntazam ravishda Chittak administratorining yopiq Telegram chatiga yuboriladi (titul va javob kataklari rasmlari unga kirmaydi).</li>
+  <li>Sayt shriftlari Google Fonts'dan yuklanadi, shuning uchun brauzeringiz IP manzilini Google ko'radi.</li>
 </ul>
+<p><b>Sun'iy intellekt (AI).</b> AI faqat quyidagi imkoniyatlar ishlatilganda qatnashadi:</p>
+<ul>
+  <li><b>Tituldagi qo'lda yozilgan javoblarni o'qish</b> — javob kataklarining rasmlari Google Gemini'ga yuboriladi.</li>
+  <li><b>Esse va yozma ishlarni tekshirish</b> (testda «AI orqali tekshirish», topshiriqda AI tavsiyasi, «AI ustoz») — ish
+    matni, mavzusi yoki sharti, qo'lda yozilgan bo'lsa sahifa rasmi ham Anthropic Claude'ga yuboriladi.</li>
+  <li><b>Reading matnidagi so'zlar tarjimasi</b> — matn va undagi so'zlar Google (Gemini, Translate) va dictionaryapi.dev
+    xizmatlariga yuboriladi. Bunda o'quvchi haqida ma'lumot yuborilmaydi.</li>
+</ul>
+<p>Chittak AI xizmatiga o'quvchining ismi, sinfi va ID raqamini qo'shib yubormaydi. Lekin o'quvchi ularni ishning o'ziga yozgan
+bo'lsa, ular matn yoki rasm bilan birga ketadi, shuning uchun esse ichiga shaxsiy ma'lumot yozmaslikni so'raymiz.
+AI bahosi taxminiy: o'qituvchi uni ko'rib, o'zgartira oladi.</p>
 
 <h2>4. Saqlash va himoya</h2>
 <p>Ma'lumotlar himoyalangan serverda saqlanadi. Kirish seanslarining o'zi emas, faqat ularning shifrlangan izi saqlanadi.
-Brauzerda faqat kirish seansi tokeni saqlanadi; reklama yoki kuzatuv cookie'lari ishlatilmaydi.</p>
-<p>Testlar yaratilganidan 10 kun o'tib avtomatik yopiladi va o'chiriladi — undan oldin
-natijalar arxivi o'qituvchiga Telegram orqali yuboriladi.</p>
+Brauzerda kirish seansi tokeni, ishlanayotgan testning javoblari va ko'rinish sozlamalari saqlanadi; reklama yoki kuzatuv
+cookie'lari ishlatilmaydi.</p>
+<p>O'quvchi kabinetining login va parolini muassasa kuratori va rahbariyati ko'ra oladi (unutilganda aytib berish uchun).
+Shuning uchun kabinetga boshqa joyda ishlatadigan parolingizni qo'ymang.</p>
+<p>Testlar odatda yaratilganidan {TEST_LIFETIME.days} kun o'tib avtomatik yopiladi va ro'yxatdan olinadi: natijalar arxivi o'qituvchiga
+Telegram orqali yuboriladi, titul va yozma ish rasmlari serverdan o'chiriladi. Ballar, javoblar va to'lov yozuvlari
+sinf jurnali va o'quvchi natijalari uchun saqlanib qoladi.</p>
 
 <h2>5. O'quvchilar va voyaga yetmaganlar</h2>
-<p>O'quvchilar ma'lumotlarini (ism, sinf, natijalar, davomat) ta'lim muassasasi yoki o'qituvchi kiritadi va ular faqat
+<p>O'quvchilar ma'lumotlarini ta'lim muassasasi, o'qituvchi yoki o'quvchining o'zi kiritadi va ular faqat
 o'quv jarayoni uchun ishlatiladi. Voyaga yetmagan o'quvchining ma'lumotlarini ko'rish, tuzatish yoki o'chirish uchun
 ota-onasi (qonuniy vakili) o'quvchining muassasasiga yoki quyidagi aloqa orqali bizga murojaat qilishi mumkin.</p>
 

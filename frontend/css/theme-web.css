@@ -1625,6 +1625,50 @@ html.web-mode body:has(.lp) {
   line-height: 1.6;
 }
 
+/* Chittak Pro: kartalar «Imkoniyatlar»dagi bilan bir xil, bu yerda faqat AI namunasi va pastki qator */
+.lp-essay {
+  margin: 28px 0 0;
+  padding: 24px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.lp-essay figcaption {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+}
+
+.lp-essay-score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+
+.lp-essay-score b {
+  color: var(--lp-lime);
+  font-size: 40px;
+  line-height: 1;
+}
+
+.lp-pro-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 36px;
+}
+
+.lp-pro-start span,
+.lp-section .lp-pro-free {
+  color: var(--lp-muted);
+  font-size: 16px;
+}
+
+.lp-section .lp-pro-free {
+  margin-top: 14px;
+}
+
 /* Yakuniy chaqiruv */
 .lp-final {
   position: relative;

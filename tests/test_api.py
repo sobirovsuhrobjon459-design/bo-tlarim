@@ -38,6 +38,7 @@ os.environ.update(
     DATABASE_URL="sqlite:///" + DB_PATH.as_posix(),
     DEV_MODE="1",
     WELCOME_CREDITS="75",
+    PRO_FREE_AI_CHECKS="0",  # pullik AI yo'li tekshiriladi; bepul tekshiruvlar — tests/test_pro_eslatma.py da
     ADMIN_ID="4242",
     PAYME_MERCHANT_ID="test_merchant",
     PAYME_SECRET_KEY="test_secret_key",

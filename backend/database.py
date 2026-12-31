@@ -79,7 +79,8 @@ PLATFORM_COMMISSION_PERCENT = int(os.getenv("PLATFORM_COMMISSION_PERCENT") or 20
 
 # Yangi o'qituvchi ro'yxatdan o'tganda beriladigan sovg'a tokenlar.
 # Har bir bepul test natijasi uchun 1 token sarflanadi.
-WELCOME_CREDITS = int(os.getenv("WELCOME_CREDITS") or 1000)
+# 150 — 30 kishilik sinfda 5 ta test: sinab ko'rishga yetadi, keyin token yoki Chittak Pro kerak bo'ladi.
+WELCOME_CREDITS = int(os.getenv("WELCOME_CREDITS") or 150)
 # Referal: taklif qilingan odam o'qituvchi bo'lsa, havola egasiga beriladigan token
 REFERRAL_CREDITS = int(os.getenv("REFERRAL_CREDITS") or 10)
 
@@ -221,6 +222,13 @@ class Teacher(Base):
     # Oylik obuna: shu vaqtgacha token umuman yechilmaydi (cheksiz tekshiruv).
     # O'qituvchi token yoki obunadan birini o'zi tanlab sotib oladi.
     subscription_until: Mapped[datetime | None] = mapped_column(default=None)
+    # Pro tugashi haqida bot eslatmasi: qaysi muddat (subscription_until) uchun yuborilgani. Pro uzaytirilsa
+    # muddat o'zgaradi — yangi muddat uchun eslatma yana o'zi ketadi.
+    pro_soon_for: Mapped[datetime | None] = mapped_column(default=None)
+    pro_ended_for: Mapped[datetime | None] = mapped_column(default=None)
+    # Pro'ga kiradigan oylik bepul AI tekshiruvlar: shu oyda ("2026-12") nechtasi ishlatilgan
+    pro_ai_period: Mapped[str | None] = mapped_column(String(7), default=None)
+    pro_ai_used: Mapped[int] = mapped_column(default=0)
 
     # Pullik test: o'quvchi pulni shu kartaga TO'G'RIDAN-TO'G'RI o'tkazadi va chek
     # yuboradi, o'qituvchi tasdiqlaydi (platforma pulni ushlamaydi).
