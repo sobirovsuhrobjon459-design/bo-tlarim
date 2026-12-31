@@ -4565,6 +4565,7 @@ async function prefetchClassDetails(classes) {
 }
 
 function classHeader(schoolClass) {
+  const menuItems = classMenuItems(schoolClass);
   return `
     <div class="page-header cls-head">
       <button class="back-button" type="button" data-action="back-classes" aria-label="Orqaga" style="margin:0">←</button>
@@ -4573,14 +4574,30 @@ function classHeader(schoolClass) {
         <small>${schoolClass.is_group ? `${escapeHtml(schoolClass.subject)} · ` : ""}${schoolClass.students.length} ta o'quvchi</small>
       </div>
       ${
-        classMenuItems(schoolClass).length
+        menuItems.length
           ? `<button type="button" class="icon-button cls-more" id="class-menu-button" aria-label="Sinf amallari" aria-haspopup="dialog">
                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
              </button>`
           : ""
       }
     </div>
-    <p class="subtitle cls-curator">${curatorLine(schoolClass)}</p>`;
+    <div class="cls-under">
+      <p class="subtitle cls-curator">${curatorLine(schoolClass)}</p>
+      ${
+        menuItems.length
+          ? `<button type="button" class="cls-hint" id="class-menu-hint" aria-haspopup="dialog">${classMenuHint(menuItems)}</button>`
+          : ""
+      }
+    </div>`;
+}
+
+// «⋯» ostidagi pufakcha: menyuda nima borligi ochmasdan ko'rinib turadi (faqat shu odamga ochiq amallar)
+function classMenuHint(menuItems) {
+  const words = ["codes", "logins", "excel", "settings"]
+    .filter((id) => menuItems.some((item) => item.id === id))
+    .map((id) => ({ codes: "ID", logins: "login", excel: "ma'lumotlar", settings: "sozlama" })[id])
+    .join(", ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 // Kam ishlatiladigan amallar — «⋯» menyusida, har biri nima qilishi yozilgan
@@ -4643,7 +4660,9 @@ function wireClassTab(schoolClass, tab) {
   document.querySelector('[data-action="back-classes"]').addEventListener("click", () =>
     renderSchoolClasses(currentSchool, lastClassesScope)
   );
-  document.getElementById("class-menu-button")?.addEventListener("click", () => openClassMenu(schoolClass, tab));
+  ["class-menu-button", "class-menu-hint"].forEach((id) =>
+    document.getElementById(id)?.addEventListener("click", () => openClassMenu(schoolClass, tab))
+  );
 }
 
 /* --- Pastdan ochiladigan oyna (bottom sheet) --- */
@@ -8876,7 +8895,7 @@ function renderAttendanceForm(schoolClass, existing = null, slot = null) {
   showPage(`
     ${attendanceHeader(existing ? "Davomatni tahrirlash" : "Davomat olish", `${schoolClass.name} · ${day}`, "back-class")}
     <details class="atd-lesson" id="att-lesson" ${lessonKnown ? "" : "open"}>
-      <summary><span id="att-lesson-text"></span><em></em></summary>
+      <summary><span id="att-lesson-text"></span><svg class="cls-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
       ${attendanceSubjectFieldHtml(existing ? existing.subject : slot?.subject || schoolClass.subject || "")}
       <div class="atd-times">
         <label for="lesson-start">Dars vaqti</label>
@@ -30926,8 +30945,10 @@ const GUIDES = {
     { el: '#school-nav-host [data-school-nav="profile"]', title: "Profil", text: "Fanlaringiz, telefon raqamingiz va sozlamalar." },
   ],
   class: [
-    { el: "#take-attendance-button", title: "Davomat", text: "Darsda kim bor, kim yo'qligini belgilang." },
+    { el: "#take-attendance-button", title: "Davomat olish", text: "Bugungi dars uchun davomatni shu tugmadan boshlang." },
     { el: '#class-nav-host [data-class-nav="students"]', title: "O'quvchilar", text: "Ro'yxat, reyting va har bir o'quvchi profili." },
+    { el: '#class-nav-host [data-class-nav="attendance"]', title: "Davomat", text: "Darsda kim bor, kim yo'qligini belgilaysiz. Avvalgi davomatlar ham shu yerda." },
+    { el: '#class-nav-host [data-class-nav="tasks"]', title: "Vazifalar", text: "Fanlar bo'yicha uyga vazifa va topshiriqlar." },
     { el: '#class-nav-host [data-class-nav="results"]', title: "Sinov", text: "Sinf testlari va imtihon natijalari." },
     { el: "#class-menu-button", title: "Sinf amallari", text: "Login-parollar, Excel ro'yxat, ID raqamlar va sinf sozlamalari." },
   ],

@@ -12640,6 +12640,23 @@ html:root .shop-revenue #topup-button svg, html:root .shop-revenue #topup-button
 .cls-title small { font-size: 13px; font-weight: 500; color: var(--color-text-muted); }
 .cls-more svg { width: 22px; height: 22px; }
 .cls-curator { margin: 0 0 16px; font-size: 13.5px; }
+/* «⋯» ostidagi pufakcha: menyuda nima borligi doim ko'rinib turadi, uchi «⋯» ga qaragan */
+.cls-under { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 14px; }
+.cls-under .cls-curator {
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; line-height: 1.3; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.cls-hint {
+  position: relative; flex: none; padding: 7px 10px; border: 1px solid #9fd6b5; border-radius: 12px; background: var(--color-surface);
+  font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.3; color: var(--color-text); white-space: nowrap; cursor: pointer;
+}
+.cls-hint::before {
+  content: ""; position: absolute; top: -6px; right: 66px; width: 10px; height: 10px; background: inherit;
+  border: solid #9fd6b5; border-width: 1px 0 0 1px; transform: rotate(45deg);
+}
+.cls-hint::after { content: ""; position: absolute; inset: -6px 0; }
+.cls-hint:active { background: var(--soft, #eef3f0); }
+.cls-hint:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
 .cls-menu { display: grid; }
 .cls-menu button {
@@ -12753,9 +12770,9 @@ html:root .atd-history-head select { width: auto; max-width: 62%; min-height: 0;
 .atd-lesson summary > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .atd-lesson summary b { font-size: 16px; }
 .atd-lesson summary small { font-size: 13.5px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
-.atd-lesson summary em { flex: none; font-style: normal; font-size: 13.5px; font-weight: 700; color: var(--color-primary-dark); }
-.atd-lesson summary em::before { content: "O'zgartirish"; }
-.atd-lesson[open] summary em::before { content: "Yig'ish"; }
+/* Yopiq — ›, ochiq — ⌄ */
+.atd-lesson summary .cls-go { transition: transform 0.18s ease; }
+.atd-lesson[open] summary .cls-go { transform: rotate(90deg); }
 .atd-lesson > .atd-subject { border-top: 1px solid var(--color-border); }
 .atd-subject, .atd-times { display: flex; align-items: center; gap: 8px; min-height: 54px; margin: 0; }
 .atd-times { border-top: 1px solid var(--color-border); }
