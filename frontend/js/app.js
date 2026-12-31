@@ -9566,7 +9566,7 @@ function phoneFieldHtml(value = "", { birthDate = "" } = {}) {
     <label class="field-label" for="profile-birth-date">Tug'ilgan sanangiz <span class="required-mark">*</span></label>
     <input class="input" id="profile-birth-date" type="date" min="1930-01-01" max="${new Date().toISOString().slice(0, 10)}"
            value="${escapeHtml(birthDate || "")}" />
-    <p class="subtitle" style="margin:4px 0 0">🔒 Telefon va tug'ilgan sanani faqat ${isTutor() ? "o'zingiz ko'rasiz" : "maktab rahbariyati ko'radi"}.</p>`;
+    <p class="subtitle" style="margin:4px 0 0">🔒 Bu ma'lumotlarni faqat ${isTutor() ? "o'zingiz ko'rasiz" : "rahbariyat ko'radi"}</p>`;
 }
 
 // Telefon va tug'ilgan sana — formadan o'qib, tekshiradi
@@ -9719,6 +9719,15 @@ async function renderCreateTutor() {
   );
 }
 
+// Forma bo'limining sarlavhasi: belgi, nomi va (kerak bo'lsa) bitta qisqa izoh
+function formCardHead(icon, title, note = "") {
+  return `
+    <div class="form-card-head">
+      <span class="form-card-icon">${phIcon(icon)}</span>
+      <div><h3>${title}</h3>${note ? `<p>${note}</p>` : ""}</div>
+    </div>`;
+}
+
 // 📝 Maktabni ro'yxatdan o'tkazish — hammasi bitta formada
 async function renderCreateSchool() {
   if (isTutor()) return renderCreateTutor();
@@ -9726,6 +9735,8 @@ async function renderCreateSchool() {
 
   showPage(`
     ${schoolPageHeader("Maktab ochish", "back-start")}
+    <section class="form-card">
+      ${formCardHead("buildings", "Maktab haqida")}
     ${locationSelectsHtml()}
     <div id="existing-schools"></div>
 
@@ -9734,13 +9745,12 @@ async function renderCreateSchool() {
       { school: "Masalan: Kelajak xususiy maktabi", course: "Masalan: Kelajak o'quv markazi" }[instKind]
     }" data-raw />
 
-    <p class="section-label" style="margin-top:18px">MAKTAB ADMINI</p>
-    <p class="subtitle" style="margin:0 0 6px">
-      Maktabni ochgan kishi — maktab admini. Admin sinflar yaratadi, ularga kurator tayinlaydi
-      va o'qituvchilarni boshqaradi.
-    </p>
+    </section>
+    <section class="form-card">
+      ${formCardHead("user", "Siz haqingizda", "Maktab admini siz bo'lasiz")}
     ${nameFields}
     ${phoneFieldHtml()}
+    </section>
 
     <button class="btn" id="create-school-button" style="margin-top:18px">🏫 Maktabni ochish</button>
   `);
@@ -9762,12 +9772,17 @@ async function renderCreateSchool() {
         existing.innerHTML = "";
         return;
       }
+      const area = place.district ? "Bu tumanda" : "Bu viloyatda";
       existing.innerHTML = `
-        <p class="section-label" style="margin-top:16px">${place.district ? "BU TUMANDA" : "BU VILOYATDA"} OCHILGAN MAKTABLAR</p>
-        <div id="existing-list"></div>
-        <p class="subtitle" style="margin:6px 0 0">Maktabingiz ro'yxatda bo'lsa — yangisini ochmang: maktab adminidan taklif havolasini so'rang.</p>`;
-      await showSchoolsFor(place, document.getElementById("existing-list"), {
-        emptyText: "Hali maktab ochilmagan — birinchi bo'lib oching!",
+        <div class="form-existing">
+          <h4 hidden>${area}gi maktablar</h4>
+          <div id="existing-list"></div>
+          <p class="form-existing-hint" hidden>Shu yerdami? Adminidan taklif havolasini oling</p>
+        </div>`;
+      const box = existing.firstElementChild;
+      const list = document.getElementById("existing-list");
+      await showSchoolsFor(place, list, {
+        emptyText: `${area} hali maktab yo'q`,
         // Bosiladigani faqat o'z maktabi — unga qaytish
         onPick: async (school) => {
           if (!school.is_mine || !(await confirmLeave())) return;
@@ -9776,6 +9791,10 @@ async function renderCreateSchool() {
           else renderOwnSchoolReturn(school, renderCreateSchool);
         },
       });
+      // Ro'yxat bo'sh bo'lsa, sarlavha va maslahat ortiqcha
+      const found = Boolean(list.querySelector(".pick-item"));
+      box.classList.toggle("has-items", found);
+      box.querySelectorAll("h4, .form-existing-hint").forEach((node) => { node.hidden = !found; });
     },
   });
 

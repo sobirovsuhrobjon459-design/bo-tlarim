@@ -12836,3 +12836,21 @@ html:root .atd-subject select { flex: 0 1 62%; min-width: 0; height: 42px; min-h
   .atd-pick button::before { width: 30px; height: 30px; }
   .atd-name { gap: 4px; font-size: 14px; }
 }
+
+/* ---------- Bo'limli forma: sarlavha, maydon nomi va izoh bir qarashda farq qiladi ---------- */
+.form-card { margin: 14px 0 0; padding: 18px 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 20px; }
+.form-card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.form-card-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 13px; background: var(--mint); color: var(--color-primary-dark); }
+.form-card-icon svg { width: 23px; height: 23px; }
+.form-card-head h3 { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.25; letter-spacing: -0.02em; }
+.form-card-head p { margin: 2px 0 0; font-size: 13px; font-weight: 500; color: var(--color-text-muted); }
+.form-card .field-label { margin: 16px 0 6px; font-size: 14px; font-weight: 700; color: var(--color-text); }
+.form-card-head + .field-label { margin-top: 0; }
+.form-card :is(.input, select) { margin: 0; background-color: var(--color-bg); }
+.form-card .input::placeholder { font-weight: 500; color: var(--color-text-muted); opacity: 0.75; }
+.form-card .subtitle { font-size: 13px; font-weight: 500; }
+.form-existing.has-items { margin-top: 14px; padding: 12px; background: var(--mint); border-radius: 16px; }
+.form-existing h4 { margin: 0 0 8px; font-size: 13px; font-weight: 800; color: var(--color-primary-dark); }
+.form-existing .panel.pick-list { margin: 0; gap: 6px; }
+.form-existing .panel.pick-list .pick-item { padding: 11px 12px; border: 0; border-radius: 12px; box-shadow: none; }
+.form-existing-hint { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--color-text); }
