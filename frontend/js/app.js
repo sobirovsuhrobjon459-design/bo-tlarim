@@ -5401,7 +5401,7 @@ function classStudentRow(student, index, byRating) {
   const rating = byRating ? student.rating : null;
   const away = student.away ? STUDENT_STATUS_OPTIONS.find((item) => item.id === student.away) : null;
   const lead = byRating
-    ? `<span class="cls-lead ${rating && rating.rank <= 3 ? `is-top top-${rating.rank}` : ""}">${rating ? rating.rank : "–"}</span>`
+    ? `<span class="cls-lead is-rank ${rating && rating.rank <= 3 ? `is-top top-${rating.rank}` : ""}">${rating ? rating.rank : "–"}</span>`
     : `<span class="cls-lead">${student.code || index + 1}</span>`;
   const percent = rating ? Math.max(0, Math.min(100, Number(rating.avg) || 0)) : 0;
   return `
@@ -14370,6 +14370,62 @@ async function renderPupilWordBank({ back = null, mode = wordBankMode } = {}) {
   setMode(mode);
 }
 
+// Ota-onaga shundayligicha yuboriladi: kimniki, login-parol va kabinetni bir bosishda ochadigan havola
+function pupilLoginText(student, data) {
+  return [
+    student.name,
+    [data.class_name, data.school_name].filter(Boolean).join(" · "),
+    `Login: ${student.login}`,
+    student.password ? `Parol: ${student.password}` : "",
+    student.password
+      ? `Kabinetni ochish: ${pupilLoginLink(data.school_id, student.login, student.password)}`
+      : "Kirish: https://www.chittak.uz → «Maktab o'quvchisi»",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// Ulashish belgisi bosilganda: yuborish yoki nusxalash
+function openPupilLoginShare(student, data) {
+  const text = pupilLoginText(student, data);
+  // Telefon brauzerida tizimning o'z ulashish oynasi (Telegram, SMS...), qolgan joyda Telegram
+  const viaSystem = !telegram?.initData && Boolean(navigator.share) && window.matchMedia("(pointer: coarse)").matches;
+  const { sheet, close } = openSheet(`
+    <h3 style="margin:0">${escapeHtml(student.name)}</h3>
+    <p class="subtitle" style="margin:2px 0 8px">${student.password ? "Login va parol" : "Faqat login — parol ko'rinmaydi"}</p>
+    <div class="cls-menu">
+      <button type="button" data-share="send">
+        <span class="cls-menu-icon">${phIcon("paper-plane-tilt")}</span>
+        <span class="cls-menu-text"><b>Yuborish</b><small>${viaSystem ? "Telegram, SMS yoki boshqa ilova orqali" : "Telegram orqali"}</small></span>
+      </button>
+      <button type="button" data-share="copy">
+        <span class="cls-menu-icon">${phIcon("copy")}</span>
+        <span class="cls-menu-text"><b>Nusxalash</b><small>Matnni o'zingiz kerakli joyga qo'yasiz</small></span>
+      </button>
+    </div>
+  `);
+  sheet.querySelector('[data-share="send"]').addEventListener(
+    "click",
+    guarded(async () => {
+      close();
+      if (!viaSystem) {
+        openExternalLink(`https://t.me/share/url?url=${encodeURIComponent(" ")}&text=${encodeURIComponent(text)}`);
+        return;
+      }
+      await navigator.share({ text }).catch((error) => {
+        if (error.name !== "AbortError") throw error; // foydalanuvchi oynani o'zi yopdi — xato emas
+      });
+    })
+  );
+  sheet.querySelector('[data-share="copy"]').addEventListener(
+    "click",
+    guarded(async () => {
+      close();
+      await copyToClipboard(text, student.password ? `📋 Login va parol nusxalandi: ${student.name}` : `📋 Faqat login nusxalandi: ${student.name}`);
+    })
+  );
+}
+
 // 🏫 Sinf → "🔑 Ilovaga kirish": o'quvchilarning login va parollari (kurator va rahbariyat)
 async function renderPupilLogins(schoolClass) {
   const data = await api(`/api/classes/${schoolClass.id}/pupil-logins`);
@@ -14386,7 +14442,7 @@ async function renderPupilLogins(schoolClass) {
             ${item.last_login_at ? "" : `<small class="pupil-not-in">Hali kirmagan</small>`}
           </span>
           <button type="button" class="icon-button" data-pupil-reset="${item.id}" title="Yangi parol berish" aria-label="Yangi parol berish">🔄</button>
-          <button type="button" class="icon-button" data-pupil-copy="${item.id}" title="Login va parolni nusxalash" aria-label="Login va parolni nusxalash">${phIcon("copy")}</button>
+          <button type="button" class="icon-button" data-pupil-share="${item.id}" title="Login va parolni ulashish" aria-label="${escapeHtml(item.name)}: login va parolni ulashish">${phIcon("export")}</button>
         </div>`
     )
     .join("");
@@ -14414,27 +14470,8 @@ async function renderPupilLogins(schoolClass) {
       )
     )
   );
-  document.querySelectorAll("[data-pupil-copy]").forEach((button) =>
-    button.addEventListener(
-      "click",
-      guarded(async () => {
-        const student = data.students.find((item) => String(item.id) === button.dataset.pupilCopy);
-        // Ota-onaga shundayligicha yuboriladi: kimniki, login-parol va kabinetni bir bosishda ochadigan havola
-        const lines = [
-          student.name,
-          [data.class_name, data.school_name].filter(Boolean).join(" · "),
-          `Login: ${student.login}`,
-          student.password ? `Parol: ${student.password}` : "",
-          student.password
-            ? `Kabinetni ochish: ${pupilLoginLink(data.school_id, student.login, student.password)}`
-            : "Kirish: https://www.chittak.uz → «Maktab o'quvchisi»",
-        ];
-        await copyToClipboard(
-          lines.filter(Boolean).join("\n"),
-          student.password ? `📋 Login va parol nusxalandi: ${student.name}` : `📋 Faqat login nusxalandi: ${student.name}`
-        );
-      })
-    )
+  document.querySelectorAll("[data-pupil-share]").forEach((button) =>
+    button.addEventListener("click", () => openPupilLoginShare(data.students.find((item) => String(item.id) === button.dataset.pupilShare), data))
   );
   document.querySelectorAll("[data-pupil-reset]").forEach((button) =>
     button.addEventListener(
