@@ -9457,11 +9457,12 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
     review = _attempt_review(db, test, attempt)
     report = build_rasch_report(db, test)
     row = next((row for row in report["rows"] if row["attempt_id"] == attempt.id), None)
+    has_rasch = bool(row) and row["dtm_ball"] is None  # DTM'da natija — faqat DTM bali, Rasch bali chalg'itadi
     return {
         **review,
         "title": test.title,
         "subject": test.subject,
-        "ball": row["ball"] if row else None,
+        "ball": row["ball"] if has_rasch else None,
         "dtm_ball": row["dtm_ball"] if row else None,
         "dtm_max": report["dtm_max"],
         "grade": row["grade"] if row else None,
@@ -9471,7 +9472,7 @@ def my_attempt_review(attempt_id: int, user: User = Depends(get_current_user), d
         "test_ball": row["test_ball"] if row else None,
         "essay_ball": row["essay_ball"] if row else None,
         "essay_pending": bool(row and row["essay_pending"]),
-        "cert_percent": row["cert_percent"] if row else None,
+        "cert_percent": row["cert_percent"] if has_rasch else None,
         "participants": report["summary"]["participants"],
     }
 
@@ -9504,7 +9505,10 @@ def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
     row, report = row_of(test, attempt.id)
     total = _question_count(test)
     delta = None
-    if row and row.get("ball") is not None and attempt.finished_at:
+    # DTM testida natija — DTM bali; Rasch bali va foizi kartaga chiqmaydi
+    has_rasch = bool(row) and row["dtm_ball"] is None
+    metric = "ball" if has_rasch else "dtm_ball"
+    if row and row.get(metric) is not None and attempt.finished_at:
         # Shu fandagi oldingi yakunlangan test natijasi bilan farq
         previous = db.execute(
             select(Attempt, Test).join(Test, Test.id == Attempt.test_id).where(
@@ -9515,8 +9519,8 @@ def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
         ).first()
         if previous:
             previous_row, _ = row_of(previous[1], previous[0].id)
-            if previous_row and previous_row.get("ball") is not None:
-                delta = round(float(row["ball"]) - float(previous_row["ball"]), 1)
+            if previous_row and previous_row.get(metric) is not None:
+                delta = round(float(row[metric]) - float(previous_row[metric]), 1)
     finished = attempt.finished_at or utcnow()
     local = finished + TASHKENT_OFFSET
     return {
@@ -9526,8 +9530,10 @@ def _result_card_data(db: Session, user: User, attempt_id: int) -> dict:
         "date_full": local.strftime("%d.%m.%Y"),
         # Sertifikat raqami: «CH» + yil + urinish raqami (sertifikatdagi «UZ26 1230980» kabi)
         "number": f"CH{local.year % 100:02d} {attempt.id:07d}",
-        "ball": row["ball"] if row else None,
-        "cert_percent": row["cert_percent"] if row else None,
+        "ball": row["ball"] if has_rasch else None,
+        "dtm_ball": row["dtm_ball"] if row else None,
+        "dtm_max": report["dtm_max"],
+        "cert_percent": row["cert_percent"] if has_rasch else None,
         "test_ball": row["test_ball"] if row else None,
         "essay_ball": row["essay_ball"] if row else None,
         "grade": row["grade"] if row else None,
@@ -9653,13 +9659,18 @@ def result_card_image(data: dict, size: str = "a4", show_name: bool = True, show
     # Ma'lumot qatorlari
     name_parts = (data.get("name") or "").split()
     first, last = (name_parts[0], " ".join(name_parts[1:])) if name_parts else ("", "")
-    if data.get("ball") is not None:
+    dtm = f"{float(data['dtm_ball']):g}".replace(".", ",") if data.get("dtm_ball") is not None else None
+    if dtm:
+        score_big, score_unit = dtm, "DTM bali"
+    elif data.get("ball") is not None:
         score_big, score_unit = f"{float(data['ball']):.2f}", "ball"
     else:
         score_big, score_unit = f"{round(data.get('percent') or 0)}%", "to'g'ri"
     percent = data.get("cert_percent") if data.get("cert_percent") is not None else data.get("percent")
     main_rows = [("Fan:", data.get("subject") or "—"), ("Test:", data.get("title") or "—")]
-    if data.get("ball") is not None:
+    if dtm:
+        main_rows.append(("DTM bali:", f"{dtm} / {data['dtm_max']:g}"))
+    elif data.get("ball") is not None:
         main_rows.append(("Umumiy to'plagan bali:", f"{float(data['ball']):.2f}"))
     main_rows.append(("Foiz ko'rsatkichi:", f"{float(percent or 0):.2f} %"))
     if data.get("grade"):

@@ -57,7 +57,12 @@ def test_dtm_testida_daraja_chiqmaydi(count):
     assert review["grade"] is None and review["rank"] == 1, review
     with SessionLocal() as session:
         user = session.query(main.User).filter_by(tg_id=901).one()
-        assert main._result_card_data(session, user, attempt_id)["grade"] is None
+        card = main._result_card_data(session, user, attempt_id)
+    # Rasch bali va foizi o'quvchiga ko'rsatilmaydi: 90 savolda — DTM bali, boshqa sonda — to'g'ri javoblar
+    dtm_ball = 189.0 if count == 90 else None
+    for shown in (review, card):
+        assert (shown["ball"], shown["cert_percent"], shown["grade"], shown["dtm_ball"]) == (None, None, None, dtm_ball), shown
+    assert main.result_card_image(card, "a4").startswith(b"\x89PNG")
 
     # Botga boradigan natija xabari
     with SessionLocal() as session:
@@ -77,4 +82,6 @@ def test_rasch_testida_daraja_qoladi():
     rows = client.get(f"{base}/results", headers=as_user(555)).json()["rows"]
     assert all(row["grade"] in GRADES for row in rows), rows
     assert client.get(f"/api/me/attempts/{attempt_id}/review", headers=as_user(901)).json()["grade"] in GRADES
+    review = client.get(f"/api/me/attempts/{attempt_id}/review", headers=as_user(901)).json()
+    assert review["ball"] is not None and review["cert_percent"] is not None, review
     assert "Baho" in pdf and "Darajalar:" in pdf
