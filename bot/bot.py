@@ -496,7 +496,7 @@ async def handle_guide_button(message: Message) -> None:
 
 @dispatcher.message(Command("pul"))
 async def handle_money(message: Message) -> None:
-    """/pul — o'qituvchi balansi; Click/Payme orqali tushgan pulni shu yerdan yechib oladi."""
+    """/pul — o'qituvchi balansi; Payme orqali tushgan pulni shu yerdan yechib oladi."""
 
     from backend.database import SessionLocal
     from backend.main import bot_withdrawal_overview
@@ -919,7 +919,7 @@ async def _setup_menu_button() -> None:
             BotCommand(command="yordam", description="Qo'llanma va ilova haqida"),
             BotCommand(command="restart", description="Botni qayta ishga tushirish"),
         ]
-        # Pul yechish faqat Click/Payme ulanganda ma'noli (pul platformaga tushadi)
+        # Pul yechish faqat Payme ulanganda ma'noli (pul platformaga tushadi)
         if _enabled_providers():
             commands.append(BotCommand(command="pul", description="O'qituvchi: balans va pulni yechish"))
         await bot.set_my_commands(commands)

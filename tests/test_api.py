@@ -44,9 +44,6 @@ os.environ.update(
     PAYME_SECRET_KEY="test_secret_key",
     PLATFORM_COMMISSION_PERCENT="30",
     ADMIN_CARD_NUMBER="8600 1234 5678 9012",
-    CLICK_SERVICE_ID="111",
-    CLICK_MERCHANT_ID="222",
-    CLICK_SECRET_KEY="click_secret",
 )
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -466,13 +463,12 @@ def test_notogri_kalit_qabul_qilinmaydi():
 
 
 def test_pullik_test_tolov_tizimisiz_yaratilmaydi():
-    """Payme/Click ulanmagan va o'qituvchi kartasi yo'q bo'lsa, pullik test yaratilmaydi (karta so'raladi)."""
+    """Payme ulanmagan va o'qituvchi kartasi yo'q bo'lsa, pullik test yaratilmaydi (karta so'raladi)."""
     reset_database()
     register_teacher()
 
-    original, original_click = main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID
+    original = main.PAYME_MERCHANT_ID
     main.PAYME_MERCHANT_ID = ""
-    main.CLICK_SERVICE_ID = ""
     try:
         assert client.get("/api/me", headers=as_user(555)).json()["payment_providers"] == []
         response = client.post(
@@ -489,19 +485,12 @@ def test_pullik_test_tolov_tizimisiz_yaratilmaydi():
             },
             headers=as_user(555),
         )
-        assert response.status_code == 422 and "Payme/Click" in response.text, response.text
+        assert response.status_code == 422 and "Payme" in response.text, response.text
     finally:
         main.PAYME_MERCHANT_ID = original
-        main.CLICK_SERVICE_ID = original_click
 
-    # Faqat Click ulangan bo'lsa ham pullik test yaratiladi
-    original = main.PAYME_MERCHANT_ID
-    main.PAYME_MERCHANT_ID = ""
-    try:
-        assert client.get("/api/me", headers=as_user(555)).json()["payment_providers"] == ["click"]
-        assert create_test(price=5000)["code"]
-    finally:
-        main.PAYME_MERCHANT_ID = original
+    assert client.get("/api/me", headers=as_user(555)).json()["payment_providers"] == ["payme"]
+    assert create_test(price=5000)["code"]
 
 
 def test_yopiq_testni_pullik_qilib_bolmaydi():
@@ -1649,55 +1638,30 @@ def test_kredit_narx_pogonalari():
     assert [price(n) // n for n in (1, 100, 101, 150, 151, 300, 301, 500, 501, 8000)] ==         [1200, 1200, 1000, 1000, 650, 650, 500, 500, 450, 450]
 
 
-def _click_form(action: int, ref: str, amount, prepare_id=None, click_trans_id="9001", error=0) -> dict:
-    import hashlib
-
-    form = {"click_trans_id": click_trans_id, "service_id": "111", "click_paydoc_id": "5", "merchant_trans_id": ref,
-            "amount": str(amount), "action": str(action), "error": str(error), "error_note": "", "sign_time": "2026-10-09 12:00:00"}
-    if prepare_id is not None:
-        form["merchant_prepare_id"] = str(prepare_id)
-    parts = [form["click_trans_id"], "111", "click_secret", ref] + ([str(prepare_id)] if prepare_id is not None else []) + \
-        [form["amount"], form["action"], form["sign_time"]]
-    form["sign_string"] = hashlib.md5("".join(parts).encode()).hexdigest()
-    return form
-
-
-def test_click_orqali_kredit_avtomatik_tushadi():
-    """Click: Prepare + Complete; imzo, summa, takror to'lov va bekor qilish tekshiriladi."""
+def test_click_butunlay_olib_tashlangan():
+    """Click orqali buyurtma ochilmaydi, webhook manzillari yo'q; eski Click kaliti zaxira nusxaga tushmaydi."""
     reset_database()
     register_teacher(tg_id=777)
-    start = credits_of(777)
+    for provider in ("click", "uzum"):
+        refused = client.post("/api/teacher/credit-purchases", json={"credits": 5, "provider": provider}, headers=as_user(777))
+        assert refused.status_code == 422, refused.text
+    for path in ("/api/click/prepare", "/api/click/complete", "/api/school-pay/1/click/prepare"):
+        assert client.post(path, data={}).status_code in (404, 405), path
+    assert "click_enabled" not in client.get("/api/teacher/balance", headers=as_user(777)).json()
 
-    purchase = client.post("/api/teacher/credit-purchases", json={"credits": 100, "provider": "click"}, headers=as_user(777)).json()
-    assert purchase["checkout_url"].startswith("https://my.click.uz/services/pay?"), purchase
-    assert f"transaction_param=c{purchase['id']}" in purchase["checkout_url"] and "amount=120000" in purchase["checkout_url"]
-    ref, amount = f"c{purchase['id']}", "120000.00"
-
-    # Imzo noto'g'ri yoki summa xato — rad etiladi
-    bad = _click_form(0, ref, amount); bad["sign_string"] = "0" * 32
-    assert client.post("/api/click/prepare", data=bad).json()["error"] == -1
-    assert client.post("/api/click/prepare", data=_click_form(0, ref, "1000.00")).json()["error"] == -2
-    assert client.post("/api/click/prepare", data=_click_form(0, "c999999", amount)).json()["error"] == -5
-
-    prepared = client.post("/api/click/prepare", data=_click_form(0, ref, amount)).json()
-    assert prepared["error"] == 0 and prepared["merchant_prepare_id"] == purchase["id"], prepared
-    assert credits_of(777) == start  # hali pul yechilmagan
-
-    done = client.post("/api/click/complete", data=_click_form(1, ref, amount, prepare_id=purchase["id"])).json()
-    assert done["error"] == 0 and done["merchant_confirm_id"] == purchase["id"], done
-    assert credits_of(777) == start + 100
-    again = client.post("/api/click/complete", data=_click_form(1, ref, amount, prepare_id=purchase["id"])).json()
-    assert again["error"] == -4 and credits_of(777) == start + 100  # ikki marta yozilmaydi
-
-    # Click tomonda to'lov o'tmasa — bekor, kredit yo'q
-    second = client.post("/api/teacher/credit-purchases", json={"credits": 10, "provider": "click"}, headers=as_user(777)).json()
-    ref2 = f"c{second['id']}"
-    client.post("/api/click/prepare", data=_click_form(0, ref2, "12000.00", click_trans_id="9002"))
-    failed = client.post("/api/click/complete", data=_click_form(1, ref2, "12000.00", prepare_id=second["id"], click_trans_id="9002", error=-5017)).json()
-    assert failed["error"] == -9 and credits_of(777) == start + 100
-
-    # Sozlanmagan provider — 503
-    assert client.post("/api/teacher/credit-purchases", json={"credits": 5, "provider": "uzum"}, headers=as_user(777)).status_code == 422
+    with SessionLocal() as session:
+        # Eski Click xaridi tarixda qoladi, lekin uni Payme to'lay olmaydi
+        teacher_id = session.query(main.Teacher).one().id
+        paid = main.CreditPurchase(teacher_id=teacher_id, credits=10, amount=12_000, method="click", status="paid")
+        pending = main.CreditPurchase(teacher_id=teacher_id, credits=10, amount=12_000, method="click")
+        session.add_all([paid, pending, main.AppSetting(key="click_secret_key", value="ESKI-CLICK-KALIT")])
+        session.commit()
+        pending_id = pending.id
+        assert "ESKI-CLICK-KALIT" not in main.export_database(session).decode("utf-8")
+    history = client.get("/api/teacher/credit-purchases", headers=as_user(777)).json()
+    assert [(item["method"], item["status"]) for item in history] == [("click", "paid")], history
+    check = payme("CheckPerformTransaction", {"amount": 1_200_000, "account": {"order_id": f"c{pending_id}"}})
+    assert check.get("error", {}).get("code") == -31050, check
 
 
 def test_payme_sinov_rejimi_havolasi():
@@ -4218,8 +4182,8 @@ def _legacy_card_payment(code: str, tg_id: int) -> int:
         return payment.id
 
 
-def test_pullik_test_faqat_payme_click_orqali_tolanadi():
-    """O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov yo'q: pullik test faqat Payme/Click orqali; karta — pul yechish
+def test_pullik_test_faqat_payme_orqali_tolanadi():
+    """O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov yo'q: pullik test faqat Payme orqali; karta — pul yechish
     uchun. Oldin (karta orqali) yuborilgan cheklarni o'qituvchi baribir tasdiqlaydi yoki rad etadi."""
     reset_database()
     register_teacher(tg_id=555)
@@ -4227,7 +4191,7 @@ def test_pullik_test_faqat_payme_click_orqali_tolanadi():
     credits_before = credits_of(555)
     key = [{"number": 1, "question_type": "single", "option_count": 4, "correct": "B"}]
 
-    # Payme/Click ulanmagan — karta kiritilgan bo'lsa ham pullik test yaratilmaydi
+    # Payme ulanmagan — karta kiritilgan bo'lsa ham pullik test yaratilmaydi
     card = client.put("/api/teacher/card", json={"card_number": "8600-1234 5678 9012", "card_expiry": "12/30",
                                                  "card_holder": "  Ali   Valiyev "}, headers=as_user(555))
     assert card.status_code == 200 and card.json() == {"card_number": "8600123456789012", "card_expiry": "12/30",
@@ -4239,12 +4203,12 @@ def test_pullik_test_faqat_payme_click_orqali_tolanadi():
     try:
         blocked = client.post("/api/teacher/tests", headers=as_user(555), json={
             "title": "Pullik", "subject": "Matematika", "mode": "key", "price": 15000, "key_questions": key})
-        assert blocked.status_code == 422 and "Payme/Click" in blocked.text, blocked.text
+        assert blocked.status_code == 422 and "Payme" in blocked.text, blocked.text
         assert client.get("/api/teacher/card", headers=as_user(555)).json()["payment_providers"] == []
     finally:
         main._enabled_providers = original
 
-    # Ulangan — yaratiladi; o'quvchiga karta ko'rsatilmaydi, faqat Payme/Click; chek qabul qilinmaydi
+    # Ulangan — yaratiladi; o'quvchiga karta ko'rsatilmaydi, faqat Payme; chek qabul qilinmaydi
     teacher_card = client.get("/api/teacher/card", headers=as_user(555)).json()
     assert teacher_card["payment_providers"] and teacher_card["commission_percent"] == 30
     code = create_test(tg_id=555, price=15000)["code"]
@@ -4257,11 +4221,11 @@ def test_pullik_test_faqat_payme_click_orqali_tolanadi():
     assert client.get("/api/me", headers=as_user(555)).json()["pending_payments"] == 0
 
     with CardPaymentTelegramStub() as tg:
-        # Oldin yuborilgan chek: Payme/Click uni to'lay olmaydi (ikki marta to'lanmasin)
+        # Oldin yuborilgan chek: Payme uni to'lay olmaydi (ikki marta to'lanmasin)
         payment_id = _legacy_card_payment(code, 901)
         with SessionLocal() as session:
             assert main._payme_find_order_by_account({"account": {"payment_id": payment_id}}, session) is None
-            assert main._click_find_order(session, f"t{payment_id}") is None
+            assert main._payme_find_order_by_account({"account": {"order_id": f"t{payment_id}"}}, session) is None
 
         # Boshqa o'qituvchi tasdiqlay olmaydi — na ilovada, na bot tugmasida
         assert client.post(f"/api/teacher/test-payments/{payment_id}/approve", headers=as_user(556)).status_code == 404
@@ -4290,7 +4254,7 @@ def test_pullik_test_faqat_payme_click_orqali_tolanadi():
         balance = client.get("/api/teacher/balance", headers=as_user(555)).json()
         assert balance["credits"] == credits_before and balance["balance"] == 0, balance
 
-        # Rad etilsa — o'quvchiga xabar, test yopiq qoladi (endi Payme/Click orqali to'laydi)
+        # Rad etilsa — o'quvchiga xabar, test yopiq qoladi (endi Payme orqali to'laydi)
         second = _legacy_card_payment(code, 902)
         rejected = client.post(f"/api/teacher/test-payments/{second}/reject", headers=as_user(555))
         assert rejected.status_code == 200 and tg.messages[-1][0] == 902 and "tasdiqlanmadi" in tg.messages[-1][1]
@@ -5100,13 +5064,13 @@ def test_tarix_atamasi_tutuq_belgisi_har_xil_bolsa_ham_togri():
     assert norm("Farg'ona") != norm("Fargona")
 
 
-def test_click_payme_pul_balansga_tushadi_va_botdan_yechiladi():
+def test_payme_pul_balansga_tushadi_va_botdan_yechiladi():
     reset_database()
     register_teacher()
     client.put("/api/teacher/card", json={"card_number": "8600123412341234", "card_expiry": "12/30", "card_holder": "Ali"}, headers=as_user(555))
     created = create_test(price=10_000)
 
-    # Click/Payme ulangan — o'quvchiga o'qituvchi kartasi ko'rsatilmaydi, chek qabul qilinmaydi
+    # Payme ulangan — o'quvchiga o'qituvchi kartasi ko'rsatilmaydi, chek qabul qilinmaydi
     info = client.get(f"/api/tests/{created['code']}", headers=as_user(901)).json()
     assert info["teacher_card"] is None and info["payment_providers"], info
     assert _pay_card(created["code"], 901).status_code == 409
@@ -5169,7 +5133,7 @@ def test_karta_muddati_kiritiladi_oquvchiga_korinmaydi():
     assert saved["card_expiry"] == "08/30", saved
     assert client.get(url, headers=as_user(555)).json()["card_expiry"] == "08/30"
 
-    # O'quvchiga karta umuman ko'rsatilmaydi (to'lov faqat Payme/Click orqali)
+    # O'quvchiga karta umuman ko'rsatilmaydi (to'lov faqat Payme orqali)
     created = create_test(price=10_000)
     info = client.get(f"/api/tests/{created['code']}", headers=as_user(901)).json()
     assert info["teacher_card"] is None, info
@@ -8374,7 +8338,7 @@ def test_maktab_oquvchisi_login_parol_bilan_oz_kabinetiga_kiradi():
 
 def test_tolov_kalitlari_admin_panelidan_kiritiladi():
     """
-    Payme/Click kalitlari admin panelidan kiritiladi va darhol kuchga kiradi.
+    Payme kalitlari admin panelidan kiritiladi va darhol kuchga kiradi.
 
     Eng muhimi: maxfiy kalit javobda ham, zaxira nusxada ham ko'rinmasligi kerak —
     aks holda u Telegramga yuboriladigan JSON faylga tushib ketardi.
@@ -8970,8 +8934,8 @@ def test_maktab_egasi_hisobini_ochira_olmaydi():
     assert client.post("/api/me/delete", json={"confirm": "O'CHIRISH"}, headers=as_user(701)).status_code == 409
 
 
-def test_bitta_testga_payme_va_click_bilan_ikki_marta_pul_yechilmaydi():
-    """O'quvchi Payme'ni boshlab, keyin Click bilan to'ladi — Payme'dagi tranzaksiya endi pul yecha olmaydi."""
+def test_bitta_testga_payme_va_hisobdan_ikki_marta_pul_yechilmaydi():
+    """O'quvchi Payme'ni boshlab, keyin hisobidagi puldan to'ladi — Payme'dagi tranzaksiya endi pul yecha olmaydi."""
     reset_database()
     register_teacher()
     created = create_test(price=10_000)
@@ -8981,13 +8945,11 @@ def test_bitta_testga_payme_va_click_bilan_ikki_marta_pul_yechilmaydi():
     assert "result" in payme("CheckPerformTransaction", {"amount": 1_000_000, "account": account})
     assert "result" in payme("CreateTransaction", {"id": "tx-dbl", "time": 1, "amount": 1_000_000, "account": account})
 
-    # Click tanlandi — Payme tranzaksiyasi boshlangan buyurtma o'z tizimida qoladi, yangisi ochiladi
-    second = client.post(f"/api/tests/{created['code']}/pay?provider=click", json={}, headers=as_user(901)).json()
-    assert second["payment_id"] != first["payment_id"], (first, second)
-    ref = f"t{second['payment_id']}"
-    assert client.post("/api/click/prepare", data=_click_form(0, ref, 10000)).json()["error"] == 0
-    done = client.post("/api/click/complete", data=_click_form(1, ref, 10000, prepare_id=second["payment_id"])).json()
-    assert done["error"] == 0, done
+    with SessionLocal() as session:
+        session.query(main.User).filter(main.User.tg_id == 901).one().balance = 10_000
+        session.commit()
+    second = client.post(f"/api/tests/{created['code']}/pay?provider=balance", json={}, headers=as_user(901)).json()
+    assert second["paid"] is True, second
     assert balance_of() == main._teacher_share(10_000)
 
     # Payme tomonda o'quvchi endi tasdiqlasa ham — pul yechilmaydi, balans ikki marta oshmaydi
@@ -8995,10 +8957,8 @@ def test_bitta_testga_payme_va_click_bilan_ikki_marta_pul_yechilmaydi():
     assert late.get("error", {}).get("code") == -31008, late
     assert balance_of() == main._teacher_share(10_000)
 
-    # Payme uchun yaratilgan buyurtmani Click to'lay olmaydi (va aksincha)
-    assert client.post("/api/click/prepare", data=_click_form(0, f"t{first['payment_id']}", 10000)).json()["error"] == -5
-    check = payme("CheckPerformTransaction", {"amount": 1_000_000, "account": {"order_id": ref}})
-    assert check.get("error", {}).get("code") == -31050, check
+    # Boshqa to'lov usuli ulanmagan
+    assert client.post(f"/api/tests/{created['code']}/pay?provider=click", json={}, headers=as_user(902)).status_code == 503
 
 
 def test_xavfsizlik_sarlavhalari():
@@ -9018,7 +8978,7 @@ def test_oferta_saytdagi_sozlamalarga_mos():
     reset_database()
     text = client.get("/oferta").text
     assert "Oylik obuna" not in text  # narx belgilanmagan — obuna sotilmaydi
-    assert "3 ish kuni ichida" in text and "Payme yoki Click" in text
+    assert "3 ish kuni ichida" in text and "Payme orqali" in text and "Click" not in text
     assert "o'qish to'lovlari Chittak orqali o'tmaydi" in text
 
     session = SessionLocal()
@@ -9027,8 +8987,8 @@ def test_oferta_saytdagi_sozlamalarga_mos():
         session.commit()
     finally:
         session.close()
-    original = main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID
-    main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = "", ""
+    original = main.PAYME_MERCHANT_ID
+    main.PAYME_MERCHANT_ID = ""
     try:
         text = client.get("/oferta").text
         assert "Oylik obuna" in text and "99 000 so'm" in text
@@ -9036,7 +8996,7 @@ def test_oferta_saytdagi_sozlamalarga_mos():
         assert "o'qituvchi ko'rsatgan kartaga o'tkazadi" in text and "xizmat haqi olmaydi" in text
         assert "3 ish kuni ichida" not in text  # pul platformadan o'tmaydi — yechib olish ham yo'q
     finally:
-        main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = original
+        main.PAYME_MERCHANT_ID = original
 
 
 def test_admin_ai_holati(monkeypatch):

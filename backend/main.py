@@ -102,9 +102,6 @@ from .database import (
     PAYME_MERCHANT_ID,
     PAYME_SECRET_KEY,
     PAYME_TEST_MODE,
-    CLICK_MERCHANT_ID,
-    CLICK_SECRET_KEY,
-    CLICK_SERVICE_ID,
     PLATFORM_COMMISSION_PERCENT,
     REFERRAL_CREDITS,
     WELCOME_CREDITS,
@@ -648,7 +645,7 @@ except Exception:  # baza hali tayyor bo'lmasa — ilova baribir ishga tushsin
 
 # ========== 1.2) To'lov kalitlari (admin panelidan) ==========
 #
-# Payme va Click kalitlari ikki joydan kelishi mumkin: .env (server muhiti) va
+# Payme kalitlari ikki joydan kelishi mumkin: .env (server muhiti) va
 # baza (admin panelidagi "To'lov tizimlari" bo'limi). Bazadagisi ustun turadi —
 # shunda kalitni almashtirish uchun serverga kirish va qayta deploy shart emas.
 #
@@ -661,13 +658,12 @@ PAYMENT_SETTING_KEYS = (
     "payme_merchant_id",
     "payme_secret_key",
     "payme_test_mode",
-    "click_service_id",
-    "click_merchant_id",
-    "click_secret_key",
     "payme_mxik",
     "payme_package_code",
     "payme_vat_percent",
 )
+# Click olib tashlangan (2026-12-31), lekin kaliti bazada qolgan bo'lishi mumkin — zaxira nusxaga baribir tushmasin
+RETIRED_SETTING_KEYS = ("click_service_id", "click_merchant_id", "click_secret_key")
 
 # Payme fiskal cheki uchun standart qiymatlar (admin panelidan o'zgartiriladi):
 # MXIK — "Dasturiy ta'minot / platforma xizmati"; QQS — 0 (YaTT QQS to'lovchisi emas)
@@ -682,9 +678,6 @@ _ENV_PAYMENT_DEFAULTS = {
     "payme_merchant_id": PAYME_MERCHANT_ID,
     "payme_secret_key": PAYME_SECRET_KEY,
     "payme_test_mode": PAYME_TEST_MODE,
-    "click_service_id": CLICK_SERVICE_ID,
-    "click_merchant_id": CLICK_MERCHANT_ID,
-    "click_secret_key": CLICK_SECRET_KEY,
     "payme_mxik": PAYME_MXIK,
     "payme_package_code": PAYME_PACKAGE_CODE,
     "payme_vat_percent": PAYME_VAT_PERCENT,
@@ -695,7 +688,6 @@ def _apply_payment_settings(db: Session) -> None:
     """Bazadagi kalitlarni kuchga kiritadi (bo'sh bo'lsa — .env'dagisi qoladi)."""
 
     global PAYME_MERCHANT_ID, PAYME_SECRET_KEY, PAYME_TEST_MODE
-    global CLICK_SERVICE_ID, CLICK_MERCHANT_ID, CLICK_SECRET_KEY
     global PAYME_MXIK, PAYME_PACKAGE_CODE, PAYME_VAT_PERCENT
 
     saved = {row.key: (row.value or "").strip() for row in db.scalars(select(AppSetting)).all()}
@@ -705,9 +697,6 @@ def _apply_payment_settings(db: Session) -> None:
 
     PAYME_MERCHANT_ID = value_of("payme_merchant_id")
     PAYME_SECRET_KEY = value_of("payme_secret_key")
-    CLICK_SERVICE_ID = value_of("click_service_id")
-    CLICK_MERCHANT_ID = value_of("click_merchant_id")
-    CLICK_SECRET_KEY = value_of("click_secret_key")
     PAYME_MXIK = value_of("payme_mxik")
     PAYME_PACKAGE_CODE = value_of("payme_package_code")
     PAYME_VAT_PERCENT = value_of("payme_vat_percent")
@@ -1452,7 +1441,7 @@ def write_database_export(db: Session, out) -> int:
             # maxfiylari emas): tiklangan bazada Merchant ID bo'lib, kalit bo'lmasa, Payme
             # yoqilgandek ko'rinardi, lekin to'lov tasdig'i qabul qilinmay pul osilib qolardi.
             # Baza tiklanganda kalitlar admin panelidan qaytadan kiritiladi.
-            if table.name == AppSetting.__tablename__ and row["key"] in PAYMENT_SETTING_KEYS:
+            if table.name == AppSetting.__tablename__ and row["key"] in PAYMENT_SETTING_KEYS + RETIRED_SETTING_KEYS:
                 continue
             # default=str — sana/vaqt qiymatlarini matnga aylantiradi
             write(("" if first else ",") + "\n " + json.dumps(dict(row), ensure_ascii=False, default=str))
@@ -7300,7 +7289,7 @@ def _grant_purchase(purchase: CreditPurchase) -> None:
             add_user_balance(purchase.user, purchase.amount)
         return
     if purchase.kind == "advisor_pack":
-        add_ai_checks(purchase.user, purchase.credits)  # AI ustoz tekshiruv paketi (Payme/Click orqali)
+        add_ai_checks(purchase.user, purchase.credits)  # AI ustoz tekshiruv paketi (Payme orqali)
         return
     if purchase.kind != "subscription":
         add_credits(teacher, purchase.credits)
@@ -8817,7 +8806,7 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
         "default_channels": DEFAULT_REQUIRED_CHANNELS,
         # Pullik test va onlayn to'lov uchun ulangan tizimlar (bo'sh — pullik test yaratib bo'lmaydi)
         "payment_providers": _enabled_providers(),
-        # Pullik testda (Click/Payme orqali) har to'lovning necha foizi muallifga tushadi
+        # Pullik testda (Payme orqali) har to'lovning necha foizi muallifga tushadi
         "author_percent": 100 - _commission_percent(db, teacher) if is_teacher else None,
         # Ro'yxatdan o'tishda tanlangan fanlar — test yaratishda birinchi taklif qilinadi
         "teacher_subjects": teacher_subjects(teacher),
@@ -10891,7 +10880,7 @@ def teacher_overview(teacher: Teacher = Depends(get_current_teacher), db: Sessio
         # Shu oyning bepul titul tekshiruvlari: {"limit": 100, "left": 87}
         "free_checks": _free_checks_view(db, teacher),
         "referral": _referral_view(db, teacher),
-        # Pullik test: Payme/Click orqali sotiladi (ulangan tizimlar, platforma ulushi); karta — pul yechish uchun;
+        # Pullik test: Payme orqali sotiladi (ulangan tizimlar, platforma ulushi); karta — pul yechish uchun;
         # nechta eski (karta orqali yuborilgan) chek hali tasdiq kutyapti
         "payment_providers": _enabled_providers(),
         "commission_percent": _commission_percent(db, teacher),
@@ -10921,7 +10910,6 @@ def teacher_balance(teacher: Teacher = Depends(get_current_teacher), db: Session
         "credit_price_tiers": CREDIT_PRICE_TIERS_DISPLAY,
         # Qaysi to'lov usullari ishlayapti — frontend faqat shularni ko'rsatadi
         "payme_enabled": bool(PAYME_MERCHANT_ID),
-        "click_enabled": _click_enabled(),
         "card_enabled": _card_topup_enabled(),
     }
 
@@ -10970,7 +10958,7 @@ def bot_withdrawal_overview(db: Session, tg_id: int) -> tuple[str, int]:
     if pending:
         return text + f"\n\n⏳ {_format_sum(pending.amount)} so'm yechish so'rovingiz admin tomonidan ko'rib chiqilmoqda.", 0
     if teacher.balance <= 0:
-        return text + "\n\nO'quvchilar pullik testingizga Click/Payme orqali to'lasa, pul shu yerga tushadi.", 0
+        return text + "\n\nO'quvchilar pullik testingizga Payme orqali to'lasa, pul shu yerga tushadi.", 0
     if not teacher.card_number:
         return text + "\n\nPulni yechish uchun ilovada karta raqamingizni kiriting: PLAY → Pullik test → Karta.", 0
     return text + f"\n💳 Karta: {_format_card(teacher.card_number)}\n\nPul shu kartaga o'tkaziladi.", teacher.balance
@@ -11021,7 +11009,7 @@ def preview_credit_price(credits: int, teacher: Teacher = Depends(get_current_te
 def create_credit_purchase(
     body: CreditPurchaseIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)
 ):
-    """Token yoki obuna buyurtmasini yaratadi va tanlangan tizimning (Payme/Click) to'lov havolasini qaytaradi."""
+    """Token yoki obuna buyurtmasini yaratadi va tanlangan tizimning (Payme) to'lov havolasini qaytaradi."""
 
     _require_provider(body.provider)
     purchase = _new_purchase(db, teacher, body, method=body.provider)
@@ -11035,7 +11023,7 @@ def create_credit_purchase(
         "label": _purchase_label(purchase),
         "credits": purchase.credits,
         "amount": purchase.amount,
-        "checkout_url": _checkout_url(body.provider, purchase, purchase.amount),
+        "checkout_url": _checkout_url(purchase, purchase.amount),
     }
 
 
@@ -11046,7 +11034,7 @@ def buy_from_balance(
     """
     Token yoki Chittak Pro'ni o'qituvchining umumiy pul hisobidan (Teacher.balance) to'lash.
 
-    Balans — bitta umumiy hisob: Payme/Click bilan to'ldirish, pullik test va do'kon tushumlari shunga
+    Balans — bitta umumiy hisob: Payme bilan to'ldirish, pullik test va do'kon tushumlari shunga
     qo'shiladi; AI ustoz, Pro, token kabi xarajatlar shundan yechiladi. Pul yetmasa — 402 va aniq xabar.
     Xarid method="balance" bilan yoziladi: bu pul platformaga ikkinchi marta tushmaydi, shuning uchun
     admin daromad hisobiga qo'shilmaydi (qarang: _NEW_MONEY).
@@ -11080,7 +11068,7 @@ def list_own_credit_purchases(teacher: Teacher = Depends(get_current_teacher), d
     """
     O'qituvchining o'zi yaratgan token sotib olish buyurtmalari tarixi.
 
-    Payme/Click buyurtmasi "To'lash" bosilgan zahoti yaratiladi — mijoz to'lov sahifasini ochib,
+    Payme buyurtmasi "To'lash" bosilgan zahoti yaratiladi — mijoz to'lov sahifasini ochib,
     to'lamay chiqib ketsa, u "pending" (keyin muddati o'tib "cancelled") bo'lib qoladi va tarixda
     "Tekshirilmoqda"/"Rad etildi" bo'lib turardi. Shuning uchun onlayn buyurtma faqat pul haqiqatan
     o'tgan bo'lsa ko'rinadi. Karta orqali yuborilgan chek esa har doim ko'rinadi — uni admin tekshiradi.
@@ -11403,7 +11391,7 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
         # Titulda bir qatorga ko'pi bilan 6 ta doiracha (A–F) sig'adi
         raise HTTPException(status_code=422, detail=f"Offline testda variantlar ko'pi bilan {OFFLINE_MAX_OPTIONS} ta (A–F)")
     if body.price > 0 and not _can_sell_tests(teacher):
-        raise HTTPException(status_code=422, detail="Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan")
+        raise HTTPException(status_code=422, detail="Pullik test hozircha mavjud emas — Payme to'lov tizimi ulanmagan")
 
     # Tugash vaqti o'tib ketgan test darhol o'zi yopilib, o'quvchilarga "Test yakunlangan" chiqardi
     # (masalan soatda 15:00 o'rniga 03:00 tanlansa) — yaratishda ham tahrirlashdagidek tekshiriladi
@@ -11443,7 +11431,7 @@ def create_test(body: TestIn, teacher: Teacher = Depends(get_current_teacher), d
     if essay_fee_payer == "student" and not _can_sell_tests(teacher):
         raise HTTPException(
             status_code=422,
-            detail="Esse pulini o'quvchi to'lashi uchun Payme/Click kerak — hozircha ulanmagan. Pulni o'zingiz to'lashni tanlang",
+            detail="Esse pulini o'quvchi to'lashi uchun Payme kerak — hozircha ulanmagan. Pulni o'zingiz to'lashni tanlang",
         )
 
     code = _new_test_code(db)
@@ -11556,7 +11544,7 @@ def _start_broadcast(test_id: int) -> None:
     threading.Thread(target=_run_broadcast, args=(test_id,), name=f"broadcast-{test_id}", daemon=True).start()
 
 
-# ---------- Pul balansini to'ldirish (Payme/Click) ----------
+# ---------- Pul balansini to'ldirish (Payme) ----------
 # O'qituvchining so'mdagi balansi: pullik testlardan tushgan ulush va o'zi to'ldirgan pul. Bepul testda AI esse
 # tekshiruvi (har esse — AI_ESSAY_PRICE so'm) shu balansdan to'lanadi.
 
@@ -11569,19 +11557,19 @@ BALANCE_TOPUP_MIN, BALANCE_TOPUP_MAX = 5_000, 2_000_000
 
 class BalanceTopUpIn(BaseModel):
     amount: int = Field(ge=BALANCE_TOPUP_MIN, le=BALANCE_TOPUP_MAX)
-    provider: str = Field(default="payme", pattern="^(payme|click)$")
+    provider: str = Field(default="payme", pattern="^payme$")
 
 
 @app.post("/api/teacher/balance/topup")
 def topup_balance(body: BalanceTopUpIn, teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
-    """Pul balansini Payme yoki Click orqali to'ldirish: to'lov o'tgach summa balansga qo'shiladi."""
+    """Pul balansini Payme orqali to'ldirish: to'lov o'tgach summa balansga qo'shiladi."""
 
     _require_provider(body.provider)
     purchase = CreditPurchase(teacher_id=teacher.id, kind="balance", credits=0, amount=body.amount,
                               method=body.provider)
     db.add(purchase)
     db.commit()
-    return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(body.provider, purchase, body.amount)}
+    return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(purchase, body.amount)}
 
 
 # ---------- AI ustoz: esse va yozma ishlarni tekshirish ----------
@@ -11671,13 +11659,13 @@ def _advisor_ready(db: Session, user: User) -> Teacher | None:
 
 class AdvisorPackIn(BaseModel):
     size: int
-    # balance — umumiy hisobdagi puldan darhol; payme/click — to'lov sahifasi, to'lov o'tgach paket qo'shiladi
-    provider: str = Field(default="balance", pattern="^(balance|payme|click)$")
+    # balance — umumiy hisobdagi puldan darhol; payme — to'lov sahifasi, to'lov o'tgach paket qo'shiladi
+    provider: str = Field(default="balance", pattern="^(balance|payme)$")
 
 
 @app.post("/api/ai-advisor/pack")
 def ai_advisor_buy_pack(body: AdvisorPackIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """3, 5 yoki 10 talik tekshiruv paketini sotib olish: balansdan yoki Payme/Click orqali."""
+    """3, 5 yoki 10 talik tekshiruv paketini sotib olish: balansdan yoki Payme orqali."""
 
     if body.size not in ADVISOR_PACK_SIZES:
         raise HTTPException(status_code=422, detail="Bunday paket yo'q")
@@ -11691,7 +11679,7 @@ def ai_advisor_buy_pack(body: AdvisorPackIn, user: User = Depends(get_current_us
                                   credits=body.size, amount=price, method=body.provider)
         db.add(purchase)
         db.commit()
-        return {"ok": True, "amount": price, "checkout_url": _checkout_url(body.provider, purchase, price)}
+        return {"ok": True, "amount": price, "checkout_url": _checkout_url(purchase, price)}
     if not _advisor_pay(teacher, user, price):
         raise HTTPException(status_code=402, detail=(
             f"Balansingizda mablag' yetarli emas — paket {price:,} so'm. Avval balansni to'ldiring".replace(",", " ")))
@@ -11702,7 +11690,7 @@ def ai_advisor_buy_pack(body: AdvisorPackIn, user: User = Depends(get_current_us
 
 @app.post("/api/ai-advisor/topup")
 def ai_advisor_topup(body: BalanceTopUpIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Balansni Payme yoki Click orqali to'ldirish — har qanday foydalanuvchi uchun (o'quvchi ham)."""
+    """Balansni Payme orqali to'ldirish — har qanday foydalanuvchi uchun (o'quvchi ham)."""
 
     _require_provider(body.provider)
     teacher = _advisor_wallet(db, user)
@@ -11714,7 +11702,7 @@ def ai_advisor_topup(body: BalanceTopUpIn, user: User = Depends(get_current_user
                                   method=body.provider)
     db.add(purchase)
     db.commit()
-    return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(body.provider, purchase, body.amount)}
+    return {"ok": True, "amount": body.amount, "checkout_url": _checkout_url(purchase, body.amount)}
 
 
 def _ai_review_view(review: AiReview) -> dict:
@@ -11868,7 +11856,7 @@ def broadcast_test(test_id: int, teacher: Teacher = Depends(get_current_teacher)
         db.add(purchase)
         db.commit()
         return {"ok": True, "payment_required": True, "amount": price,
-                "checkout_url": _checkout_url("payme", purchase, price)}
+                "checkout_url": _checkout_url(purchase, price)}
 
     test.broadcast_at = utcnow()
     db.commit()
@@ -14114,7 +14102,7 @@ def update_test_price(
     if body.price > 0 and test.enrollment_type == "closed":
         raise HTTPException(status_code=422, detail="Offline testni pullik qilib bo'lmaydi")
     if body.price > 0 and not _can_sell_tests(teacher):
-        raise HTTPException(status_code=422, detail="Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan")
+        raise HTTPException(status_code=422, detail="Pullik test hozircha mavjud emas — Payme to'lov tizimi ulanmagan")
 
     test.price = body.price
     db.commit()
@@ -14143,7 +14131,7 @@ def update_essay_fee_payer(
     if body.payer == "student" and not _can_sell_tests(teacher):
         raise HTTPException(
             status_code=422,
-            detail="Esse pulini o'quvchi to'lashi uchun Payme/Click kerak — hozircha ulanmagan",
+            detail="Esse pulini o'quvchi to'lashi uchun Payme kerak — hozircha ulanmagan",
         )
     test.essay_fee_payer = body.payer
     db.commit()
@@ -15199,8 +15187,8 @@ def get_test(code: str, user: User = Depends(get_current_user), db: Session = De
         "bundle": _test_bundle_offer(db, test),
         "author_pro": bool(test.teacher and _subscription_active(test.teacher)),  # ⭐ Pro belgisi
         # Karta orqali to'lov: o'qituvchi kartasi va o'quvchining tekshirilayotgan cheki
-        # Click/Payme ulangan bo'lsa pul platformaga tushadi — karta ko'rsatilmaydi
-        "teacher_card": None,  # o'qituvchi kartasiga to'g'ridan-to'g'ri to'lov o'chirilgan — faqat Payme/Click
+        # Payme ulangan bo'lsa pul platformaga tushadi — karta ko'rsatilmaydi
+        "teacher_card": None,  # o'qituvchi kartasiga to'g'ridan-to'g'ri to'lov o'chirilgan — faqat Payme
         "card_payment_pending": pending is not None,
         "card_payment_since": pending.created_at if pending else None,  # "eslatish" tugmasi uchun
         "enrollment_type": test.enrollment_type,
@@ -15249,8 +15237,7 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
 
     # To'lov tizimi almashtirildi, lekin eskisida tranzaksiya allaqachon boshlangan — o'sha buyurtma
     # o'z tizimida qoladi, yangi tizimga alohida buyurtma ochiladi (bitta buyurtmani ikki tizim to'lamasin)
-    started_elsewhere = payment is not None and payment.provider != provider and bool(
-        payment.payme_transaction_id or payment.click_trans_id)
+    started_elsewhere = payment is not None and payment.provider != provider and bool(payment.payme_transaction_id)
     if not payment or payment.amount != price or started_elsewhere:
         payment = Payment(user_id=user.id, test_id=test.id, amount=price, status="pending", provider=provider)
         db.add(payment)
@@ -15263,7 +15250,7 @@ def pay_for_test(code: str, provider: str = "payme", user: User = Depends(get_cu
         "paid": False,
         "payment_id": payment.id,
         "amount": payment.amount,
-        "checkout_url": _checkout_url(provider, payment, payment.amount),
+        "checkout_url": _checkout_url(payment, payment.amount),
     }
 
 
@@ -15281,7 +15268,7 @@ def _pay_test_from_balance(db: Session, user: User, test: Test, price: int) -> d
         have = _advisor_balance(wallet, user)
         raise HTTPException(status_code=402, detail=(
             f"Hisobingizda pul yetarli emas: kerak {_format_sum(price)} so'm, hisobingizda {_format_sum(have)} so'm. "
-            "Hisobni to'ldiring yoki Payme/Click orqali to'lang"))
+            "Hisobni to'ldiring yoki Payme orqali to'lang"))
     payment = Payment(user_id=user.id, test_id=test.id, amount=price, status="paid", provider="balance",
                       performed_at=utcnow())
     db.add(payment)
@@ -15307,7 +15294,7 @@ def _format_card(number: str) -> str:
 
 def _can_sell_tests(teacher: Teacher) -> bool:
     """
-    Pullik test faqat Payme yoki Click orqali sotiladi: pul platformaga tushadi, o'qituvchi ulushi uning
+    Pullik test faqat Payme orqali sotiladi: pul platformaga tushadi, o'qituvchi ulushi uning
     balansiga yoziladi (keyin kartasiga yechib oladi). O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov — yo'q.
     """
     return bool(_enabled_providers())
@@ -15332,7 +15319,7 @@ def _pending_card_payment(db: Session, user: User, test: Test) -> Payment | None
 
 @app.get("/api/teacher/card")
 def get_teacher_card(teacher: Teacher = Depends(get_current_teacher), db: Session = Depends(get_db)):
-    """Pul yechish kartasi; pullik test sotish mumkinmi (Payme/Click ulangan) va platforma ulushi."""
+    """Pul yechish kartasi; pullik test sotish mumkinmi (Payme ulangan) va platforma ulushi."""
     return {"card_number": teacher.card_number or "", "card_holder": teacher.card_holder or "",
             "card_expiry": teacher.card_expiry or "", "payment_providers": _enabled_providers(),
             "commission_percent": _commission_percent(db, teacher),
@@ -15492,7 +15479,7 @@ def _notify_user(chat_id: int, text: str) -> None:
 @app.post("/api/tests/{code}/pay-card")
 def pay_test_by_card(code: str, body: TestCardPaymentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
-    O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov (chek bilan) o'chirilgan: pullik test faqat Payme yoki Click orqali
+    O'qituvchi kartasiga to'g'ridan-to'g'ri to'lov (chek bilan) o'chirilgan: pullik test faqat Payme orqali
     to'lanadi. Eski ilova shu manzilga chek yuborsa — tushunarli xabar qaytadi.
     """
 
@@ -15501,7 +15488,7 @@ def pay_test_by_card(code: str, body: TestCardPaymentIn, user: User = Depends(ge
         raise HTTPException(status_code=400, detail="Bu test bepul — to'lov kerak emas")
     if _is_paid(db, user, test):
         return {"paid": True}
-    raise HTTPException(status_code=409, detail="Bu testga Click yoki Payme orqali to'lang")
+    raise HTTPException(status_code=409, detail="Bu testga Payme orqali to'lang")
 
 
 STUDENT_REMIND_AFTER = timedelta(minutes=10)
@@ -19875,7 +19862,7 @@ def finance_income_excel(month: str | None = None, user: User = Depends(get_curr
 
 # ----- Kassa qoldig'i: naqd, karta, hisob raqam -----
 # Rahbar qo'lidagi haqiqiy summani kiritadi (sanab ko'rib); keyingi to'lov va xarajatlar shu qoldiqqa qo'shilib-ayriladi.
-# O'tkazma, Payme va Click — hisob raqamga tushadi. Qayta kiritilsa, hisob o'sha paytdan yangidan boshlanadi.
+# O'tkazma va Payme (eski Click to'lovlari ham) — hisob raqamga tushadi. Qayta kiritilsa, hisob o'sha paytdan yangidan boshlanadi.
 
 METHOD_WALLETS = {"cash": "cash", "card": "card", "transfer": "bank", "payme": "bank", "click": "bank"}
 
@@ -20980,10 +20967,8 @@ def _fee_notice(db: Session, school: PrivateSchool, student: ClassStudent, month
         lines[-1] += f" (qisman to'langan: {_money(due - remaining)})"
     if earlier:
         lines += [f"Oldingi oylardan qarz: {_money(earlier)}", f"Jami: {_money(remaining + earlier)}"]
-    online = _cashbox_providers(_cashbox(db, school.id))
-    if online:
-        names = " yoki ".join("Payme" if item == "payme" else "Click" for item in online)
-        lines += ["", f"💳 {names} orqali online to'lash mumkin: kabinet → «To'lov»."]
+    if _cashbox_providers(_cashbox(db, school.id)):
+        lines += ["", "💳 Payme orqali online to'lash mumkin: kabinet → «To'lov»."]
     lines += ["", f"«{school.name}»", "To'lagan bo'lsangiz — e'tibor bermang, maktab hali kiritmagan bo'lishi mumkin."]
     return "\n".join(lines)
 
@@ -26240,17 +26225,8 @@ def attendance_text_view(attendance_id: int, user: User = Depends(get_current_us
 
 # ========== 6.9) To'lov tizimlari: umumiy ==========
 
-def _click_enabled() -> bool:
-    return bool(CLICK_SERVICE_ID and CLICK_MERCHANT_ID and CLICK_SECRET_KEY)
-
-
 def _enabled_providers() -> list[str]:
-    providers = []
-    if PAYME_MERCHANT_ID:
-        providers.append("payme")
-    if _click_enabled():
-        providers.append("click")
-    return providers
+    return ["payme"] if PAYME_MERCHANT_ID else []
 
 
 def _require_provider(provider: str) -> None:
@@ -26258,18 +26234,12 @@ def _require_provider(provider: str) -> None:
         raise HTTPException(status_code=503, detail="Bu to'lov usuli hali sozlanmagan, admin bilan bog'laning")
 
 
-def _order_provider(order) -> str:
-    """Buyurtma qaysi to'lov yo'li uchun yaratilgan: "payme", "click" yoki "card" (chek bilan)."""
-    return order.method if isinstance(order, CreditPurchase) else order.provider
-
-
 def _test_already_paid(db: Session, order) -> bool:
     """
     Shu o'quvchi shu testga BOSHQA buyurtma bilan allaqachon to'laganmi.
 
-    O'quvchi Payme sahifasini ochib, keyin Click'ni tanlashi (yoki aksincha) mumkin — har biri
-    o'z buyurtmasi bilan. Ikkinchisi ham oxirigacha bosilsa, pul ikki marta yechilardi;
-    shuning uchun to'lov yakunlanishidan oldin shu tekshiriladi va ikkinchisi rad etiladi.
+    O'quvchi Payme sahifasini ochib qo'yib, testni hisobidagi puldan to'lashi yoki ikkinchi buyurtma
+    ochishi mumkin. Ikkinchisi ham oxirigacha bosilsa, pul ikki marta yechilardi; shuning uchun to'lov yakunlanishidan oldin shu tekshiriladi va ikkinchisi rad etiladi.
     """
     if isinstance(order, CreditPurchase) and order.kind == "verify":
         # Muassasa o'chgan yoki allaqachon tasdiqlangan — pul yechilmaydi
@@ -26292,159 +26262,14 @@ def _test_already_paid(db: Session, order) -> bool:
     ) is not None
 
 
-def _click_order_ref(order) -> str:
-    """Click'ga yuboriladigan buyurtma raqami: c12 — token xaridi, t34 — test to'lovi."""
+def _order_ref(order) -> str:
+    """To'lov tizimidagi buyurtma raqami: c12 — token xaridi, t34 — test to'lovi."""
     return f"{'c' if isinstance(order, CreditPurchase) else 't'}{order.id}"
 
 
-def _build_click_checkout_url(order, amount: int) -> str:
-    from urllib.parse import urlencode
-
-    query = urlencode({
-        "service_id": CLICK_SERVICE_ID,
-        "merchant_id": CLICK_MERCHANT_ID,
-        "amount": f"{amount:.2f}" if isinstance(amount, float) else str(amount),
-        "transaction_param": _click_order_ref(order),
-    })
-    return f"https://my.click.uz/services/pay?{query}"
-
-
-def _checkout_url(provider: str, order, amount: int) -> str:
-    if provider == "click":
-        return _build_click_checkout_url(order, amount)
+def _checkout_url(order, amount: int) -> str:
     # Payme'da bitta account parametri — order_id: "c12" (token/obuna xaridi) yoki "t34" (testga to'lov)
-    return _build_payme_checkout_url("order_id", _click_order_ref(order), amount)
-
-
-# ========== 6.10) Click webhook (SHOP API: Prepare + Complete) ==========
-#
-# Click to'lovni ikki bosqichda tasdiqlaydi: Prepare (buyurtma bormi, summa
-# to'g'rimi) va Complete (pul yechildi). Har so'rov MD5 imzo bilan keladi —
-# imzo noto'g'ri bo'lsa, hech narsa o'zgarmaydi. Token/balans faqat Complete
-# muvaffaqiyatli bo'lgandagina yoziladi (Payme bilan bir xil mantiq).
-
-CLICK_ERRORS = {
-    -1: "SIGN CHECK FAILED",
-    -2: "Incorrect parameter amount",
-    -3: "Action not found",
-    -4: "Already paid",
-    -5: "Order does not exist",
-    -6: "Transaction does not exist",
-    -8: "Error in request from click",
-    -9: "Transaction cancelled",
-}
-
-
-def _click_response(form: dict, error: int, **extra) -> JSONResponse:
-    body = {
-        "click_trans_id": form.get("click_trans_id"),
-        "merchant_trans_id": form.get("merchant_trans_id"),
-        "error": error,
-        "error_note": CLICK_ERRORS.get(error, "Success"),
-        **extra,
-    }
-    return JSONResponse(body)
-
-
-def _click_sign_ok(form: dict, with_prepare_id: bool, secret: str | None = None) -> bool:
-    import hashlib
-
-    secret = CLICK_SECRET_KEY if secret is None else secret
-    parts = [form.get("click_trans_id", ""), form.get("service_id", ""), secret, form.get("merchant_trans_id", "")]
-    if with_prepare_id:
-        parts.append(form.get("merchant_prepare_id", ""))
-    parts += [form.get("amount", ""), form.get("action", ""), form.get("sign_time", "")]
-    expected = hashlib.md5("".join(str(part) for part in parts).encode()).hexdigest()
-    return hmac.compare_digest(expected, str(form.get("sign_string", "")))
-
-
-def _click_find_order(db: Session, ref: str):
-    if not ref or ref[0] not in "ct" or not ref[1:].isdigit():
-        return None
-    model = CreditPurchase if ref[0] == "c" else Payment
-    order = db.get(model, int(ref[1:]), with_for_update=True)  # takroriy so'rov ikki marta yozmasin
-    # Click faqat Click uchun yaratilgan buyurtmani to'laydi: Payme yoki karta (chek) buyurtmasini
-    # ham to'lay olsa, bitta buyurtma ikki yo'l bilan ikki marta to'lanishi mumkin edi
-    if order is not None and _order_provider(order) != "click":
-        return None
-    return order
-
-
-def _click_amount_ok(form: dict, order) -> bool:
-    try:
-        return abs(float(form.get("amount", "0")) - order.amount) < 0.01
-    except ValueError:
-        return False
-
-
-@app.post("/api/click/prepare")
-async def click_prepare(request: Request, db: Session = Depends(get_db)):
-    form = dict(await request.form())
-    if not _click_enabled():
-        return _click_response(form, -8)
-    if not _click_sign_ok(form, with_prepare_id=False):
-        return _click_response(form, -1)
-    if str(form.get("action")) != "0":
-        return _click_response(form, -3)
-    order = _click_find_order(db, form.get("merchant_trans_id", ""))
-    if not order:
-        return _click_response(form, -5)
-    if order.status == "paid":
-        return _click_response(form, -4)
-    if order.status == "cancelled":
-        return _click_response(form, -9)
-    if not _click_amount_ok(form, order):
-        return _click_response(form, -2)
-    if _test_already_paid(db, order):
-        return _click_response(form, -4)
-    order.click_trans_id = str(form.get("click_trans_id"))
-    db.commit()
-    return _click_response(form, 0, merchant_prepare_id=order.id)
-
-
-@app.post("/api/click/complete")
-async def click_complete(request: Request, db: Session = Depends(get_db)):
-    form = dict(await request.form())
-    if not _click_enabled():
-        return _click_response(form, -8)
-    if not _click_sign_ok(form, with_prepare_id=True):
-        return _click_response(form, -1)
-    if str(form.get("action")) != "1":
-        return _click_response(form, -3)
-    order = _click_find_order(db, form.get("merchant_trans_id", ""))
-    if not order or str(order.id) != str(form.get("merchant_prepare_id")):
-        return _click_response(form, -6)
-    if order.click_trans_id and order.click_trans_id != str(form.get("click_trans_id")):
-        return _click_response(form, -6)
-    if order.status == "paid":
-        return _click_response(form, -4, merchant_confirm_id=order.id)
-    if not _click_amount_ok(form, order):
-        return _click_response(form, -2)
-
-    # Click tomonda to'lov o'tmagan (error < 0) — buyurtma bekor qilinadi, hech narsa yozilmaydi
-    try:
-        click_error = int(form.get("error", "0"))
-    except ValueError:
-        click_error = 0
-    if click_error < 0:
-        if order.status != "cancelled":
-            order.status = "cancelled"
-            order.cancelled_at = utcnow()
-            db.commit()
-        return _click_response(form, -9)
-    if order.status == "cancelled":
-        return _click_response(form, -9)
-
-    if _test_already_paid(db, order):
-        return _click_response(form, -4)  # boshqa yo'l bilan to'lab bo'lingan — Click pulni qaytaradi
-
-    order.status = "paid"
-    order.performed_at = utcnow()
-    order.click_trans_id = str(form.get("click_trans_id"))
-    _payme_apply_paid(order)
-    db.commit()
-    logging.getLogger("backend").info("Click to'lovi o'tdi: %s, %s so'm", _click_order_ref(order), order.amount)
-    return _click_response(form, 0, merchant_confirm_id=order.id)
+    return _build_payme_checkout_url("order_id", _order_ref(order), amount)
 
 
 # ========== 7) Payme webhook (Merchant API) ==========
@@ -26582,7 +26407,7 @@ def _payme_find_order_by_account(params: dict, db: Session):
         # Payme) ikki marta token olishi mumkin edi.
         if isinstance(order, CreditPurchase) and order.method != "payme":
             return None
-        # Testga to'lovda ham — faqat Payme uchun yaratilgan buyurtma (Click yoki chek bilan
+        # Testga to'lovda ham — faqat Payme uchun yaratilgan buyurtma (chek bilan
         # to'lanadigan buyurtmani Payme to'lasa, pul ikki marta yechilishi mumkin edi)
         if isinstance(order, Payment) and order.provider != "payme":
             return None
@@ -26615,7 +26440,7 @@ def _payme_find_order_by_transaction(params: dict, db: Session):
 def _payme_account_of(order) -> dict:
     """Buyurtmani Payme tushunadigan "account" ko'rinishida qaytaradi."""
 
-    return {"order_id": _click_order_ref(order)}
+    return {"order_id": _order_ref(order)}
 
 
 def _payme_apply_paid(order) -> None:
@@ -26717,7 +26542,7 @@ def _payme_create_transaction(request_id, params: dict, db: Session) -> JSONResp
             db.commit()
             return _payme_error(request_id, -31008, "Tranzaksiya muddati o'tgan")
         return _payme_result(request_id, {"create_time": _payme_ms(_payme_created(order)),
-                                          "transaction": _click_order_ref(order), "state": 1})
+                                          "transaction": _order_ref(order), "state": 1})
 
     if order.payme_transaction_id:
         return _payme_error(request_id, -31099, "Buyurtma boshqa tranzaksiya bilan band")
@@ -26733,7 +26558,7 @@ def _payme_create_transaction(request_id, params: dict, db: Session) -> JSONResp
     order.payme_time = params.get("time") if isinstance(params.get("time"), int) else None
     db.commit()
     return _payme_result(request_id, {"create_time": _payme_ms(order.payme_created_at),
-                                      "transaction": _click_order_ref(order), "state": 1})
+                                      "transaction": _order_ref(order), "state": 1})
 
 
 def _payme_perform_transaction(request_id, params: dict, db: Session) -> JSONResponse:
@@ -26749,14 +26574,14 @@ def _payme_perform_transaction(request_id, params: dict, db: Session) -> JSONRes
             db.commit()
             return _payme_error(request_id, -31008, "Tranzaksiya muddati o'tgan")
         if _test_already_paid(db, order):
-            # Shu orada boshqa yo'l (Click) bilan to'lab bo'lindi — Payme pulni yechmaydi
+            # Shu orada boshqa yo'l bilan to'lab bo'lindi — Payme pulni yechmaydi
             return _payme_error(request_id, -31008, "Buyurtma allaqachon to'langan")
         order.status = "paid"
         order.performed_at = utcnow()
         _payme_apply_paid(order)
         db.commit()
 
-    return _payme_result(request_id, {"transaction": _click_order_ref(order),
+    return _payme_result(request_id, {"transaction": _order_ref(order),
                                       "perform_time": _payme_ms(order.performed_at), "state": 2})
 
 
@@ -26770,7 +26595,7 @@ def _payme_cancel_transaction(request_id, params: dict, db: Session) -> JSONResp
         _payme_cancel(order, reason if isinstance(reason, int) else None)
         db.commit()
 
-    return _payme_result(request_id, {"transaction": _click_order_ref(order),
+    return _payme_result(request_id, {"transaction": _order_ref(order),
                                       "cancel_time": _payme_ms(order.cancelled_at), "state": _payme_state(order)})
 
 
@@ -26781,7 +26606,7 @@ def _payme_transaction_info(order) -> dict:
         "create_time": _payme_ms(_payme_created(order)),
         "perform_time": _payme_ms(order.performed_at),
         "cancel_time": _payme_ms(order.cancelled_at),
-        "transaction": _click_order_ref(order),
+        "transaction": _order_ref(order),
         "state": _payme_state(order),
         "reason": order.payme_cancel_reason if order.status == "cancelled" else None,
     }
@@ -26883,14 +26708,13 @@ async def payme_webhook(request: Request, db: Session = Depends(get_db)):
         return _payme_error(request_id, -32400, "Tizim xatosi")
 
 
-# ========== 7.5) Maktab kassasi: o'qish to'lovi Payme / Click orqali ==========
+# ========== 7.5) Maktab kassasi: o'qish to'lovi Payme orqali ==========
 #
-# Pul maktabning O'Z kassasiga tushadi — Chittak orqali o'tmaydi. Maktab Payme Business va/yoki
-# Click'da kassa ochadi va webhook manzili sifatida quyidagilarni beradi:
-#   Payme: /api/school-pay/{school_id}/payme
-#   Click: /api/school-pay/{school_id}/click/prepare va .../click/complete
-# Ota-ona kabinetda oylarni tanlaydi → buyurtma (s12) → Payme/Click sahifasi. To'lov o'tganda har oyga
-# TuitionPayment yoziladi (usuli — payme/click), Payme bekor qilsa — o'sha yozuvlar ham bekor qilinadi.
+# Pul maktabning O'Z kassasiga tushadi — Chittak orqali o'tmaydi. Maktab Payme Business'da
+# kassa ochadi va webhook manzili sifatida /api/school-pay/{school_id}/payme ni beradi.
+# Ota-ona kabinetda oylarni tanlaydi → buyurtma (s12) → Payme sahifasi. To'lov o'tganda har oyga
+# TuitionPayment yoziladi (usuli — payme), Payme bekor qilsa — o'sha yozuvlar ham bekor qilinadi.
+# Click 2026-12-31 da olib tashlangan: u orqali o'tgan eski to'lovlar hisobotlarda ko'rinib turadi, yangisi ochilmaydi.
 
 
 def _cashbox(db: Session, school_id: int) -> SchoolCashbox | None:
@@ -26898,12 +26722,7 @@ def _cashbox(db: Session, school_id: int) -> SchoolCashbox | None:
 
 
 def _cashbox_providers(box: SchoolCashbox | None) -> list[str]:
-    providers = []
-    if box and box.payme_merchant_id and box.payme_secret:
-        providers.append("payme")
-    if box and box.click_service_id and box.click_merchant_id and box.click_secret:
-        providers.append("click")
-    return providers
+    return ["payme"] if box and box.payme_merchant_id and box.payme_secret else []
 
 
 def _cashbox_view(db: Session, school: PrivateSchool) -> dict:
@@ -26913,9 +26732,6 @@ def _cashbox_view(db: Session, school: PrivateSchool) -> dict:
     return {
         "payme": {"merchant_id": box.payme_merchant_id if box else "", "secret_set": bool(box and box.payme_secret),
                   "test": bool(box and box.payme_test), "enabled": "payme" in providers, "webhook": f"{base}/payme"},
-        "click": {"service_id": box.click_service_id if box else "", "merchant_id": box.click_merchant_id if box else "",
-                  "secret_set": bool(box and box.click_secret), "enabled": "click" in providers,
-                  "prepare_url": f"{base}/click/prepare", "complete_url": f"{base}/click/complete"},
         "mxik": box.mxik if box else "", "package_code": box.package_code if box else "",
         "enabled": providers,
     }
@@ -26941,21 +26757,15 @@ def save_school_cashbox(body: CashboxIn, user: User = Depends(get_current_user),
         db.add(box)
     box.payme_merchant_id = body.payme_merchant_id.strip()
     box.payme_test = body.payme_test
-    box.click_service_id = body.click_service_id.strip()
-    box.click_merchant_id = body.click_merchant_id.strip()
     box.mxik, box.package_code = body.mxik.strip(), body.package_code.strip()
     if body.payme_secret is not None:
         box.payme_secret = body.payme_secret.strip()
-    if body.click_secret is not None:
-        box.click_secret = body.click_secret.strip()
     if not box.payme_merchant_id:
         box.payme_secret = ""
-    if not (box.click_service_id and box.click_merchant_id):
-        box.click_secret = ""
     box.updated_by, box.updated_at = user.id, utcnow()
     db.commit()
-    logging.getLogger("backend").warning("Maktab kassasi o'zgardi: school=%s user=%s payme=%s click=%s", member.school.id,
-                                         user.id, bool(box.payme_merchant_id), bool(box.click_service_id))
+    logging.getLogger("backend").warning("Maktab kassasi o'zgardi: school=%s user=%s payme=%s", member.school.id,
+                                         user.id, bool(box.payme_merchant_id))
     return _cashbox_view(db, member.school)
 
 
@@ -26984,14 +26794,8 @@ def _tuition_order_ref(order: TuitionOrder) -> str:
 
 
 def _tuition_checkout_url(box: SchoolCashbox, order: TuitionOrder) -> str:
-    from urllib.parse import urlencode
-
     # To'lovdan so'ng ota-ona kabinetga qaytadi va to'lov holatini ko'radi (?paid=s12)
     back = f"{WEBAPP_URL.rstrip('/')}/?paid={_tuition_order_ref(order)}"
-    if order.provider == "click":
-        return "https://my.click.uz/services/pay?" + urlencode({
-            "service_id": box.click_service_id, "merchant_id": box.click_merchant_id,
-            "amount": str(order.amount), "transaction_param": _tuition_order_ref(order), "return_url": back})
     params = f"m={box.payme_merchant_id};ac.order_id={_tuition_order_ref(order)};a={order.amount * 100};l=uz;c={back}"
     base = "https://checkout.test.paycom.uz" if box.payme_test else "https://checkout.paycom.uz"
     return f"{base}/{base64.b64encode(params.encode()).decode()}"
@@ -26999,7 +26803,7 @@ def _tuition_checkout_url(box: SchoolCashbox, order: TuitionOrder) -> str:
 
 @app.post("/api/pupil/pay")
 def pupil_pay(body: TuitionPayIn, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
-    """Ota-ona tanlagan oylar uchun buyurtma ochiladi va Payme/Click to'lov sahifasi havolasi qaytadi."""
+    """Ota-ona tanlagan oylar uchun buyurtma ochiladi va Payme to'lov sahifasi havolasi qaytadi."""
     student, school_class = pupil.student, pupil.school_class
     if school_class.subject:
         raise HTTPException(status_code=422, detail="To'lov sinf orqali qilinadi")
@@ -27015,7 +26819,7 @@ def pupil_pay(body: TuitionPayIn, pupil=Depends(get_current_pupil), db: Session 
     # Shu o'quvchining tranzaksiyasi boshlanmagan eski buyurtmalari kerak emas
     for old in db.scalars(select(TuitionOrder).where(
             TuitionOrder.student_id == student.id, TuitionOrder.status == "pending",
-            TuitionOrder.payme_transaction_id.is_(None), TuitionOrder.click_trans_id.is_(None))):
+            TuitionOrder.payme_transaction_id.is_(None))):
         old.status, old.cancelled_at = "cancelled", utcnow()
     order = TuitionOrder(school_id=school.id, class_id=school_class.id, student_id=student.id, provider=body.provider,
                          amount=sum(item["amount"] for item in items), months=json.dumps(items))
@@ -27026,7 +26830,7 @@ def pupil_pay(body: TuitionPayIn, pupil=Depends(get_current_pupil), db: Session 
 
 @app.get("/api/pupil/pay/{ref}")
 def pupil_pay_status(ref: str, pupil=Depends(get_current_pupil), db: Session = Depends(get_db)):
-    """Payme/Click'dan qaytgan ota-ona: buyurtma holati (faqat o'z farzandiniki)."""
+    """Payme'dan qaytgan ota-ona: buyurtma holati (faqat o'z farzandiniki)."""
     ref = ref.strip().lower()
     order = db.get(TuitionOrder, int(ref[1:])) if ref.startswith("s") and ref[1:].isdigit() else None
     if not order or order.student_id != pupil.student.id:
@@ -27082,7 +26886,8 @@ def online_payments_excel(month: str | None = None, user: User = Depends(get_cur
     sheet.title = "Online to'lovlar"
     sheet.append([f"Online to'lovlar — {data['month_label']}"])
     sheet["A1"].font = Font(bold=True, size=13)
-    sheet.append([f"Jami: {data['totals']['total']} so'm · Payme: {data['totals']['payme']} · Click: {data['totals']['click']}"])
+    old_click = f" · Payme: {data['totals']['payme']} · Click: {data['totals']['click']}" if data["totals"]["click"] else ""
+    sheet.append([f"Jami: {data['totals']['total']} so'm{old_click}"])
     sheet.append([])
     sheet.append(["Chek №", "Sana", "O'quvchi", "Sinf", "Qaysi oy uchun", "Summa", "Usul", "Holati"])
     for cell in sheet[4]:
@@ -27116,7 +26921,7 @@ def _tuition_still_due(db: Session, order: TuitionOrder) -> bool:
     months = {item["month"] for item in items}
     for other in db.scalars(select(TuitionOrder).where(
             TuitionOrder.student_id == order.student_id, TuitionOrder.id != order.id, TuitionOrder.status == "pending",
-            or_(TuitionOrder.payme_transaction_id.is_not(None), TuitionOrder.click_trans_id.is_not(None)))):
+            TuitionOrder.payme_transaction_id.is_not(None))):
         if other.created_at > utcnow() - PAYME_TRANSACTION_TIMEOUT and months & {item["month"] for item in json.loads(other.months or "[]")}:
             return False
     return True
@@ -27128,14 +26933,13 @@ def _tuition_apply_paid(db: Session, order: TuitionOrder) -> None:
     student = db.get(ClassStudent, order.student_id)
     last_no = db.scalar(select(func.max(TuitionPayment.receipt_no)).where(TuitionPayment.school_id == school.id)) or 0
     today = (utcnow() + TASHKENT_OFFSET).date()
-    label = "Payme" if order.provider == "payme" else "Click"
     ids = []
     for item in json.loads(order.months or "[]"):
         last_no += 1
         payment = TuitionPayment(
             school_id=school.id, class_id=student.class_id, student_id=student.id, student_name=student.full_name,
             month=item["month"], amount=item["amount"], method=order.provider, paid_on=today,
-            note=f"Online: {label}, buyurtma {_tuition_order_ref(order)}", receipt_no=last_no,
+            note=f"Online: Payme, buyurtma {_tuition_order_ref(order)}", receipt_no=last_no,
             created_by=school.owner_user_id)
         db.add(payment)
         db.flush()
@@ -27147,7 +26951,7 @@ def _tuition_notify_paid(db: Session, order: TuitionOrder) -> None:
     school = db.get(PrivateSchool, order.school_id)
     months = ", ".join(_month_label(item["month"]) for item in json.loads(order.months or "[]"))
     text = (f"✅ O'qish to'lovi qabul qilindi\n{months}\nSumma: {_money(order.amount)} "
-            f"({'Payme' if order.provider == 'payme' else 'Click'})\n\n«{school.name}»")
+            f"(Payme)\n\n«{school.name}»")
     _pupil_notify_safely(db, [(order.student_id, "fee", f"paid{order.id}", text)])
     db.commit()
 
@@ -27158,7 +26962,7 @@ def _tuition_revert_paid(db: Session, order: TuitionOrder) -> None:
         payment = db.get(TuitionPayment, int(payment_id))
         if payment and payment.cancelled_at is None:
             payment.cancelled_at, payment.cancelled_by = utcnow(), school.owner_user_id
-            payment.cancel_reason = f"{'Payme' if order.provider == 'payme' else 'Click'} to'lovni bekor qildi (pul qaytarildi)"
+            payment.cancel_reason = "Payme to'lovni bekor qildi (pul qaytarildi)"
 
 
 def _tuition_cancel(db: Session, order: TuitionOrder, reason: int | None) -> None:
@@ -27320,92 +27124,6 @@ async def school_payme_webhook(school_id: int, request: Request, db: Session = D
         db.rollback()
         logging.getLogger("backend").exception("Maktab Payme %s so'rovida xato (school=%s)", method, school_id)
         return _payme_error(request_id, -32400, "Tizim xatosi")
-
-
-# ---------- Maktab kassasi: Click SHOP API ----------
-
-def _school_click_order(db: Session, school_id: int, ref: str) -> TuitionOrder | None:
-    ref = str(ref or "").strip().lower()
-    if not ref.startswith("s") or not ref[1:].isdigit():
-        return None
-    order = db.get(TuitionOrder, int(ref[1:]), with_for_update=True)
-    if not order or order.school_id != school_id or order.provider != "click":
-        return None
-    return order
-
-
-def _school_click_box(db: Session, school_id: int, form: dict) -> SchoolCashbox | None:
-    box = _cashbox(db, school_id)
-    if "click" not in _cashbox_providers(box) or str(form.get("service_id", "")) != box.click_service_id:
-        return None
-    return box
-
-
-@app.post("/api/school-pay/{school_id}/click/prepare")
-async def school_click_prepare(school_id: int, request: Request, db: Session = Depends(get_db)):
-    form = dict(await request.form())
-    box = _school_click_box(db, school_id, form)
-    if not box:
-        return _click_response(form, -8)
-    if not _click_sign_ok(form, with_prepare_id=False, secret=box.click_secret):
-        return _click_response(form, -1)
-    if str(form.get("action")) != "0":
-        return _click_response(form, -3)
-    order = _school_click_order(db, school_id, form.get("merchant_trans_id", ""))
-    if not order:
-        return _click_response(form, -5)
-    if order.status == "paid":
-        return _click_response(form, -4)
-    if order.status == "cancelled":
-        return _click_response(form, -9)
-    if not _click_amount_ok(form, order):
-        return _click_response(form, -2)
-    if not _tuition_still_due(db, order):
-        return _click_response(form, -4)
-    order.click_trans_id = str(form.get("click_trans_id"))
-    db.commit()
-    return _click_response(form, 0, merchant_prepare_id=order.id)
-
-
-@app.post("/api/school-pay/{school_id}/click/complete")
-async def school_click_complete(school_id: int, request: Request, db: Session = Depends(get_db)):
-    form = dict(await request.form())
-    box = _school_click_box(db, school_id, form)
-    if not box:
-        return _click_response(form, -8)
-    if not _click_sign_ok(form, with_prepare_id=True, secret=box.click_secret):
-        return _click_response(form, -1)
-    if str(form.get("action")) != "1":
-        return _click_response(form, -3)
-    order = _school_click_order(db, school_id, form.get("merchant_trans_id", ""))
-    if not order or str(order.id) != str(form.get("merchant_prepare_id")):
-        return _click_response(form, -6)
-    if order.click_trans_id and order.click_trans_id != str(form.get("click_trans_id")):
-        return _click_response(form, -6)
-    if order.status == "paid":
-        return _click_response(form, -4, merchant_confirm_id=order.id)
-    if not _click_amount_ok(form, order):
-        return _click_response(form, -2)
-    try:
-        click_error = int(form.get("error", "0"))
-    except ValueError:
-        click_error = 0
-    if click_error < 0:
-        if order.status != "cancelled":
-            order.status, order.cancelled_at = "cancelled", utcnow()
-            db.commit()
-        return _click_response(form, -9)
-    if order.status == "cancelled":
-        return _click_response(form, -9)
-    if not _tuition_still_due(db, order):
-        return _click_response(form, -4)  # shu orada boshqa yo'l bilan to'landi — Click pulni qaytaradi
-    order.status, order.performed_at = "paid", utcnow()
-    order.click_trans_id = str(form.get("click_trans_id"))
-    _tuition_apply_paid(db, order)
-    db.commit()
-    _tuition_notify_paid(db, order)
-    logging.getLogger("backend").info("Maktab Click to'lovi o'tdi: %s, %s so'm", _tuition_order_ref(order), order.amount)
-    return _click_response(form, 0, merchant_confirm_id=order.id)
 
 
 # ========== 8) Admin endpointlari ==========
@@ -27747,7 +27465,7 @@ def admin_download_backup(admin: User = Depends(get_current_admin), db: Session 
     )
 
 
-# ---------- To'lov tizimlari (Payme / Click) sozlamalari ----------
+# ---------- To'lov tizimi (Payme) sozlamalari ----------
 # Kalitlar bazada saqlanadi va darhol kuchga kiradi (qarang: _apply_payment_settings).
 # Maxfiy kalitning o'zi hech qachon qaytarilmaydi — faqat "qo'yilgan / qo'yilmagan".
 
@@ -27776,18 +27494,8 @@ def _payment_settings_view(db: Session) -> dict:
             "package_code": PAYME_PACKAGE_CODE,
             "vat_percent": int(PAYME_VAT_PERCENT or 0),
         },
-        "click": {
-            "service_id": CLICK_SERVICE_ID,
-            "merchant_id": CLICK_MERCHANT_ID,
-            "secret_set": bool(CLICK_SECRET_KEY),
-            "enabled": "click" in providers,
-        },
-        # Payme/Click kabinetiga kiritiladigan manzillar
-        "webhooks": {
-            "payme": f"{base}/api/payme/webhook",
-            "click_prepare": f"{base}/api/click/prepare",
-            "click_complete": f"{base}/api/click/complete",
-        },
+        # Payme kabinetiga kiritiladigan manzil
+        "webhooks": {"payme": f"{base}/api/payme/webhook"},
     }
 
 
@@ -27809,7 +27517,7 @@ def admin_save_payment_settings(body: PaymentSettingsIn, admin: User = Depends(g
     """
 
     updates: dict[str, str] = {}
-    for key in ("payme_merchant_id", "payme_secret_key", "click_service_id", "click_merchant_id", "click_secret_key"):
+    for key in ("payme_merchant_id", "payme_secret_key"):
         value = (getattr(body, key) or "").strip()
         if value:
             updates[key] = value
@@ -28624,7 +28332,7 @@ def buy_school_verification(school_id: int, user: User = Depends(get_current_use
                               amount=price, method="payme")
     db.add(purchase)
     db.commit()
-    return {"ok": True, "amount": price, "checkout_url": _checkout_url("payme", purchase, price)}
+    return {"ok": True, "amount": price, "checkout_url": _checkout_url(purchase, price)}
 
 
 class AdminSchoolVerifyIn(BaseModel):
@@ -28670,7 +28378,7 @@ def admin_delete_school(school_id: int, body: AdminSchoolDeleteIn, admin: User =
 def admin_payment_history(
     status: str = "all", admin: User = Depends(get_current_admin), db: Session = Depends(get_db)
 ):
-    """Token xaridlari tarixi (oxirgi 100 ta): Payme, Click va karta orqali, har qanday holatda."""
+    """Token xaridlari tarixi (oxirgi 100 ta): Payme va karta orqali, har qanday holatda."""
 
     query = select(CreditPurchase).options(selectinload(CreditPurchase.teacher).selectinload(Teacher.user))
     if status != "all":
@@ -29006,7 +28714,7 @@ def admin_banner_order(body: HomeBannerOrderIn, admin: User = Depends(get_curren
     return {"ok": True}
 
 
-# ========== Ommaviy oferta (Payme/Click arizasi uchun ochiq sahifa) ==========
+# ========== Ommaviy oferta (Payme arizasi uchun ochiq sahifa) ==========
 
 # Ijrochi (YaTT) rekvizitlari — Render → Environment'da beriladi, kodda saqlanmaydi
 LEGAL_NAME = os.getenv("LEGAL_NAME", "Sobirov Suxrobjon Saidjon o'g'li").strip()
@@ -29026,7 +28734,7 @@ OFERTA_EDITED = "31.12.2026"
 def _oferta_html(db: Session) -> str:
     """
     Ommaviy oferta. Bo'limlar saytning HAQIQIY sozlamalariga qarab chiqadi: obuna — admin panelda
-    narxi belgilangan bo'lsa, Click — ulangan bo'lsa, karta orqali xarid — karta kiritilgan bo'lsa,
+    narxi belgilangan bo'lsa, karta orqali xarid — karta kiritilgan bo'lsa,
     pullik testda esa ulangan to'lov tizimiga qarab ikki tartibdan biri. Shunda oferta sotilayotgan
     narsadan hech qachon farq qilmaydi.
     """
@@ -29042,7 +28750,7 @@ def _oferta_html(db: Session) -> str:
     commission = _global_commission_percent(db)
     share = 100 - commission
     service = html_escape(LEGAL_BOT) if LEGAL_BOT else "Telegram bot"
-    providers = [{"payme": "Payme", "click": "Click"}[name] for name in _enabled_providers()]
+    providers = ["Payme"] if _enabled_providers() else []
     providers_text = " yoki ".join(providers)
     plans = _subscription_plans(db)
     card_topup = _card_topup_enabled()
@@ -29202,7 +28910,7 @@ Oxirgi tahrir: {OFERTA_EDITED}.</p>
 
 @app.get("/oferta", include_in_schema=False)
 def oferta_page(db: Session = Depends(get_db)):
-    """Ommaviy oferta — Telegram'siz ochiladi (Payme/Click arizasiga havola)."""
+    """Ommaviy oferta — Telegram'siz ochiladi (Payme arizasiga havola)."""
     return HTMLResponse(_oferta_html(db))
 
 
@@ -29463,7 +29171,7 @@ def serve_index(request: Request):
 
 # ---------- Ustozlar bozori: test to'plamlari ----------
 # O'qituvchi o'z testlaridan to'plam tuzadi va narx qo'yadi — hamma o'qituvchi sota oladi.
-# O'quvchi katalogdan sotib oladi: Payme/Click orqali CreditPurchase (kind="bundle", user_id — xaridor,
+# O'quvchi katalogdan sotib oladi: Payme orqali CreditPurchase (kind="bundle", user_id — xaridor,
 # bundle_id — to'plam). Pul o'tganda platforma ulushi BUNDLE_COMMISSION_PERCENT, qolgani muallif
 # balansiga (seller_share — bekor qilinsa aynan shu summa qaytarib olinadi).
 # Sotuvdagi to'plamga kirgan test faqat xaridorlarga ochiladi (testning o'z narxi bo'lsa — u ham ochadi).
@@ -29564,7 +29272,7 @@ def market_bundle(bundle_id: int, user: User = Depends(get_current_user), db: Se
 @app.post("/api/market/{bundle_id}/buy")
 def buy_bundle(bundle_id: int, provider: str = "payme", user: User = Depends(get_current_user),
                db: Session = Depends(get_db)):
-    """To'plamni sotib olish: Payme/Click to'lov sahifasi havolasi. To'langach — webhook ochadi."""
+    """To'plamni sotib olish: Payme to'lov sahifasi havolasi. To'langach — webhook ochadi."""
 
     bundle = db.get(TestBundle, bundle_id)
     if not bundle or bundle.deleted_at or not bundle.published:
@@ -29577,13 +29285,13 @@ def buy_bundle(bundle_id: int, provider: str = "payme", user: User = Depends(get
     purchase = db.scalar(select(CreditPurchase).where(
         CreditPurchase.kind == "bundle", CreditPurchase.user_id == user.id, CreditPurchase.bundle_id == bundle.id,
         CreditPurchase.status == "pending", CreditPurchase.method == provider).order_by(CreditPurchase.id.desc()))
-    started = purchase is not None and bool(purchase.payme_transaction_id or purchase.click_trans_id)
+    started = purchase is not None and bool(purchase.payme_transaction_id)
     if not purchase or purchase.amount != bundle.price or started:
         purchase = CreditPurchase(user_id=user.id, kind="bundle", bundle_id=bundle.id, credits=0,
                                   amount=bundle.price, method=provider)
         db.add(purchase)
         db.commit()
-    return {"paid": False, "amount": purchase.amount, "checkout_url": _checkout_url(provider, purchase, purchase.amount)}
+    return {"paid": False, "amount": purchase.amount, "checkout_url": _checkout_url(purchase, purchase.amount)}
 
 
 def _grant_bundle(purchase: CreditPurchase) -> None:
@@ -29710,7 +29418,7 @@ def teacher_finance(teacher: Teacher = Depends(get_current_teacher), db: Session
         ).all()
     ]
     by_bundle.sort(key=lambda item: (-item["sum"], -item["count"]))
-    # O'z pul hisobim: karta / Payme / Click orqali balansni to'ldirishlar
+    # O'z pul hisobim: karta / Payme orqali balansni to'ldirishlar
     topup_rows = db.scalars(
         select(CreditPurchase).where(CreditPurchase.teacher_id == teacher.id, CreditPurchase.kind == "balance",
                                      CreditPurchase.status == "paid")

@@ -1,7 +1,7 @@
-"""Maktab kassasi: ota-ona o'qish to'lovini maktabning o'z Payme / Click kassasiga to'laydi."""
+"""Maktab kassasi: ota-ona o'qish to'lovini maktabning o'z Payme kassasiga to'laydi."""
 
 import base64
-import hashlib
+import io
 from datetime import timedelta
 
 from test_api import SessionLocal, as_user, client, main, utcnow
@@ -14,15 +14,6 @@ def _payme(school_id, method, params, secret="maktab-kalit"):
     auth = base64.b64encode(f"Paycom:{secret}".encode()).decode()
     return client.post(f"/api/school-pay/{school_id}/payme", headers={"Authorization": f"Basic {auth}"},
                        json={"id": 1, "method": method, "params": params}).json()
-
-
-def _click(school_id, step, form, secret="click-kalit"):
-    parts = [form["click_trans_id"], form["service_id"], secret, form["merchant_trans_id"]]
-    if step == "complete":
-        parts.append(form["merchant_prepare_id"])
-    parts += [form["amount"], form["action"], form["sign_time"]]
-    form = {**form, "sign_string": hashlib.md5("".join(parts).encode()).hexdigest()}
-    return client.post(f"/api/school-pay/{school_id}/click/{step}", data=form).json()
 
 
 def test_maktab_kassasi(monkeypatch):
@@ -47,14 +38,13 @@ def test_maktab_kassasi(monkeypatch):
     # Kassani faqat admin/direktor ulaydi; kalit qaytarilmaydi
     assert client.put("/api/schools/me/cashbox", headers=as_user(702), json={"payme_merchant_id": "x"}).status_code == 403
     box = client.put("/api/schools/me/cashbox", headers=as_user(701), json={
-        "payme_merchant_id": "m-123", "payme_secret": "maktab-kalit", "payme_test": True,
-        "click_service_id": "77", "click_merchant_id": "88", "click_secret": "click-kalit"}).json()
-    assert box["enabled"] == ["payme", "click"] and box["payme"]["secret_set"] and "maktab-kalit" not in str(box)
+        "payme_merchant_id": "m-123", "payme_secret": "maktab-kalit", "payme_test": True}).json()
+    assert box["enabled"] == ["payme"] and "click" not in box and box["payme"]["secret_set"] and "maktab-kalit" not in str(box)
     assert box["payme"]["webhook"].endswith(f"/api/school-pay/{school_id}/payme")
     # Kalitni yubormasdan saqlash — eski kalit qoladi
     box = client.put("/api/schools/me/cashbox", headers=as_user(701), json={
-        "payme_merchant_id": "m-123", "payme_test": True, "click_service_id": "77", "click_merchant_id": "88"}).json()
-    assert box["enabled"] == ["payme", "click"]
+        "payme_merchant_id": "m-123", "payme_test": True}).json()
+    assert box["enabled"] == ["payme"]
 
     me = client.get("/api/pupil/me", headers=pupils[0]).json()
     assert [row["month"] for row in me["payments"]["open_months"]] == months
@@ -92,19 +82,23 @@ def test_maktab_kassasi(monkeypatch):
     assert _payme(school_id, "CancelTransaction", {"id": "pm-1", "reason": 5})["result"]["state"] == -2
     assert client.get(f"/api/classes/{cid}/students/{vali}/payments", headers=as_user(701)).json()["total_debt"] == 1_200_000
 
-    # Click: joriy oy
-    order = client.post("/api/pupil/pay", headers=pupils[0], json={"provider": "click", "months": [current]}).json()
-    assert "service_id=77" in order["url"] and f"transaction_param={order['order']}" in order["url"]
-    form = {"click_trans_id": "555", "service_id": "77", "merchant_trans_id": order["order"], "amount": "400000",
-            "action": "0", "sign_time": "2026-12-10 10:00:00", "error": "0"}
-    assert _click(school_id, "prepare", form, secret="xato")["error"] == -1
-    prepared = _click(school_id, "prepare", form)
-    assert prepared["error"] == 0
-    done = _click(school_id, "complete", {**form, "action": "1", "merchant_prepare_id": str(prepared["merchant_prepare_id"])})
-    assert done["error"] == 0
-    assert client.get(f"/api/classes/{cid}/students/{vali}/payments", headers=as_user(701)).json()["total_debt"] == 800_000
+    # Click olib tashlangan: yangi to'lov ochilmaydi, eskisi hisobda va hisobotda qoladi
+    assert client.post("/api/pupil/pay", headers=pupils[0], json={"provider": "click", "months": [current]}).status_code == 422
+    assert client.get("/api/schools/payments/online", headers=as_user(701)).json()["totals"]["click"] == 0
     with SessionLocal() as db:
-        assert db.query(TuitionPayment).filter(TuitionPayment.method == "click", TuitionPayment.cancelled_at.is_(None)).count() == 1
+        student = db.get(ClassStudent, vali)
+        db.add(TuitionPayment(school_id=school_id, class_id=cid, student_id=vali, student_name=student.full_name, month=current,
+                              amount=400_000, method="click", paid_on=(utcnow() + main.TASHKENT_OFFSET).date(), receipt_no=99,
+                              created_by=db.get(main.PrivateSchool, school_id).owner_user_id))
+        db.commit()
+    pays = client.get(f"/api/classes/{cid}/students/{vali}/payments", headers=as_user(701)).json()
+    assert pays["total_debt"] == 800_000 and "Click (online)" in [item["method_label"] for item in pays["payments"]]
+    totals = client.get("/api/schools/payments/online", headers=as_user(701)).json()["totals"]
+    assert totals["click"] == 400_000 and totals["total"] == 400_000
+    from openpyxl import load_workbook
+
+    excel = client.get("/api/schools/payments/online/excel", headers=as_user(701)).content
+    assert "Click: 400000" in load_workbook(io.BytesIO(excel)).active["A2"].value
 
     # To'langan oy uchun yangi buyurtma ochilmaydi
-    assert client.post("/api/pupil/pay", headers=pupils[0], json={"provider": "click", "months": [current]}).status_code == 409
+    assert client.post("/api/pupil/pay", headers=pupils[0], json={"provider": "payme", "months": [current]}).status_code == 409

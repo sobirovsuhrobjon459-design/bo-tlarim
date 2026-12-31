@@ -2741,7 +2741,7 @@ async function renderTeacherToday() {
 }
 
 /* ---------- Ustozlar bozori: test to'plamlari ----------
-   Katalog (/api/market) — hamma uchun; to'plam sahifasi — xarid (Payme/Click) yoki ochilgan testlar;
+   Katalog (/api/market) — hamma uchun; to'plam sahifasi — xarid (Payme) yoki ochilgan testlar;
    «Do'konim» (/api/teacher/bundles) — o'qituvchi to'plam tuzadi, narx qo'yadi, sotuvini ko'radi. */
 
 async function openTestByCode(code) {
@@ -2809,7 +2809,7 @@ async function renderBundle(bundleId) {
              ${(data.payment_providers || [])
                .map(
                  (provider) =>
-                   `<button class="btn ${provider === "click" ? "btn-ghost" : ""}" data-bundle-pay="${provider}">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali sotib olish</button>`
+                   `<button class="btn" data-bundle-pay="${provider}">🅿️ Payme orqali sotib olish</button>`
                )
                .join("")}
              ${
@@ -11153,7 +11153,7 @@ function openWalletSheet(data, onSaved) {
           <input class="input" id="wallet-${item.key}" type="number" inputmode="numeric" min="0" value="${item.amount ?? ""}" placeholder="0" />`
       )
       .join("")}
-    <p class="cm-hint">O'tkazma, Payme va Click to'lovlari hisob raqamga qo'shiladi. Naqd pulni bankka topshirsangiz, shu yerda ikkala summani yangilang.</p>
+    <p class="cm-hint">O'tkazma va Payme to'lovlari hisob raqamga qo'shiladi. Naqd pulni bankka topshirsangiz, shu yerda ikkala summani yangilang.</p>
     <button class="btn" id="wallet-save" style="margin-top:12px">Saqlash</button>
     <button class="btn btn-ghost" data-sheet-close>Bekor qilish</button>
   `);
@@ -11910,10 +11910,10 @@ function forgetAllPupils() {
   }
 }
 
-/* --- 💳 Online to'lov (ota-ona): oylarni tanlaydi → maktabning o'z Payme/Click kassasi sahifasi --- */
-const PAY_PROVIDER_LABELS = { payme: "Payme", click: "Click" };
+/* --- 💳 Online to'lov (ota-ona): oylarni tanlaydi → maktabning o'z Payme kassasi sahifasi --- */
+const PAY_PROVIDER_LABELS = { payme: "Payme" };
 
-// Payme/Click'dan qaytdi (?paid=s12): to'lov holati bir marta ko'rsatiladi
+// Payme'dan qaytdi (?paid=s12): to'lov holati bir marta ko'rsatiladi
 function checkPupilPaidReturn() {
   const params = new URLSearchParams(window.location.search);
   const ref = (params.get("paid") || "").trim();
@@ -15762,7 +15762,7 @@ function feeReminderCardHtml(summary) {
     </button>`;
 }
 
-// Online to'lov kartasi (admin/direktor): maktabning o'z Payme/Click kassasi ulanganmi
+// Online to'lov kartasi (admin/direktor): maktabning o'z Payme kassasi ulanganmi
 function cashboxCardHtml(summary) {
   const online = summary.online_pay || [];
   return `
@@ -15773,7 +15773,7 @@ function cashboxCardHtml(summary) {
         <small>${
           online.length
             ? "Ota-onalar kabinetdan to'laydi — pul maktab kassasiga tushadi, to'lov o'zi yoziladi"
-            : "Maktabning Payme/Click kassasini ulang — ota-onalar kabinetdan to'laydi"
+            : "Maktabning Payme kassasini ulang — ota-onalar kabinetdan to'laydi"
         }</small>
       </span>
       <span class="fee-reminder-arrow">›</span>
@@ -15791,7 +15791,7 @@ async function openCashboxSheet(onSaved) {
   const secretHint = (set) => (set ? "•••••• saqlangan (yangisini yozing)" : "Kassa kaliti");
   const { sheet, close } = openSheet(`
     <h3 style="margin:0 0 6px">💳 Online to'lov — maktab kassasi</h3>
-    <p class="subtitle" style="margin:0 0 12px">Pul to'g'ridan-to'g'ri maktabingiz hisobiga tushadi, Chittak orqali o'tmaydi. Payme Business va/yoki Click'da kassa oching, quyidagi manzillarni kassa sozlamasiga kiriting, so'ng kalitlarni shu yerga yozing.</p>
+    <p class="subtitle" style="margin:0 0 12px">Pul to'g'ridan-to'g'ri maktabingiz hisobiga tushadi, Chittak orqali o'tmaydi. Payme Business'da kassa oching, quyidagi manzilni kassa sozlamasiga kiriting, so'ng kalitlarni shu yerga yozing.</p>
     <p class="section-label">Payme</p>
     <label class="field-label" for="cb-payme-id">Merchant ID (kassa ID)</label>
     <input class="input" id="cb-payme-id" value="${escapeHtml(box.payme.merchant_id)}" autocomplete="off" />
@@ -15799,15 +15799,6 @@ async function openCashboxSheet(onSaved) {
     <input class="input" id="cb-payme-key" type="password" autocomplete="new-password" placeholder="${secretHint(box.payme.secret_set)}" />
     <label class="cashbox-check"><input type="checkbox" id="cb-payme-test"${box.payme.test ? " checked" : ""} /> Sinov rejimi (test kassa)</label>
     ${urlRow("Payme'ga beriladigan manzil (Endpoint URL)", box.payme.webhook)}
-    <p class="section-label" style="margin-top:16px">Click</p>
-    <div class="two-buttons">
-      <div><label class="field-label" for="cb-click-service">Service ID</label><input class="input" id="cb-click-service" inputmode="numeric" value="${escapeHtml(box.click.service_id)}" /></div>
-      <div><label class="field-label" for="cb-click-merchant">Merchant ID</label><input class="input" id="cb-click-merchant" inputmode="numeric" value="${escapeHtml(box.click.merchant_id)}" /></div>
-    </div>
-    <label class="field-label" for="cb-click-key">Secret key</label>
-    <input class="input" id="cb-click-key" type="password" autocomplete="new-password" placeholder="${secretHint(box.click.secret_set)}" />
-    ${urlRow("Prepare URL", box.click.prepare_url)}
-    ${urlRow("Complete URL", box.click.complete_url)}
     <details class="cashbox-more">
       <summary>Fiskal chek (Payme, ixtiyoriy)</summary>
       <label class="field-label" for="cb-mxik">MXIK kodi</label>
@@ -15828,13 +15819,10 @@ async function openCashboxSheet(onSaved) {
       const body = {
         payme_merchant_id: value("#cb-payme-id"),
         payme_test: sheet.querySelector("#cb-payme-test").checked,
-        click_service_id: value("#cb-click-service"),
-        click_merchant_id: value("#cb-click-merchant"),
         mxik: value("#cb-mxik"),
         package_code: value("#cb-package"),
       };
       if (value("#cb-payme-key")) body.payme_secret = value("#cb-payme-key");
-      if (value("#cb-click-key")) body.click_secret = value("#cb-click-key");
       const saved = await api("/api/schools/me/cashbox", { method: "PUT", body });
       close();
       showToast(
@@ -15953,7 +15941,7 @@ function monthSwitchHtml(month, label) {
 }
 
 // Rahbariyat uchun: maktab bo'yicha oylik hisobot
-// 💳 Online to'lovlar (rahbariyat, moliyachi): oy bo'yicha Payme/Click orqali kelgan to'lovlar
+// 💳 Online to'lovlar (rahbariyat, moliyachi): oy bo'yicha Payme orqali kelgan to'lovlar
 async function renderOnlinePayments(month) {
   const data = await api(`/api/schools/payments/online?month=${month}`);
   const shift = (delta) => {
@@ -15985,10 +15973,15 @@ async function renderOnlinePayments(month) {
       <button type="button" class="filter-chip active">${escapeHtml(data.month_label)}</button>
       <button type="button" class="filter-chip" data-online-month="${shift(1)}">Keyingi ›</button>
     </div>
-    <div class="online-pay-totals">
+    <div class="online-pay-totals${data.totals.click ? "" : " is-single"}">
       <div><small>Jami</small><b>${money(data.totals.total)}</b></div>
-      <div><small>Payme</small><b>${formatNumber(data.totals.payme)}</b></div>
-      <div><small>Click</small><b>${formatNumber(data.totals.click)}</b></div>
+      ${
+        // Click olib tashlangan — faqat eski Click to'lovlari bor oyda ikkalasi alohida ko'rsatiladi
+        data.totals.click
+          ? `<div><small>Payme</small><b>${formatNumber(data.totals.payme)}</b></div>
+             <div><small>Click</small><b>${formatNumber(data.totals.click)}</b></div>`
+          : ""
+      }
     </div>
     <p class="subtitle" style="margin:8px 2px">${data.totals.count} ta to'lov${data.totals.cancelled ? ` · ${data.totals.cancelled} tasi bekor qilingan` : ""} · to'langan sana bo'yicha</p>
     <div class="panel" style="padding:0">${rows}</div>
@@ -16059,7 +16052,7 @@ async function renderPaymentsSummary(month = null) {
         summary.online_pay?.length || summary.online_paid
           ? `<button type="button" class="quarter-entry" id="online-payments-button" style="margin:0 0 14px">
                <span>💳</span>
-               <span><b>Online to'lovlar · ${money(summary.online_paid || 0)}</b><small>Payme va Click orqali kelganlar — ro'yxat va Excel</small></span>
+               <span><b>Online to'lovlar · ${money(summary.online_paid || 0)}</b><small>Kabinetdan to'langanlar — ro'yxat va Excel</small></span>
                <span class="fee-reminder-arrow">›</span>
              </button>`
           : ""
@@ -19889,15 +19882,6 @@ async function adminSystemView() {
           <input class="input" id="pay-payme-vat" inputmode="numeric" autocomplete="off"
                  value="${Number(pay.payme.vat_percent) || 0}" />
 
-          <p class="section-label" style="margin-top:16px">Click ${paymentStateBadge(pay.click.enabled)}</p>
-          <label class="field-label" for="pay-click-service">Service ID</label>
-          <input class="input" id="pay-click-service" autocomplete="off" value="${escapeHtml(pay.click.service_id || "")}" />
-          <label class="field-label" for="pay-click-merchant">Merchant ID</label>
-          <input class="input" id="pay-click-merchant" autocomplete="off" value="${escapeHtml(pay.click.merchant_id || "")}" />
-          <label class="field-label" for="pay-click-secret">Secret Key</label>
-          <input class="input" id="pay-click-secret" type="password" autocomplete="new-password"
-                 placeholder="${pay.click.secret_set ? "qo'yilgan — o'zgartirmasangiz bo'sh qoldiring" : "Click kabinetidan oling"}" />
-
           <button class="btn" id="pay-save" style="margin-top:14px">💾 Saqlash</button>
           <button class="btn btn-ghost" id="pay-clear" style="margin-top:8px">🗑 Kalitlarni o'chirish</button>
         </div>
@@ -19905,14 +19889,10 @@ async function adminSystemView() {
 
       <div class="card" style="cursor:default">
         <div class="card-body">
-          <h3>🔗 Kabinetga kiritiladigan manzillar</h3>
-          <p>Payme va Click kabinetida shu manzillarni ko'rsating — to'lov o'tgani haqidagi xabar shu yerga keladi. Bosilsa nusxalanadi.</p>
+          <h3>🔗 Payme kabinetiga kiritiladigan manzil</h3>
+          <p>Payme kabinetida shu manzilni ko'rsating — to'lov o'tgani haqidagi xabar shu yerga keladi. Bosilsa nusxalanadi.</p>
           <p class="subtitle" style="margin:8px 0 2px">Payme — Endpoint URL</p>
           <code class="copy-code" data-copy="${escapeHtml(pay.webhooks.payme)}">${escapeHtml(pay.webhooks.payme)}</code>
-          <p class="subtitle" style="margin:10px 0 2px">Click — Prepare URL</p>
-          <code class="copy-code" data-copy="${escapeHtml(pay.webhooks.click_prepare)}">${escapeHtml(pay.webhooks.click_prepare)}</code>
-          <p class="subtitle" style="margin:10px 0 2px">Click — Complete URL</p>
-          <code class="copy-code" data-copy="${escapeHtml(pay.webhooks.click_complete)}">${escapeHtml(pay.webhooks.click_complete)}</code>
         </div>
       </div>
 
@@ -19936,7 +19916,7 @@ async function adminSystemView() {
           <p style="margin:6px 0"><b>📢 E'lon</b> — o'qituvchilar, xodimlar yoki hammaga bot orqali xabar. Avval o'zingizga sinab ko'ring.</p>
           <p style="margin:6px 0"><b>💰 Narxlar</b> — pullik testlarda muallif va platforma foizi (umumiy va har muallifga alohida), o'qituvchilar uchun Chittak Pro narxlari, test e'loni narxi va muassasalar uchun ✓ tasdiq belgisi narxi.</p>
           <p style="margin:6px 0"><b>🎁 Promo</b> — o'qituvchilarga bepul token beruvchi kodlar.</p>
-          <p style="margin:6px 0"><b>⚙️ Tizim</b> — Payme/Click kalitlari (onlayn to'lovni yoqadi) va bazaning zaxira nusxasi.</p>
+          <p style="margin:6px 0"><b>⚙️ Tizim</b> — Payme kalitlari (onlayn to'lovni yoqadi) va bazaning zaxira nusxasi.</p>
         </div>
       </div>
     `,
@@ -19968,9 +19948,6 @@ async function adminSystemView() {
               payme_mxik: field("pay-payme-mxik"),
               payme_package_code: field("pay-payme-package"),
               payme_vat_percent: Number(field("pay-payme-vat")) || 0,
-              click_service_id: field("pay-click-service"),
-              click_merchant_id: field("pay-click-merchant"),
-              click_secret_key: field("pay-click-secret"),
             },
           });
           showToast("✅ Saqlandi — to'lov sozlamalari darhol kuchga kirdi");
@@ -19982,13 +19959,13 @@ async function adminSystemView() {
         "click",
         guarded(async () => {
           const question =
-            "Payme va Click kalitlari o'chirilsinmi?\n\n" +
+            "Payme kalitlari o'chirilsinmi?\n\n" +
             "Shundan keyin onlayn to'lov o'chadi va to'lovlar yana qo'lda (kartaga o'tkazma va chek) qabul qilinadi.";
           if (!(await askConfirm(question))) return;
           await api("/api/admin/payment-settings", {
             method: "POST",
             body: {
-              clear: ["payme_merchant_id", "payme_secret_key", "click_service_id", "click_merchant_id", "click_secret_key"],
+              clear: ["payme_merchant_id", "payme_secret_key"],
             },
           });
           showToast("🗑 Kalitlar o'chirildi");
@@ -20353,7 +20330,7 @@ async function adminBroadcastView() {
 // Oylik obuna narxlari, test e'loni narxi (Payme, 0 — bepul) va ✓ tasdiq belgisi narxi.
 
 /*
-  💼 Pullik test foizlari: o'quvchi Click/Payme orqali to'lagan puldan platforma qancha
+  💼 Pullik test foizlari: o'quvchi Payme orqali to'lagan puldan platforma qancha
   ushlab qoladi, muallifga (test egasiga) qancha tushadi. Umumiy foiz + ayrim mualliflarga alohida foiz.
   Foiz faqat YANGI to'lovlarga ta'sir qiladi — o'tgan to'lovlarning ulushi bazada saqlangan.
 */
@@ -20876,7 +20853,7 @@ function drawAiAdvisor(data) {
         }).join("")}
       </div>
       <button type="button" class="btn adv-pack-pay" id="adv-pack-pay">To'lash · <span id="adv-pack-sum">${formatNumber(packOf(advisorPackChoice).price)}</span> so'm</button>
-      <p class="adv-pack-note">Hisobdagi puldan yoki Payme / Click orqali</p>
+      <p class="adv-pack-note">Hisobdagi puldan yoki Payme orqali</p>
     </div>`;
 
   const modeOf = (subject) =>
@@ -21038,7 +21015,7 @@ function drawAiAdvisor(data) {
       payPack();
     });
   });
-  // «To'lash»: usul tanlanadi — umumiy hisobdagi puldan yoki Payme / Click orqali
+  // «To'lash»: usul tanlanadi — umumiy hisobdagi puldan yoki Payme orqali
   const payPack = () => {
     const pack = packOf(advisorPackChoice);
     const enough = data.balance >= pack.price;
@@ -21051,7 +21028,7 @@ function drawAiAdvisor(data) {
         </button>
         ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(pack.price - data.balance)} so'm</b> kerak.</p>`}
         ${data.providers
-          .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-pack-method="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+          .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-pack-method="${provider}" style="margin-top:10px">🅿️ Payme orqali to'lash</button>`)
           .join("")}
         <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
       </div>`);
@@ -21875,7 +21852,7 @@ function renderTestFound(test) {
   );
 }
 
-// «To'lash» oynasi: hisobdagi puldan yoki Payme / Click orqali (Pro/token «To'lash» oynasi kabi)
+// «To'lash» oynasi: hisobdagi puldan yoki Payme orqali (Pro/token «To'lash» oynasi kabi)
 function openTestPaySheet(test) {
   const providers = test.payment_providers || [];
   const wallet = test.wallet_balance;
@@ -21894,7 +21871,7 @@ function openTestPaySheet(test) {
           : ""
       }
       ${providers
-        .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-test-pay="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+        .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-test-pay="${provider}" style="margin-top:10px">🅿️ Payme orqali to'lash</button>`)
         .join("")}
       <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
     </div>`);
@@ -21927,7 +21904,7 @@ function openTestPaySheet(test) {
 /*
   Pullik test, hali to'lanmagan: o'quvchi o'qituvchi kartasiga pul o'tkazadi va
   chek yuboradi (o'qituvchi tasdiqlagach test ochiladi va botda xabar keladi).
-  Payme/Click ulangan bo'lsa, ularning tugmalari ham chiqadi.
+  Payme ulangan bo'lsa, uning tugmasi ham chiqadi.
 */
 function studentPaymentHtml(test) {
   const recheck = `<button class="btn btn-ghost" id="recheck-payment-button">🔄 To'lovni tekshirish</button>`;
@@ -21955,7 +21932,7 @@ function studentPaymentHtml(test) {
          </div>
        </div>`
     : "";
-  // Payme / Click va umumiy hisob (o'qituvchi o'quvchi rejimida bo'lsa ham — o'sha bitta hisob):
+  // Payme va umumiy hisob (o'qituvchi o'quvchi rejimida bo'lsa ham — o'sha bitta hisob):
   // bitta «To'lash» tugmasi, usul oynada tanlanadi (openTestPaySheet)
   const providers = test.payment_providers || [];
   const wallet = test.wallet_balance;
@@ -21966,7 +21943,7 @@ function studentPaymentHtml(test) {
       : "";
 
   if (!cardBlock && !payButton) {
-    return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme/Click ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
+    return `<div class="notice">To'lov hozircha qabul qilinmayapti (Payme ulanmoqda) — keyinroq qayta urinib ko'ring.</div>`;
   }
   // Bepul test, lekin esseni AI tekshiradi va uning pulini o'quvchi to'laydi
   const essayNote = test.essay_fee
@@ -24078,7 +24055,7 @@ function drawTeacherTests(tests) {
   O'qituvchining kartasi — pullik test pullari shu kartaga to'g'ridan-to'g'ri
   o'tkaziladi (platforma pulni ushlamaydi, token ishlatilmaydi).
 */
-// Pul hisobini to'ldirish (Payme/Click): summa tanlanadi, to'lov sahifasi ochiladi — to'lov o'tgach balansga qo'shiladi
+// Pul hisobini to'ldirish (Payme): summa tanlanadi, to'lov sahifasi ochiladi — to'lov o'tgach balansga qo'shiladi
 // AI ustoz ham shu oynani ishlatadi (o'quvchi uchun ham): endpoint, izoh va xabar o'zgaradi
 // Umumiy hisobni to'ldirish — o'quvchi ham, o'quvchi rejimidagi o'qituvchi ham (server kimning hisobi ekanini o'zi biladi)
 function openWalletTopUp(providers, subtitle = "Pullik testlar va AI ustoz shu hisobdan to'lanadi") {
@@ -24109,7 +24086,7 @@ function openBalanceTopUpSheet(providers, {
       </div>
       <input class="input" id="topup-amount" inputmode="numeric" placeholder="Summa: 5 000 — 2 000 000 so'm" value="20000" />
       ${(providers || [])
-        .map((provider) => `<button class="btn" data-topup-pay="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+        .map((provider) => `<button class="btn" data-topup-pay="${provider}" style="margin-top:10px">🅿️ Payme orqali to'lash</button>`)
         .join("")}
       <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
     </div>`);
@@ -24432,7 +24409,7 @@ const planTitle = (months) => (months === 12 ? "1 yil" : `${months} oy`);
     • Token — 1 tekshiruv = 1 token (optom chegirma bilan);
     • Oylik obuna — muddat davomida tekshiruv cheksiz, token yechilmaydi.
   Ikkala tab bir sahifada turadi (almashtirganda qayta yuklanmaydi); pastdagi
-  to'lov qismi (karta / Payme / Click) tanlangan narsani to'laydi.
+  to'lov qismi (karta / Payme) tanlangan narsani to'laydi.
 */
 let purchaseTab = "tokens";
 let purchasePlan = null;
@@ -24530,8 +24507,8 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
       </div>`
     : "";
 
-  // Bitta «To'lash» tugmasi: bosilganda usul tanlanadi — umumiy hisobdagi puldan yoki Payme/Click orqali
-  // (Payme/Click'da karta ma'lumoti faqat to'lov tizimi sahifasida kiritiladi, xarid o'zi kuchga kiradi)
+  // Bitta «To'lash» tugmasi: bosilganda usul tanlanadi — umumiy hisobdagi puldan yoki Payme orqali
+  // (Payme'da karta ma'lumoti faqat to'lov tizimi sahifasida kiritiladi, xarid o'zi kuchga kiradi)
   const paymeSection = `<button class="btn ${balanceInfo.card_enabled ? "btn-ghost" : ""}" id="purchase-pay-button">💳 To'lash</button>`;
 
   const status = balanceInfo.subscription_active
@@ -24748,14 +24725,14 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
     })
   );
 
-  // --- «To'lash»: hisobdagi puldan yoki Payme / Click orqali ---
+  // --- «To'lash»: hisobdagi puldan yoki Payme orqali ---
   document.getElementById("purchase-pay-button")?.addEventListener(
     "click",
     guarded(async () => {
       const order = currentOrder();
       const enough = balanceInfo.balance >= order.amount;
       const missing = order.amount - balanceInfo.balance;
-      const providers = [balanceInfo.payme_enabled && "payme", balanceInfo.click_enabled && "click"].filter(Boolean);
+      const providers = balanceInfo.payme_enabled ? ["payme"] : [];
       const { sheet, close } = openSheet(`
         <div class="broadcast-sheet">
           <h3>To'lov usuli</h3>
@@ -24765,7 +24742,7 @@ async function renderCreditPurchaseForm(tab = purchaseTab) {
           </button>
           ${enough ? "" : `<p class="subtitle" style="margin:6px 0 0">Pul yetarli emas: yana <b>${formatNumber(missing)} so'm</b> kerak.</p>`}
           ${providers
-            .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-pay-method="${provider}" style="margin-top:10px">${provider === "click" ? "🔵 Click" : "🅿️ Payme"} orqali to'lash</button>`)
+            .map((provider) => `<button class="btn ${enough ? "btn-ghost" : ""}" data-pay-method="${provider}" style="margin-top:10px">🅿️ Payme orqali to'lash</button>`)
             .join("")}
           <button class="btn btn-ghost" data-sheet-close style="margin-top:8px">Bekor qilish</button>
         </div>`);
@@ -25069,17 +25046,17 @@ const TEST_TYPES = {
   emas — alohida so'raladi va formaning tepasida yozilib turadi.
   draft — "O'zgartirish" bosilganda formada kiritilganlar saqlanib qoladi.
 */
-// Click/Payme ulangan bo'lsa pul platformaga (balansga) tushadi, aks holda — o'qituvchi kartasiga
+// Payme ulangan bo'lsa pul platformaga (balansga) tushadi, aks holda — o'qituvchi kartasiga
 function paidTestHint() {
   return homeSnapshot?.payment_providers?.length
-    ? `O'quvchilar Click/Payme orqali to'laydi — ${
+    ? `O'quvchilar Payme orqali to'laydi — ${
         homeSnapshot.author_percent != null ? `har to'lovning ${homeSnapshot.author_percent}% ` : "pul "
       }balansingizga tushadi, botda /pul bilan yechasiz`
     : "O'quvchilar to'lab ishlaydi — pul to'g'ridan-to'g'ri kartangizga tushadi";
 }
 
 function renderNewTestKindChoice(draft = {}, testType = "rash") {
-  // Payme/Click ulanmagan bo'lsa pullik testni server baribir qabul qilmaydi — karta «Tez orada» bo'lib, bosilmaydi.
+  // Payme ulanmagan bo'lsa pullik testni server baribir qabul qilmaydi — karta «Tez orada» bo'lib, bosilmaydi.
   // homeSnapshot hali yuklanmagan bo'lsa (noma'lum) — avvalgidek ochiq qoladi, saqlashda tekshiriladi.
   const paidOff = Boolean(homeSnapshot) && !homeSnapshot.payment_providers?.length;
   showPage(`
@@ -25092,7 +25069,7 @@ function renderNewTestKindChoice(draft = {}, testType = "rash") {
         ? `<div class="card role-card is-disabled" aria-disabled="true">
              <div class="card-icon">💰</div>
              <div class="card-body"><h3>Pullik test <span class="badge badge-soon">Tez orada</span></h3>
-               <p>O'quvchilar to'lab ishlaydi. Payme va Click ulanayapti — tayyor bo'lganda shu yerda ochiladi.</p></div>
+               <p>O'quvchilar to'lab ishlaydi. Payme ulanayapti — tayyor bo'lganda shu yerda ochiladi.</p></div>
            </div>`
         : roleCard("kind-paid", "💰", "Pullik test", paidTestHint())
     }
@@ -25533,7 +25510,7 @@ function renderNewTestForm(testType, draft = {}) {
     renderNewTestKindChoice(carried, document.getElementById("field-type").value);
   });
 
-  // Pullik test: o'quvchilar Payme/Click orqali to'laydi — pul o'qituvchi balansiga tushadi; karta — pul yechish uchun
+  // Pullik test: o'quvchilar Payme orqali to'laydi — pul o'qituvchi balansiga tushadi; karta — pul yechish uchun
   const priceCardSummary = document.getElementById("price-card-summary");
   const priceCardButton = document.getElementById("price-card-button");
   const refreshPriceCard = async () => {
@@ -25542,8 +25519,8 @@ function renderNewTestForm(testType, draft = {}) {
     newTestCanSell = Boolean(card?.payment_providers?.length);
     const share = card?.commission_percent ? ` (platforma ulushi ${card.commission_percent}%)` : "";
     priceCardSummary.innerHTML = newTestCanSell
-      ? `💳 O'quvchilar Payme/Click orqali to'laydi — pul balansingizga tushadi${share}`
-      : `⚠️ Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan`;
+      ? `💳 O'quvchilar Payme orqali to'laydi — pul balansingizga tushadi${share}`
+      : `⚠️ Pullik test hozircha mavjud emas — Payme to'lov tizimi ulanmagan`;
     priceCardButton.textContent = card?.card_number ? "✏️ Yechish kartasi" : "+ Yechish kartasi";
     priceCardButton.classList.toggle("btn-ghost", true);
     // AI esse tekshiruvi — faqat Chittak Pro'da: Pro yo'q bo'lsa tanlov o'chiriladi (server ham rad etadi)
@@ -25892,7 +25869,7 @@ function handleAnswerCellTap(event) {
 
 // DTM testi: tanlangan asosiy fanlar bilan fan bloklari (saqlashda testga yoziladi)
 let newTestDtmBlocks = "";
-let newTestCanSell = false; // pullik test sotish mumkinmi (Payme/Click ulangan)
+let newTestCanSell = false; // pullik test sotish mumkinmi (Payme ulangan)
 
 async function saveNewTest() {
   const titleValue = document.getElementById("field-title").value.trim();
@@ -25916,7 +25893,7 @@ async function saveNewTest() {
   }
   if (isPaid) checkPrice(price);
   if (isPaid && !newTestCanSell) {
-    throw new Error("Pullik test hozircha mavjud emas — Payme/Click to'lov tizimi ulanmagan");
+    throw new Error("Pullik test hozircha mavjud emas — Payme to'lov tizimi ulanmagan");
   }
 
   // Esse — faqat esseli fanda va Milliy sertifikat formatida; o'qituvchi YOKI AI tekshiradi
@@ -25934,11 +25911,11 @@ async function saveNewTest() {
   if (essayShown && (essayByTeacher || essayByAi) && !essayTopic) {
     throw fieldError("field-essay-topic", "Esse mavzusini kiriting — o'quvchilar esseni shu mavzuda yozadi");
   }
-  // Bepul testda AI esse puli: o'qituvchi (balansidan) yoki o'quvchi (testdan oldin Payme/Click orqali)
+  // Bepul testda AI esse puli: o'qituvchi (balansidan) yoki o'quvchi (testdan oldin Payme orqali)
   const essayFeePayer =
     essayShown && essayByAi && !isPaid ? document.querySelector('input[name="essay-fee"]:checked')?.value || "teacher" : "teacher";
   if (essayFeePayer === "student" && !newTestCanSell) {
-    throw new Error("Esse pulini o'quvchi to'lashi uchun Payme/Click kerak — hozircha ulanmagan. «Men to'layman» ni tanlang");
+    throw new Error("Esse pulini o'quvchi to'lashi uchun Payme kerak — hozircha ulanmagan. «Men to'layman» ni tanlang");
   }
 
   const body = {
@@ -30861,7 +30838,7 @@ function essayFeeCardHtml(payer) {
         <div class="row-between" style="gap:8px;margin-top:8px">${option("teacher", "Men to'layman")}${option("student", "O'quvchi to'laydi")}</div>
         <p class="subtitle" style="margin:6px 0 0;font-size:12px">${
           payer === "student"
-            ? "Har bir o'quvchi testni boshlashdan oldin Payme yoki Click orqali to'laydi."
+            ? "Har bir o'quvchi testni boshlashdan oldin Payme orqali to'laydi."
             : "Pul hisobingizdan yechiladi."
         } O'zgartirish avval to'laganlar va testni boshlab qo'yganlarga ta'sir qilmaydi.</p>
       </div>

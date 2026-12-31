@@ -30,7 +30,7 @@ Foydalanuvchiga javoblar, kod izohlari va commit xabarlari o'zbekcha (lotin).
 | Dars jadvali | `Dars jadvali` + `backend/timetable.py` | `Dars jadvali`, `Jadval setkasi` |
 | O'quvchi kabineti | `/api/pupil` · `Maktab o'quvchisining kabineti` | `Maktab o'quvchisining kabineti` |
 | Yotoqxona | `/api/dorm` · `Yotoqxona` | `Yotoqxona` |
-| Payme / Click | `6.9)`, `6.10) Click webhook`, `7) Payme webhook` | `Payme / Click orqali` |
+| Payme | `6.9)`, `7) Payme webhook`, `7.5) Maktab kassasi` | `Payme orqali` |
 | Admin | `/api/admin` · `8) Admin endpointlari` | `Umumiy`, `To'lovlar`, `Odamlar`, `Narxlar` |
 
 Boshqa fayllar: `backend/database.py` (modellar va `...In` so'rov sxemalari), `auth.py` (kirish),

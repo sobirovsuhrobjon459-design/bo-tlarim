@@ -5260,6 +5260,7 @@ button.info-row { width: 100%; border: 0; background: none; color: inherit; font
 .cashbox-more { margin-top: 14px; }
 .cashbox-more summary { cursor: pointer; font-weight: 600; }
 .online-pay-totals { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+.online-pay-totals.is-single { grid-template-columns: 1fr; }
 .online-pay-totals > div { padding: 10px 12px; border-radius: 14px; background: var(--color-surface, #fff); border: 1px solid var(--color-border, #e3ebe6); min-width: 0; }
 .online-pay-totals small { display: block; font-size: 12px; color: var(--color-text-muted); }
 .online-pay-totals b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

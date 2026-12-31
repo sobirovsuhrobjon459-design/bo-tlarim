@@ -70,10 +70,10 @@ def test_ai_ustoz_oquvchi_balansi(monkeypatch):
     pupil = as_user(9002)
     monkeypatch.setattr(ai_reader, "essay_ai_enabled", lambda: True)
     monkeypatch.setattr(ai_advisor, "review_work", lambda subject, task, text, max_score: REVIEW)
-    monkeypatch.setattr(main, "_enabled_providers", lambda: ["payme", "click"])
+    monkeypatch.setattr(main, "_enabled_providers", lambda: ["payme"])
 
     home = client.get("/api/ai-advisor", headers=pupil).json()
-    assert home["is_teacher"] is False and home["balance"] == 0 and home["providers"] == ["payme", "click"]
+    assert home["is_teacher"] is False and home["balance"] == 0 and home["providers"] == ["payme"]
     assert client.post("/api/ai-advisor", headers=pupil, json=BODY).status_code == 402
 
     # To'ldirish: o'quvchi xaridi — user_balance, o'qituvchisiz; to'lov o'tgach balansga qo'shiladi
@@ -94,7 +94,7 @@ def test_ai_ustoz_oquvchi_balansi(monkeypatch):
     assert _user_balance(9002) == 4500 and balance_of() == 0  # o'qituvchi balansiga tegilmadi
 
     # O'qituvchining to'ldirishi — avvalgidek o'qituvchi balansiga
-    client.post("/api/ai-advisor/topup", headers=as_user(555), json={"amount": 5000, "provider": "click"})
+    client.post("/api/ai-advisor/topup", headers=as_user(555), json={"amount": 5000, "provider": "payme"})
     with SessionLocal() as session:
         purchase = session.query(main.CreditPurchase).order_by(main.CreditPurchase.id.desc()).first()
         assert purchase.kind == "balance" and purchase.teacher_id and purchase.user_id is None

@@ -67,7 +67,7 @@ def test_ai_ustoz_narxi_va_paketlari(monkeypatch):
 
 
 def test_ai_ustoz_paketi_payme_orqali(monkeypatch):
-    """Paket Payme/Click orqali: buyurtma yaratiladi, to'lov o'tgach tekshiruvlar qo'shiladi, bekor bo'lsa olinadi."""
+    """Paket Payme orqali: buyurtma yaratiladi, to'lov o'tgach tekshiruvlar qo'shiladi, bekor bo'lsa olinadi."""
 
     reset_database()
     register_teacher()
@@ -75,7 +75,7 @@ def test_ai_ustoz_paketi_payme_orqali(monkeypatch):
     monkeypatch.setattr(main, "_enabled_providers", lambda: ["payme"])
     client.post("/api/admin/advisor-price", headers=admin, json={"price": 1000, "packs": {"10": 7000}})
 
-    assert client.post("/api/ai-advisor/pack", headers=pupil, json={"size": 10, "provider": "click"}).status_code == 503
+    assert client.post("/api/ai-advisor/pack", headers=pupil, json={"size": 10, "provider": "click"}).status_code == 422
     order = client.post("/api/ai-advisor/pack", headers=pupil, json={"size": 10, "provider": "payme"})
     assert order.status_code == 200, order.text
     assert order.json()["amount"] == 7000 and order.json()["checkout_url"] and _checks(9003) == 0

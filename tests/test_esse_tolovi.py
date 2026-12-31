@@ -1,4 +1,4 @@
-"""Bepul testda AI esse tekshiruvi pulini o'qituvchi (balansidan) yoki o'quvchi (testdan oldin Payme/Click) to'laydi."""
+"""Bepul testda AI esse tekshiruvi pulini o'qituvchi (balansidan) yoki o'quvchi (testdan oldin Payme) to'laydi."""
 
 import os
 
@@ -92,17 +92,17 @@ def test_esse_pulini_oqituvchi_tolaydi_va_tanlov_faqat_bepul_ai_testda():
         assert _fee_payer(created["id"]) == "teacher"
     assert client.get(f"/api/tests/{paid['code']}", headers=as_user(8200)).json()["price"] == 10_000
 
-    # Payme/Click ulanmagan — o'quvchidan pul olib bo'lmaydi
-    original = main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID
-    main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = "", ""
+    # Payme ulanmagan — o'quvchidan pul olib bo'lmaydi
+    original = main.PAYME_MERCHANT_ID
+    main.PAYME_MERCHANT_ID = ""
     try:
         response = client.post("/api/teacher/tests", headers=as_user(555), json={
             "title": "Esse", "mode": "key", "enrollment_type": "open", "price": 0, "key_questions": key,
             **ESSAY, "essay_ai": True, "essay_fee_payer": "student",
         })
-        assert response.status_code == 422 and "Payme/Click" in response.text, response.text
+        assert response.status_code == 422 and "Payme" in response.text, response.text
     finally:
-        main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = original
+        main.PAYME_MERCHANT_ID = original
 
 
 def test_esseni_faqat_claude_tekshiradi():
@@ -201,12 +201,12 @@ def test_esse_tolovchisini_keyin_ozgartirish():
         assert client.patch(f"/api/teacher/tests/{other['id']}/essay-fee", json={"payer": "student"},
                             headers=teacher).status_code == 400
 
-    # Payme/Click ulanmagan — o'quvchiga yuklab bo'lmaydi, o'qituvchiga qaytarsa bo'ladi
-    original_providers = main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID
-    main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = "", ""
+    # Payme ulanmagan — o'quvchiga yuklab bo'lmaydi, o'qituvchiga qaytarsa bo'ladi
+    original_providers = main.PAYME_MERCHANT_ID
+    main.PAYME_MERCHANT_ID = ""
     try:
         refused = client.patch(url, json={"payer": "student"}, headers=teacher)
-        assert refused.status_code == 422 and "Payme/Click" in refused.text, refused.text
+        assert refused.status_code == 422 and "Payme" in refused.text, refused.text
         assert client.patch(url, json={"payer": "teacher"}, headers=teacher).status_code == 200
     finally:
-        main.PAYME_MERCHANT_ID, main.CLICK_SERVICE_ID = original_providers
+        main.PAYME_MERCHANT_ID = original_providers

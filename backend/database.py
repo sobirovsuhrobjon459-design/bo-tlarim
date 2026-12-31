@@ -96,12 +96,6 @@ PAYME_SECRET_KEY = os.getenv("PAYME_SECRET_KEY", "")
 # PAYME_SECRET_KEY o'rniga esa kassaning TEST kalitini. Sinovdan keyin olib tashlang.
 PAYME_TEST_MODE = os.getenv("PAYME_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
 
-# Click (my.click.uz) — Uzcard, Humo, Visa, Mastercard va Click ilovasi.
-# Uchalasi ham to'ldirilsa, "Click orqali to'lash" tugmasi paydo bo'ladi.
-CLICK_SERVICE_ID = os.getenv("CLICK_SERVICE_ID", "")
-CLICK_MERCHANT_ID = os.getenv("CLICK_MERCHANT_ID", "")
-CLICK_SECRET_KEY = os.getenv("CLICK_SECRET_KEY", "")
-
 
 # ========== 2) Bazaga ulanish ==========
 
@@ -426,7 +420,7 @@ class Test(Base):
     # o'qituvchi istalgan vaqtda o'zgartira oladi)
     essay_ai: Mapped[bool] = mapped_column(default=False)
     # Bepul testda AI esse tekshiruvi pulini kim to'laydi: "teacher" — test tuzuvchi balansidan (har esse uchun),
-    # "student" — o'quvchi testni boshlashdan oldin Payme/Click orqali to'laydi (pul platformaga, ulush yo'q)
+    # "student" — o'quvchi testni boshlashdan oldin Payme orqali to'laydi (pul platformaga, ulush yo'q)
     essay_fee_payer: Mapped[str] = mapped_column(String(10), default="teacher")
     # Esse mavzusi: AI baholasa — majburiy (AI mavzuga moslikni tekshiradi), o'quvchiga test ichida ko'rinadi
     essay_topic: Mapped[str | None] = mapped_column(Text, default=None)
@@ -984,7 +978,7 @@ class Payment(Base):
     test_id: Mapped[int] = mapped_column(ForeignKey("tests.id"), index=True)
     amount: Mapped[int] = mapped_column(default=0)
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | paid | cancelled | failed
-    # payme | click | card (o'qituvchi kartasiga to'g'ridan-to'g'ri, chek bilan)
+    # payme | balance | card (o'qituvchi kartasiga to'g'ridan-to'g'ri, chek bilan)
     provider: Mapped[str] = mapped_column(String(20), default="payme")
     # Karta to'lovi cheki — Telegram'dagi file_id (rasm serverda saqlanmaydi)
     receipt_file_id: Mapped[str | None] = mapped_column(String(200), default=None)
@@ -997,6 +991,7 @@ class Payment(Base):
     payme_created_at: Mapped[datetime | None] = mapped_column(default=None)
     payme_time: Mapped[int | None] = mapped_column(BigInteger, default=None)
     payme_cancel_reason: Mapped[int | None] = mapped_column(default=None)
+    # Click olib tashlangan (2026-12-31): ustun eski yozuvlar va zaxira nusxalar uchun qoldirilgan
     click_trans_id: Mapped[str | None] = mapped_column(String(50), default=None, index=True)
     # To'lov o'tgan paytda muallif balansiga yozilgan ulush (so'm). Foiz keyin o'zgarsa ham
     # bekor qilishda aynan shu summa qaytarib olinadi. Bo'sh — eski to'lov (foiz saqlanmagan).
@@ -1029,9 +1024,9 @@ class WithdrawalRequest(Base):
 
 class CreditPurchase(Base):
     """
-    O'qituvchining xaridi: token yoki oylik obuna (Payme, Click yoki karta orqali).
+    O'qituvchining xaridi: token yoki oylik obuna (Payme yoki karta orqali).
 
-    To'lov tasdiqlanganda (Payme/Click webhook yoki admin chekni ko'rib) yozuv
+    To'lov tasdiqlanganda (Payme webhook yoki admin chekni ko'rib) yozuv
     "pending" -> "paid" bo'ladi va xarid kuchga kiradi: tokenda — teacher.credits
     oshadi, obunada — teacher.subscription_until uzayadi (qarang: _grant_purchase).
     """
@@ -1058,6 +1053,7 @@ class CreditPurchase(Base):
     payme_created_at: Mapped[datetime | None] = mapped_column(default=None)
     payme_time: Mapped[int | None] = mapped_column(BigInteger, default=None)
     payme_cancel_reason: Mapped[int | None] = mapped_column(default=None)
+    # Click olib tashlangan (2026-12-31): ustun eski yozuvlar va zaxira nusxalar uchun qoldirilgan
     click_trans_id: Mapped[str | None] = mapped_column(String(50), default=None, index=True)
     # "bundle" — bozordagi test to'plami (bundle_id); seller_share — muallif balansiga yozilgan ulush
     bundle_id: Mapped[int | None] = mapped_column(default=None, index=True)
@@ -1655,7 +1651,7 @@ class TeacherNotice(Base):
 
 class SchoolCashbox(Base):
     """
-    Maktabning o'z Payme / Click kassasi: ota-ona o'qish to'lovini online to'laydi, pul to'g'ridan-to'g'ri
+    Maktabning o'z Payme kassasi: ota-ona o'qish to'lovini online to'laydi, pul to'g'ridan-to'g'ri
     maktab hisobiga tushadi (Chittak orqali o'tmaydi). Maxfiy kalitlar hech qachon qaytarilmaydi.
     """
 
@@ -1666,6 +1662,7 @@ class SchoolCashbox(Base):
     payme_merchant_id: Mapped[str] = mapped_column(String(64), default="")
     payme_secret: Mapped[str] = mapped_column(String(200), default="")
     payme_test: Mapped[bool] = mapped_column(default=False)
+    # Click olib tashlangan (2026-12-31): bazada bu ustunlar NOT NULL — yangi qator qo'shilishi uchun bo'sh qiymat kerak
     click_service_id: Mapped[str] = mapped_column(String(32), default="")
     click_merchant_id: Mapped[str] = mapped_column(String(32), default="")
     click_secret: Mapped[str] = mapped_column(String(200), default="")
@@ -1687,7 +1684,7 @@ class TuitionOrder(Base):
     school_id: Mapped[int] = mapped_column(ForeignKey("private_schools.id"), index=True)
     class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"))
     student_id: Mapped[int] = mapped_column(ForeignKey("class_students.id"), index=True)
-    provider: Mapped[str] = mapped_column(String(10))  # payme | click
+    provider: Mapped[str] = mapped_column(String(10))  # payme (eski yozuvlarda click ham bor)
     amount: Mapped[int] = mapped_column()
     months: Mapped[str] = mapped_column(Text, default="[]")  # [{"month": "2026-11", "amount": 450000}, ...]
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | paid | cancelled
@@ -1696,6 +1693,7 @@ class TuitionOrder(Base):
     payme_created_at: Mapped[datetime | None] = mapped_column(default=None)
     payme_time: Mapped[int | None] = mapped_column(BigInteger, default=None)
     payme_cancel_reason: Mapped[int | None] = mapped_column(default=None)
+    # Click olib tashlangan (2026-12-31): ustun eski yozuvlar va zaxira nusxalar uchun qoldirilgan
     click_trans_id: Mapped[str | None] = mapped_column(String(64), default=None)
     performed_at: Mapped[datetime | None] = mapped_column(default=None)
     cancelled_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -1998,7 +1996,7 @@ class SchoolAnnouncement(Base):
 
 class AppSetting(Base):
     """
-    Admin panelidan kiritiladigan sozlamalar (kalit-qiymat): Payme va Click kalitlari.
+    Admin panelidan kiritiladigan sozlamalar (kalit-qiymat): Payme kalitlari.
 
     Nega baza? Kalitlar .env'da bo'lsa, ularni o'zgartirish uchun serverga kirib
     qayta deploy qilish kerak. Bu yerda esa admin ularni ilovaning o'zidan kiritadi.
@@ -2555,9 +2553,9 @@ class _PurchaseChoice(BaseModel):
 
 
 class CreditPurchaseIn(_PurchaseChoice):
-    """O'qituvchi token yoki obuna sotib olmoqchi bo'lganda (Payme/Click) yuboriladi."""
+    """O'qituvchi token yoki obuna sotib olmoqchi bo'lganda (Payme) yuboriladi."""
 
-    provider: Literal["payme", "click"] = "payme"
+    provider: Literal["payme"] = "payme"
 
 
 class CardTopUpIn(_PurchaseChoice):
@@ -2590,7 +2588,7 @@ class SubscriptionSettingsIn(BaseModel):
 
 class PaymentSettingsIn(BaseModel):
     """
-    Admin panelidan kiritiladigan Payme/Click kalitlari.
+    Admin panelidan kiritiladigan Payme kalitlari.
 
     Maxfiy kalitlar (secret_key) qaytarib ko'rsatilmaydi, shuning uchun
     bo'sh qoldirilgan maydon "o'zgarishsiz qoldir" degani. Kalitni butunlay
@@ -2600,9 +2598,6 @@ class PaymentSettingsIn(BaseModel):
     payme_merchant_id: str | None = Field(default=None, max_length=100)
     payme_secret_key: str | None = Field(default=None, max_length=200)
     payme_test_mode: bool | None = None
-    click_service_id: str | None = Field(default=None, max_length=100)
-    click_merchant_id: str | None = Field(default=None, max_length=100)
-    click_secret_key: str | None = Field(default=None, max_length=200)
     # Payme fiskal cheki: xizmatning MXIK (IKPU) kodi, o'lchov birligi (qadoq) kodi va QQS foizi
     payme_mxik: str | None = Field(default=None, max_length=20)
     payme_package_code: str | None = Field(default=None, max_length=20)
@@ -3249,15 +3244,12 @@ class CashboxIn(BaseModel):
     payme_merchant_id: str = Field(default="", max_length=64)
     payme_secret: str | None = Field(default=None, max_length=200)
     payme_test: bool = False
-    click_service_id: str = Field(default="", max_length=32)
-    click_merchant_id: str = Field(default="", max_length=32)
-    click_secret: str | None = Field(default=None, max_length=200)
     mxik: str = Field(default="", max_length=32)
     package_code: str = Field(default="", max_length=32)
 
 
 class TuitionPayIn(BaseModel):
-    provider: Literal["payme", "click"]
+    provider: Literal["payme"] = "payme"
     months: list[str] = Field(min_length=1, max_length=24)
 
 
@@ -3393,7 +3385,7 @@ class InviteAcceptIn(BaseModel):
 class TestBundle(Base):
     """
     Ustozlar bozori: o'qituvchining test to'plami — bir nechta testi bitta narxda. O'quvchi
-    Payme/Click orqali sotib oladi (CreditPurchase, kind="bundle"); platforma ulushi 30%, qolgani
+    Payme orqali sotib oladi (CreditPurchase, kind="bundle"); platforma ulushi 30%, qolgani
     muallif balansiga. Sotuvdagi (published) to'plamga kirgan testlar faqat xaridorlarga ochiladi.
     """
 
