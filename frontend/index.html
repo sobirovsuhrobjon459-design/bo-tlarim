@@ -28,27 +28,28 @@
 
   <!-- Ochilish ekrani: har kirishda kamida 4 soniya ko'rinadi, keyin ilova tayyor bo'lgach so'nib yo'qoladi -->
   <style>
-    /* Brend ochilish ekrani ("Zinapoya"): to'q yashil fon, to'rtta o'sib chiquvchi pog'ona, qush ulardan
+    /* Brend ochilish ekrani ("Zinapoya"): bosh sahifadagi (.lp-hero) bilan bir xil to'q ko'k fon, to'rtta o'sib chiquvchi pog'ona, qush ulardan
        sakrab yuqoriga chiqadi (qo'ngan pog'ona yashil yonadi), keyin "Chittak" va shior ko'tariladi.
-       Yopilishda qush uchib ketadi, pog'onalar pasayadi. Mobil ilovadagi ochilish ekrani (main.dart) ham xuddi shunday.
+       Yopilishda pog'onalar pasayadi, qush esa bosh sahifada logotipga uchib qo'nadi (is-homing), boshqa sahifada uchib ketadi. Mobil ilovadagi ochilish ekrani (main.dart) ham xuddi shunday.
        --u: telefon kengligining 1% i (keng ekranda 420px telefonga teng qilib cheklangan). */
     .boot-splash{--u:min(1vw,4.2px);position:fixed;inset:0;z-index:10000;overflow:hidden;transition:opacity .4s ease;
       display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;
-      background:radial-gradient(110% 70% at 50% 52%,#0A4537 0%,#05362D 50%,#032B27 100%);
+      background:#0b1f2a;
       font-family:"Plus Jakarta Sans",-apple-system,"Segoe UI",Roboto,sans-serif}
-    /* O'ng yuqori burchakdan tushayotgan yashil nur */
-    .boot-splash::before{content:"";position:absolute;right:-36vmax;top:-36vmax;width:85vmax;height:85vmax;border-radius:50%;
-      background:radial-gradient(circle,rgba(0,200,83,.58) 0%,rgba(0,200,83,.22) 34%,rgba(0,200,83,0) 66%);
+    /* O'ng yuqori burchakdagi yashil nur: keng ekranda .lp-hero::before bilan bir xil (animatsiya so'nganda fon
+       sakramaydi), telefonda kichikroq — aks holda ekranning yarmi yashil bo'lib qoladi */
+    .boot-splash::before{--g:min(760px,140vw);content:"";position:absolute;right:calc(var(--g) * -.342);top:calc(var(--g) * -.263);width:var(--g);height:var(--g);border-radius:50%;
+      background:radial-gradient(circle,rgba(0,200,83,.32),rgba(0,200,83,0) 65%);
       animation:boot-glow 1.4s ease-out both, boot-breathe 3.2s ease-in-out 1.4s infinite;pointer-events:none}
     .boot-splash > *{position:relative}
     .boot-splash .stairs{width:calc(72 * var(--u));height:calc(62 * var(--u));margin-bottom:calc(7 * var(--u))}
     .boot-splash .step{position:absolute;bottom:0;left:calc(var(--i) * 18 * var(--u));width:calc(16 * var(--u));
       height:calc((var(--i) + 1) * 10 * var(--u));border-radius:calc(2.5 * var(--u)) calc(2.5 * var(--u)) 0 0;transform-origin:bottom;
-      background:linear-gradient(180deg,rgba(62,220,126,.6),rgba(0,168,68,.06));
+      background:linear-gradient(180deg,rgba(0,200,83,.5),rgba(0,200,83,.06));
       animation:boot-grow .55s cubic-bezier(.22,1,.36,1) calc(.05s + var(--i) * .08s) both}
     /* Qush qo'ngan paytda (--t) pog'ona yonadi */
     .boot-splash .step::before{content:"";position:absolute;inset:0;border-radius:inherit;opacity:0;
-      background:linear-gradient(180deg,#3EDC7E,rgba(0,168,68,.15));box-shadow:0 0 calc(6 * var(--u)) rgba(62,220,126,.55);
+      background:linear-gradient(180deg,#00c853,rgba(0,200,83,.15));box-shadow:0 0 calc(6 * var(--u)) rgba(0,200,83,.4);
       animation:boot-lit .35s ease var(--t) forwards}
     .boot-splash .hopper{position:absolute;left:0;bottom:0;width:calc(18 * var(--u));
       transform:translate(calc(53 * var(--u)),calc(-40 * var(--u)));animation:boot-hop 1.3s linear .45s both}
@@ -56,12 +57,18 @@
     .boot-splash .words{display:flex;flex-direction:column;align-items:center}
     .boot-splash b{font-size:clamp(38px,11vw,52px);font-weight:800;letter-spacing:-.045em;line-height:1.05;
       animation:boot-rise .6s cubic-bezier(.22,1,.36,1) 1.2s both}
-    .boot-splash small{margin-top:10px;font-size:clamp(16px,4.6vw,20px);font-weight:700;line-height:1.3;color:#3EDC7E;
+    .boot-splash small{margin-top:10px;font-size:clamp(16px,4.6vw,20px);font-weight:700;line-height:1.3;color:#fff;
       animation:boot-rise .6s cubic-bezier(.22,1,.36,1) 1.35s both}
+    .boot-splash small span{color:#00c853}
     .boot-splash.is-leaving .hopper{animation:boot-hop-away .5s cubic-bezier(.5,0,.75,0) forwards}
     .boot-splash.is-leaving .step{animation:boot-shrink .3s ease-in calc(var(--i) * .04s) forwards}
     .boot-splash.is-leaving .words{animation:boot-out .3s ease forwards}
     .boot-splash.is-hidden{opacity:0;pointer-events:none}
+    /* Bosh sahifa: fon so'nadi, qush esa ko'rinib turadi — uni pastdagi skript logotipga olib boradi */
+    .boot-splash.is-homing{background:transparent;pointer-events:none;transition:background .45s ease .1s}
+    .boot-splash.is-homing::before{animation:boot-out .45s ease .1s forwards}
+    .boot-splash.is-homing .hopper{animation:none}
+    .lp-brand img.is-awaiting-bird{opacity:0}
     @keyframes boot-glow{from{opacity:0;transform:translate(8%,-8%) scale(.85)}to{opacity:1;transform:none}}
     @keyframes boot-breathe{0%,100%{opacity:1}50%{opacity:.72}}
     @keyframes boot-grow{from{transform:scaleY(0)}to{transform:none}}
@@ -134,7 +141,7 @@
     </div>
     <div class="words">
       <b>Chittak</b>
-      <small>Ilg'or ta'lim,<br />tezkor natija</small>
+      <small>Ilg'or ta'lim,<br /><span>tezkor natija</span></small>
     </div>
   </div>
   <script>
@@ -150,10 +157,48 @@
           clearInterval(timer);
           // Avval qush uchib ketadi va pog'onalar pasayadi, keyin ekran so'nadi
           splash.classList.add("is-leaving");
+          if (flyToLogo()) return;
           setTimeout(function () { splash.classList.add("is-hidden"); }, 250);
           setTimeout(function () { splash.remove(); }, 700);
         }
       }, 100);
+
+      // Bosh sahifada qush yuqoridagi logotipga uchib qo'nadi va logotip o'sha joyda ochiladi.
+      // Logotip yo'q, ekrandan tashqarida yoki harakat o'chirilgan bo'lsa — false (oddiy yopilish).
+      function flyToLogo() {
+        var logo = document.querySelector(".lp-nav .lp-brand img");
+        var bird = splash.querySelector(".hopper img");
+        if (!logo || !bird.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+        var to = logo.getBoundingClientRect(), from = bird.getBoundingClientRect();
+        if (!to.width || !from.width || to.bottom < 0 || to.top > innerHeight) return false;
+        // Logotip rasmidagi qush bilan ustma-ust tushadigan o'lcham va markaz (rasmlardan o'lchangan)
+        var size = to.width * 0.745 / from.width;
+        var x = to.left + to.width * 0.488 - (from.left + from.width / 2);
+        var y = to.top + to.height * 0.5 - (from.top + from.height / 2);
+        var at = function (px, py, turn, sx, sy) {
+          return "translate(" + px + "px," + py + "px) rotate(" + turn + "deg) scale(" + sx + "," + sy + ")";
+        };
+        logo.classList.add("is-awaiting-bird");
+        splash.classList.add("is-homing");
+        // Cho'kkalaydi, chapga buriladi, yoy bo'ylab uchadi, qo'nishda yana o'ngga qaraydi
+        bird.animate([
+          { transform: at(0, 0, 0, 1, 1), easing: "ease-out" },
+          { transform: at(0, from.height * 0.06, 0, 1.08, 0.88), offset: 0.12, easing: "ease-in-out" },
+          { transform: at(x * 0.12, y * 0.3, 12, -0.95, 0.95), offset: 0.32, easing: "cubic-bezier(.4,0,.3,1)" },
+          { transform: at(x, y - to.height * 0.35, 6, -size, size), offset: 0.86, easing: "ease-in-out" },
+          { transform: at(x, y, 0, size, size) }
+        ], { duration: 1100, fill: "forwards" });
+        setTimeout(function () {
+          logo.classList.remove("is-awaiting-bird");
+          if (logo.animate) logo.animate([
+            { opacity: 0, transform: "scale(.8)" },
+            { opacity: 1, transform: "scale(1.12)", offset: 0.55 },
+            { opacity: 1, transform: "none" }
+          ], { duration: 320, easing: "ease-out" });
+        }, 1080);
+        setTimeout(function () { splash.remove(); }, 1250);
+        return true;
+      }
     })();
   </script>
   <!--
