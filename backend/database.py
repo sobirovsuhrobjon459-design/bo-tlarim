@@ -3303,6 +3303,12 @@ class PupilLoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=100)
 
 
+class PupilLinkLoginIn(BaseModel):
+    """Kurator yuborgan bot havolasi orqali kirish (start=kab_TOKEN)."""
+
+    token: str = Field(min_length=10, max_length=60)
+
+
 class PupilPasswordIn(BaseModel):
     """O'quvchi kabinet sozlamalarida parolini almashtiradi (majburiy emas)."""
 

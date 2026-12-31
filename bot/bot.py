@@ -224,6 +224,41 @@ async def _open_duel(message: Message, code: str) -> None:
     await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
 
 
+def _find_pupil(token: str):
+    """Kabinet havolasidagi o'quvchi (ismi, sinfi, maktabi) — alohida ipda chaqiriladi."""
+
+    from backend.database import PrivateSchool, SessionLocal
+    from backend.main import pupil_by_link
+
+    with SessionLocal() as session:
+        found = pupil_by_link(session, token)
+        if not found:
+            return None
+        _, student, school_class = found
+        school = session.get(PrivateSchool, school_class.school_id)
+        return student.full_name, school_class.name, school.name if school else ""
+
+
+async def _open_pupil_cabinet(message: Message, token: str) -> None:
+    """Kurator yuborgan login-parol xabaridagi havola (start=kab_TOKEN): kabinet login yozmasdan ochiladi."""
+
+    found = await asyncio.to_thread(_find_pupil, token)
+    if not found:
+        await message.answer("❗️ Bu havola eskirgan (parol almashgan bo'lishi mumkin). Kuratordan yangisini so'rang.")
+        return
+    name, class_name, school_name = found
+    text = (f"🎒 <b>{html.escape(name)}</b>\n{html.escape(class_name)} · {html.escape(school_name)}\n\n"
+            "Davomat, baholar, topshiriqlar va dars jadvali — shaxsiy kabinetda. "
+            "Ochish uchun pastdagi tugmani bosing, login va parol yozish shart emas.")
+    keyboard = None
+    if WEBAPP_URL.startswith("https://"):
+        separator = "&" if "?" in WEBAPP_URL else "?"
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="🎒 Kabinetni ochish", web_app=WebAppInfo(url=f"{WEBAPP_URL}{separator}kabinet={token}"),
+        )]])
+    await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
+
+
 async def _open_bot(message: Message, payload: str) -> None:
     """PLAY tugmasi va salomlashish (yoki taklif, kirish tasdig'i)."""
 
@@ -237,6 +272,9 @@ async def _open_bot(message: Message, payload: str) -> None:
         if token.isalnum() and 6 <= len(token) <= 40:
             await _handle_teacher_invite(message, token)
             return
+    if payload.startswith("kab_"):
+        await _open_pupil_cabinet(message, payload[len("kab_"):])
+        return
     if payload.startswith("pupil_"):
         token = payload[len("pupil_"):]
         if 10 <= len(token) <= 40 and all(char.isalnum() or char in "-_" for char in token):

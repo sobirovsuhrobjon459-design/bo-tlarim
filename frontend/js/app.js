@@ -11861,8 +11861,11 @@ function parsePupilLoginLink(hash) {
 
 // Kirish (forma yoki havola). Shu qurilmada o'sha o'quvchi avval ochilgan bo'lsa, eski seansi yopiladi — ro'yxatda takrorlanmaydi
 async function pupilSignIn(schoolId, login, password) {
-  const result = await pupilApi("/api/pupil/login", { method: "POST", body: { school_id: schoolId, login, password } });
-  const key = `${schoolId}.${login}`;
+  acceptPupilLogin(await pupilApi("/api/pupil/login", { method: "POST", body: { school_id: schoolId, login, password } }));
+}
+
+function acceptPupilLogin(result) {
+  const key = `${result.school_id}.${result.login}`;
   pupilChildren()
     .filter((child) => child.key === key && child.token !== result.token)
     .forEach((child) => {
@@ -11890,12 +11893,29 @@ function openPupilLoginLink() {
   })().catch((error) => renderPupilLogin(error.message));
   return true;
 }
+
+// Botdagi «Kabinetni ochish» tugmasi (?kabinet=TOKEN) — kabinet login yozmasdan ochiladi (true)
+function openPupilBotLink() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("kabinet");
+  if (!token) return false;
+  // Bir martalik — sahifa yangilansa qayta kirilmasin
+  params.delete("kabinet");
+  const rest = params.toString();
+  history.replaceState(history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+  (async () => {
+    acceptPupilLogin(await pupilApi("/api/pupil/login-link", { method: "POST", body: { token } }));
+    await renderPupilHome();
+  })().catch((error) => renderPupilLogin(error.message));
+  return true;
+}
 window.addEventListener("hashchange", () => openPupilLoginLink()); // sayt ochiq turganda havola bosilsa
 
 async function pupilApi(path, { method = "GET", body } = {}) {
   const headers = { "X-Pupil-Session": pupilSession };
   // Kirishda server kabinet qaysi hisobdan ochilganini yozib qo'yadi (hisob o'chsa, u ham yopiladi)
-  if (path === "/api/pupil/login") Object.assign(headers, authHeaders());
+  const signingIn = path === "/api/pupil/login" || path === "/api/pupil/login-link";
+  if (signingIn) Object.assign(headers, authHeaders());
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") headers["X-Request-Id"] = newRequestId();
   const send = () => fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -11913,7 +11933,7 @@ async function pupilApi(path, { method = "GET", body } = {}) {
     const error = new Error(typeof data?.detail === "string" ? data.detail : "Xatolik yuz berdi");
     error.status = response.status;
     // Seans tugagan (parol yangilangan, sinfdan chiqarilgan) — qaytadan kirish
-    if (response.status === 401 && path !== "/api/pupil/login") {
+    if (response.status === 401 && !signingIn) {
       forgetPupilChild(pupilSession);
       const next = pupilChildren()[0];
       setPupilSession(next ? next.token : "");
@@ -14389,7 +14409,8 @@ async function renderPupilWordBank({ back = null, mode = wordBankMode } = {}) {
   setMode(mode);
 }
 
-// Ota-onaga shundayligicha yuboriladi: kimniki, login-parol va kabinetni bir bosishda ochadigan havola
+// Ota-onaga shundayligicha yuboriladi: kimniki, login-parol va botga olib boradigan havola (bot kabinetni ochib beradi).
+// Bot nomi aniqlanmagan bo'lsa (item.link yo'q) — saytdagi kirish havolasi
 function pupilLoginText(student, data) {
   return [
     student.name,
@@ -14397,8 +14418,8 @@ function pupilLoginText(student, data) {
     `Login: ${student.login}`,
     student.password ? `Parol: ${student.password}` : "",
     student.password
-      ? `Kabinetni ochish: ${pupilLoginLink(data.school_id, student.login, student.password)}`
-      : "Kirish: https://www.chittak.uz → «Maktab o'quvchisi»",
+      ? `Kabinetni ochish: ${student.link || pupilLoginLink(data.school_id, student.login, student.password)}`
+      : `Kirish: ${student.link || "https://www.chittak.uz"} → «Maktab o'quvchisi»`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -32278,7 +32299,7 @@ function startApp() {
   // Internetsiz ham ochilishi uchun (qarang: /sw.js); ishlamasa — oddiy rejim
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setTimeout(() => processScanQueue(), 3000);
-  if (openPupilLoginLink()) return;
+  if (openPupilLoginLink() || openPupilBotLink()) return;
   if (NEEDS_LOGIN && !appSession) {
     if (pupilSession) renderPupilHome().catch((error) => renderPupilLogin(error.message));
     else renderAppLogin();

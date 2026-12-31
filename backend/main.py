@@ -275,6 +275,7 @@ from .database import (
     AiReview,
     TestPdfPage,
     PupilAccount,
+    PupilLinkLoginIn,
     PupilLoginIn,
     PupilPasswordIn,
     PupilNotice,
@@ -22550,8 +22551,42 @@ def _ensure_pupil_accounts(db: Session, school_class: SchoolClass) -> list[tuple
     return rows
 
 
+# Kabinet havolasi (t.me/bot?start=kab_ID_IMZO): imzo joriy parolga bog'langan — parol almashsa, havola ishlamaydi.
+# Parolning o'zi havolada yozilmaydi.
+_PUPIL_LINK_SECRET = hashlib.sha256(b"chittak-pupil-link:" + (BOT_TOKEN or secrets.token_hex(16)).encode()).digest()
+
+
+def _pupil_link_token(account: PupilAccount) -> str:
+    text = f"{account.id}:{account.initial_password or ''}:{account.password_hash or ''}"
+    return f"{account.id}_{hmac.new(_PUPIL_LINK_SECRET, text.encode(), hashlib.sha256).hexdigest()[:32]}"
+
+
+def pupil_by_link(db: Session, token: str) -> tuple[PupilAccount, ClassStudent, SchoolClass] | None:
+    """Kabinet havolasidagi o'quvchi (bot ham shuni chaqiradi). Havola eskirgan yoki soxta bo'lsa — None."""
+    account_id = token.split("_", 1)[0]
+    if not re.fullmatch(r"[0-9]{1,9}", account_id):
+        return None
+    account = db.get(PupilAccount, int(account_id))
+    if not account or not hmac.compare_digest(token.encode(), _pupil_link_token(account).encode()):
+        return None
+    student = db.get(ClassStudent, account.student_id)
+    school_class = _pupil_class(db, student)
+    return (account, student, school_class) if school_class else None
+
+
+def _pupil_bot_link(account: PupilAccount) -> str | None:
+    """Ulashiladigan matndagi havola. Parol ko'rinmasa — faqat botning o'zi (kirish huquqi berilmaydi)."""
+    username = _bot_username()
+    if not username:
+        return None
+    if not (account.initial_password or account.own_password):
+        return f"https://t.me/{username}"
+    return f"https://t.me/{username}?start=kab_{_pupil_link_token(account)}"
+
+
 def _pupil_login_view(student: ClassStudent, account: PupilAccount) -> dict:
     return {
+        "link": _pupil_bot_link(account),
         "id": student.id,
         "name": student.full_name,
         "code": student.student_code,
@@ -22707,7 +22742,21 @@ def pupil_login(body: PupilLoginIn, request: Request, user_id: int | None = Depe
     school_class = _pupil_class(db, student)
     if not school_class:
         raise HTTPException(status_code=403, detail="Siz maktab ro'yxatida yo'qsiz — kuratoringizga murojaat qiling")
+    return _open_pupil_session(db, account, student, school_class, user_id)
 
+
+@app.post("/api/pupil/login-link")
+def pupil_login_link(body: PupilLinkLoginIn, user_id: int | None = Depends(find_current_user_id),
+                     db: Session = Depends(get_db)):
+    """Bot havolasi orqali kirish — login va parol yozilmaydi."""
+    found = pupil_by_link(db, body.token)
+    if not found:
+        raise HTTPException(status_code=401, detail="Havola eskirgan (parol almashgan) — kuratordan yangisini so'rang")
+    return _open_pupil_session(db, *found, user_id)
+
+
+def _open_pupil_session(db: Session, account: PupilAccount, student: ClassStudent, school_class: SchoolClass,
+                        user_id: int | None) -> dict:
     token = secrets.token_urlsafe(32)
     db.add(PupilSession(token_hash=_pupil_token_hash(token), account_id=account.id, user_id=user_id,
                         last_seen_at=utcnow()))
@@ -22717,6 +22766,7 @@ def pupil_login(body: PupilLoginIn, request: Request, user_id: int | None = Depe
     db.commit()
     school = db.get(PrivateSchool, school_class.school_id)
     return {"token": token, "must_change": account.must_change, "name": student.full_name,
+            "school_id": account.school_id, "login": account.login,
             "class_name": school_class.name, "school_name": school.name if school else ""}
 
 
