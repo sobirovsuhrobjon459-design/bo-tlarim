@@ -2830,3 +2830,1234 @@ html:root.pupil-page .page .btn-ghost .ph {
 html:root.pupil-page .page :is(.att-stack, .att-legend) .is-present {
   background: #00c853;
 }
+
+/* ---------- Umumiy ko'rinish: hamma bo'lim «Moliya» bilan bir xil ----------
+   html.ds — app.js (syncDesign) har sahifada qo'yadi; mehmon sahifasi va o'quvchi kabinetida yo'q.
+   Sayt, bot va ilovada bir xil ishlaydi. Yangi sahifa alohida rang yozmasin — shu qoidalardan foydalansin:
+     matn #0b1f2a, izoh #55707a, chiziq #e1e9e4, yuza oq
+     asosiy tugma to'q, ikkinchisi oq; yashil faqat tanlangan band, belgi va havolada (#0a7d3a / #ddf5e6)
+     ogohlantirish #8a5200 / #fff1d9, xato va qarz #b93a2e / #ffe5e1, ma'lumot #2f7391 / #e4f1f5
+   :root:root — theme-chittak.css dagi «html:root .hero-card .btn…» qoidalaridan ustun turishi uchun. */
+
+html:root:root.ds {
+  --color-border: var(--cm-hair);
+  --color-text-muted: var(--cm-muted);
+  --color-primary: #0a7d3a;
+  --green-deep: #0a7d3a;
+  --lilac: #ddf5e6;
+  --b-green: var(--cm-student);
+  --b-line: var(--cm-hair);
+  --b-soft: #ddf5e6;
+  --b-muted: var(--cm-muted);
+  --b-dark: var(--cm-ink);
+}
+
+/* Yozuvlar */
+html:root:root.ds :is(.section-label, .page.page-enter > h3, .test-cols-title, .admin-cols h3) {
+  margin: 24px 2px 12px;
+  color: var(--cm-ink);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+html:root:root.ds .row-between > .section-label {
+  margin: 0;
+}
+
+html:root:root.ds .subtitle {
+  color: var(--cm-muted);
+  font-size: 14px;
+}
+
+html:root:root.ds .field-label {
+  color: var(--cm-muted);
+  font-size: 13.5px;
+}
+
+html:root:root.ds .link-button {
+  color: #0a7d3a;
+  font-size: 14px;
+}
+
+/* Tugmalar */
+html:root:root.ds :is(.btn, .cls-add) {
+  border: 1px solid var(--cm-ink);
+  border-radius: 14px;
+  background: var(--cm-ink);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+html:root:root.ds .btn:not(.btn-ghost, .btn-danger):hover,
+html:root:root.ds .cls-add:hover {
+  background: #17323f;
+}
+
+html:root:root.ds :is(.btn, .cls-add) :is(.ph, svg) {
+  color: currentColor;
+}
+
+html:root:root.ds .btn.btn-ghost {
+  border: 1px solid var(--cm-hair);
+  background: var(--cm-paper);
+  color: var(--cm-ink);
+  box-shadow: none;
+}
+
+html:root:root.ds .btn.btn-ghost:hover {
+  background: #f6f9f7;
+}
+
+html:root:root.ds .btn.btn-ghost :is(.ph, svg) {
+  color: #0a7d3a;
+}
+
+html:root:root.ds .btn.btn-ghost:is(.danger-text, .fin-danger),
+html:root:root.ds .btn.btn-ghost:is(.danger-text, .fin-danger) :is(.ph, svg) {
+  color: #b93a2e;
+}
+
+/* Sahifadagi xavfli amal — sokin; tasdiq oynasida to'liq qizil qoladi */
+html:root:root.ds .page .btn.btn-danger {
+  border-color: var(--cm-hair);
+  background: var(--cm-paper);
+  color: #b93a2e;
+}
+
+html:root:root.ds .page .btn.btn-danger:hover {
+  background: #ffe5e1;
+}
+
+html:root:root.ds .page .btn.btn-danger :is(.ph, svg) {
+  color: #b93a2e;
+}
+
+html:root:root.ds :is(.fab, .cm-fab) {
+  background: var(--cm-ink);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(11, 31, 42, 0.22);
+}
+
+html:root:root.ds .cm-fab :is(.ph, svg) {
+  color: currentColor;
+}
+
+/* Tablar */
+html:root:root.ds :is(.tabs, .cls-seg, .tpq-seg, .purchase-tabs) {
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--soft);
+  box-shadow: none;
+}
+
+html:root:root.ds :is(.tabs .tab, .cls-seg button, .tpq-seg button, .admin-seg-btn) {
+  min-height: 40px;
+  border-radius: 12px;
+  color: var(--cm-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+html:root:root.ds :is(.tabs .tab, .cls-seg button, .tpq-seg button, .admin-seg-btn).active {
+  background: var(--cm-ink);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+html:root:root.ds :is(.tab, .admin-seg-btn) :is(.ph, svg) {
+  color: currentColor;
+}
+
+html:root:root.ds .filter-chip.active {
+  border-color: var(--cm-ink);
+  background: var(--cm-ink);
+  color: #ffffff;
+}
+
+/* Yorliqlar */
+html:root:root.ds .badge {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+html:root:root.ds .badge-green,
+html:root:root.ds .announce-tag {
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .badge-blue {
+  background: #e4f1f5;
+  color: #2a6781;
+}
+
+html:root:root.ds :is(.badge-purple, .badge-gray) {
+  background: var(--cm-quiet-tint);
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .badge-amber {
+  background: #fff1d9;
+  color: #8a5200;
+}
+
+html:root:root.ds .badge-red {
+  background: #ffe5e1;
+  color: #b93a2e;
+}
+
+/* Kartalar */
+html:root:root.ds :is(.card, .panel, .quick-action, .attention-list, .announce-card, .home-list, .school-tiles, .student-card,
+    .tpq-list, .tpq-card, .cls-list, .test-card, .branch-card) {
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+html:root:root.ds .branch-card.is-loose {
+  border-style: dashed;
+}
+
+html:root:root.ds .announce-card {
+  padding: 16px 18px;
+}
+
+html:root:root.ds .test-card {
+  padding: 16px 18px 12px;
+}
+
+html:root:root.ds .quick-action:first-child {
+  border-color: var(--cm-hair);
+  background: var(--cm-paper);
+}
+
+html:root:root.ds .quick-action:first-child .quick-action-icon {
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .quick-action:hover {
+  background: #f6f9f7;
+}
+
+html:root:root.ds .quick-action-icon,
+html:root:root.ds .attention-icon,
+html:root:root.ds .card-icon {
+  border-radius: 13px;
+}
+
+html:root:root.ds .attention-item.is-warn .attention-icon {
+  background: #fff1d9;
+  color: #8a5200;
+}
+
+html:root:root.ds .attention-item.is-danger .attention-icon {
+  background: #ffe5e1;
+  color: #b93a2e;
+}
+
+html:root:root.ds .attention-item.is-info .attention-icon {
+  background: var(--cm-quiet-tint);
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .tpq-drop {
+  border: 1px solid var(--cm-hair);
+  border-radius: 14px;
+  background: var(--cm-paper);
+}
+
+/* Ro'yxatlar: bitta karta, qatorlar orasida ingichka chiziq */
+html:root:root.ds :is(.class-list, .member-cards, .panel.pick-list) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  background: var(--cm-paper);
+}
+
+html:root:root.ds :is(.class-list .class-row, .member-cards .member-line, .panel.pick-list .pick-item) {
+  margin: 0;
+  padding: 13px 18px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+html:root:root.ds :is(.class-row + .class-row, .member-line + .member-line, .pick-item + .pick-item) {
+  border-top: 1px solid var(--cm-hair);
+}
+
+html:root:root.ds :is(.class-row, .member-line.is-tappable, .cls-row, .tpq-row:not(:disabled), button.pick-item, .attention-item):hover {
+  background: #f6f9f7;
+}
+
+html:root:root.ds .class-row .class-count,
+html:root:root.ds .class-row.is-mine .class-count {
+  border-radius: 13px;
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .class-row.is-mine .class-count small {
+  color: inherit;
+}
+
+html:root:root.ds .member-avatar {
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .member-phone:not(.missing) {
+  color: #0a7d3a;
+}
+
+/* Ko'rsatkich kartochkalari: nomi tepada, raqami ostida */
+html:root:root.ds .stats-grid {
+  gap: 12px;
+}
+
+html:root:root.ds .stats-grid .stat-tile:nth-child(n) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 16px 18px;
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  background: var(--cm-paper);
+  color: var(--cm-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+html:root:root.ds .stat-tile .stat-value {
+  order: 1;
+  margin: 0;
+  color: var(--cm-ink);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* To'q karta: sahifada bittadan oshmaydi, raqamlari ham asosiy shriftda */
+html:root:root.ds :is(.hero-card, .admin-hero) {
+  padding: 22px 24px;
+  border-radius: 24px;
+  background: var(--cm-ink);
+  box-shadow: none;
+}
+
+html:root:root.ds :is(.hero-card, .admin-hero) :is(b, .results-hero-value, .school-hero-value, .admin-hero-value) {
+  font-family: var(--font-main);
+  font-variant-numeric: tabular-nums;
+}
+
+html:root:root.ds :is(.results-hero-value, .school-hero-value, .admin-hero-value, .payments-hero-top b) {
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+html:root:root.ds .school-hero-label {
+  color: #b7c6cd;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+html:root:root.ds :is(.hero-stats, .admin-hero-stats) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+}
+
+html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) b {
+  color: #ffffff;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+html:root:root.ds .hero-stat.is-warn b {
+  color: #ffb3a9;
+}
+
+html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) small {
+  color: #b7c6cd;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+html:root:root.ds :is(.hero-card .btn:not(.btn-ghost), .hero-card .btn.btn-sun, .admin-hero .btn) {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .hero-actions .btn.btn-ghost,
+html:root:root.ds .hero-actions .btn.btn-ghost :is(.ph, svg) {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: transparent;
+  color: #ffffff;
+}
+
+html:root:root.ds .branch-total {
+  padding: 20px 24px;
+  border-radius: 24px;
+}
+
+/* O'qituvchi bosh sahifasi: titul tekshirish */
+html:root:root.ds .teacher-create {
+  border-radius: 24px;
+}
+
+html:root:root.ds .tc-scan {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+html:root:root.ds .tc-scan:hover {
+  background: rgba(255, 255, 255, 0.13);
+  filter: none;
+}
+
+html:root:root.ds .tc-scan-icon {
+  background: #a8f063;
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .tc-scan-text small {
+  color: #b7c6cd;
+}
+
+/* Kiritish maydonlari */
+html:root:root.ds :is(.input, textarea, select) {
+  border: 1px solid var(--cm-hair);
+  border-radius: 14px;
+}
+
+html:root:root.ds :is(.input, textarea, select):focus {
+  border-color: #0a7d3a;
+  box-shadow: 0 0 0 3px rgba(10, 125, 58, 0.14);
+}
+
+/* Pastki menyu (telefon) */
+html:root:root.ds .nav-item[data-nav="create"] .nav-icon,
+html:root:root.ds .nav-item[data-nav="create"].active .nav-icon {
+  background: var(--cm-ink);
+  color: #ffffff;
+  box-shadow: 0 0 0 5px var(--color-surface);
+}
+
+@media (min-width: 960px) {
+  html.ds {
+    --web-sidebar-width: 256px;
+  }
+
+  /* Saytning asosiy menyusi — Moliya va maktab menyusi bilan bir xil oq ustun */
+  html:root:root.ds .web-sidebar {
+    gap: 14px;
+    padding: 20px 16px;
+    border-right: 1px solid var(--cm-hair);
+    background: var(--cm-paper);
+    color: var(--cm-ink);
+  }
+
+  html:root:root.ds .web-brand {
+    gap: 12px;
+    padding: 6px 6px 16px;
+    border-bottom: 1px solid var(--cm-hair);
+    color: var(--cm-ink);
+    font-size: 17px;
+  }
+
+  html:root:root.ds .web-brand .web-logo {
+    width: 42px;
+    height: 42px;
+  }
+
+  html:root:root.ds .web-nav {
+    gap: 2px;
+  }
+
+  html:root:root.ds :is(.web-nav-item, .web-subnav .nav-item) {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 14px;
+    color: var(--cm-ink);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  html:root:root.ds :is(.web-nav-item, .web-subnav .nav-item):hover {
+    background: #f3faf5;
+    color: var(--cm-ink);
+  }
+
+  html:root:root.ds :is(.web-nav-item, .web-subnav .nav-item) :is(.web-nav-icon, .nav-icon) {
+    color: #0a7d3a;
+  }
+
+  html:root:root.ds :is(.web-nav-item, .web-subnav .nav-item).active {
+    background: #ddf5e6;
+    color: #0a7d3a;
+    font-weight: 700;
+  }
+
+  html:root:root.ds .web-sidebar:has(.web-subnav > .bottom-nav:not([hidden])) .web-nav-item.active {
+    background: none;
+    color: var(--cm-ink);
+    font-weight: 600;
+  }
+
+  html:root:root.ds .web-subnav .nav-item .nav-icon {
+    background: none;
+    box-shadow: none;
+  }
+
+  html:root:root.ds :is(.web-subnav, .web-account) {
+    border-color: var(--cm-hair);
+  }
+
+  html:root:root.ds .web-account-name {
+    color: var(--cm-muted);
+  }
+
+  /* Sahifa kengligi va sarlavhasi */
+  html:root:root.ds.web-signed-in #app {
+    max-width: 1184px;
+    padding: 26px 32px 48px;
+  }
+
+  html:root:root.ds.web-signed-in .page-header {
+    min-height: 46px;
+    margin-bottom: 18px;
+  }
+
+  html:root:root.ds.web-signed-in .page-header :is(h2, .page-title-stack h2) {
+    font-size: 28px;
+  }
+
+  html:root:root.ds.web-signed-in .page-header .page-brand,
+  html.school-root .page-header .back-button {
+    display: none;
+  }
+
+  .page-head-actions {
+    display: flex;
+    flex: none;
+    gap: 10px;
+    margin-left: auto;
+  }
+
+  html:root:root.ds .page-head-actions > :is(.btn, .fab, .cm-fab) {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    height: auto;
+    min-height: 46px;
+    margin: 0 !important;
+    padding: 0 18px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: none;
+    transform: none;
+  }
+
+  html:root:root.ds .page-head-actions > .fab svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  html:root:root.ds .page-head-actions > .fab::after {
+    content: attr(aria-label);
+  }
+
+  /* Tugma va tablar butun enga cho'zilmaydi */
+  html:root:root.ds.web-signed-in :is(.page, .page > div, .page > form, [data-results-panel]) > .btn {
+    width: fit-content;
+    min-width: 220px;
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+
+  html:root:root.ds.web-signed-in :is(.page > .tabs, .page > div > .tabs, .cls-seg, .tpq-seg) {
+    display: inline-flex;
+    width: auto;
+    max-width: 100%;
+  }
+
+  html:root:root.ds.web-signed-in :is(.tabs .tab, .cls-seg button, .tpq-seg button) {
+    flex: none;
+    padding: 0 18px;
+  }
+
+  html:root:root.ds .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  html:root:root.ds .hero-actions {
+    grid-template-columns: auto auto 1fr;
+    align-items: center;
+  }
+
+  /* Maktab bosh sahifasi: chapda to'q karta, o'ngda qidiruv va tezkor amallar; keyin ish va e'lonlar yonma-yon */
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: start;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > * {
+    grid-column: 1 / -1;
+  }
+
+  html.school-mode [data-school-tab="school"] > .school-hero {
+    grid-row: 2 / span 3;
+    grid-column: 1;
+    align-self: stretch;
+    align-content: space-between;
+    margin: 0;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > :is(.student-search, .student-search + .section-label, #school-quick-actions) {
+    grid-column: 2;
+  }
+
+  html.school-mode [data-school-tab="school"] > #school-attention:not(:empty) {
+    grid-column: 1;
+  }
+
+  html.school-mode [data-school-tab="school"] > #school-attention:not(:empty) ~ #school-announcements:not(:empty) {
+    grid-column: 2;
+  }
+}
+
+/* Umumiy ko'rinish, davomi: ro'yxat chiziqlari va alohida bo'limlarning qismlari */
+html:root:root.ds :is(.class-list .class-row + .class-row, .member-cards .member-line + .member-line, .panel.pick-list .pick-item + .pick-item) {
+  border-top: 1px solid var(--cm-hair);
+}
+
+/* Dars jadvali: bugungi kun ham oq karta, faqat «Bugun» yorlig'i yashil */
+html:root:root.ds .day-today {
+  padding: 16px 18px;
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  background: var(--cm-paper);
+}
+
+html:root:root.ds .day-head {
+  margin: 24px 2px 12px;
+}
+
+html:root:root.ds .day-today .day-head {
+  margin: 0 0 6px;
+}
+
+html:root:root.ds .day-head b {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+html:root:root.ds :is(.day-now, .day-next) {
+  background: #ddf5e6;
+  color: #0a7d3a;
+  font-size: 12px;
+}
+
+html:root:root.ds .day-next {
+  background: var(--cm-quiet-tint);
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .lesson-timeline {
+  gap: 0;
+}
+
+html:root:root.ds .lesson-timeline .lesson-row + .lesson-row {
+  border-top: 1px solid var(--cm-hair);
+}
+
+html:root:root.ds .lesson-timeline .lesson-row:nth-child(n) .lesson-card {
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .lesson-timeline .lesson-row.is-now {
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-color: transparent;
+  border-radius: 12px;
+  background: #ddf5e6;
+}
+
+html:root:root.ds .lesson-timeline .is-now .lesson-card :is(b, small, .lesson-state) {
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .lesson-timeline .is-now .lesson-card .lesson-take {
+  border: 1px solid var(--cm-ink);
+  background: var(--cm-ink);
+  color: #ffffff;
+}
+
+html:root:root.ds .lesson-timeline :not(.is-now) > .lesson-card .lesson-take {
+  border: 1px solid var(--cm-hair);
+  background: var(--cm-paper);
+  color: var(--cm-ink);
+}
+
+/* Davomat: asosiy amal to'q tugma */
+html:root:root.ds .atd-take {
+  border: 1px solid var(--cm-ink);
+  background: var(--cm-ink);
+  color: #ffffff;
+}
+
+html:root:root.ds .atd-take.is-later {
+  border-color: var(--cm-hair);
+  background: var(--cm-paper);
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .atd-taken {
+  color: #0a7d3a;
+}
+
+/* Fan belgilari: har xil rang o'rniga bitta sokin tus */
+html:root:root.ds :is(.subj-c0, .subj-c1, .subj-c2, .subj-c3, .subj-c4, .subj-c5) {
+  --subj: #0a7d3a;
+  --subj-bg: #ddf5e6;
+  --subj-ink: #0a7d3a;
+}
+
+/* O'quvchi sahifasi: ma'lumot kartalari */
+html:root:root.ds .hub-card {
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+html:root:root.ds :is(a, button).hub-card:hover {
+  background: #f6f9f7;
+}
+
+html:root:root.ds .hub-icon {
+  border-radius: 13px;
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .hub-icon :is(.ph, svg) {
+  color: #0a7d3a;
+}
+
+html:root:root.ds .hub-text .hub-kicker {
+  color: var(--cm-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+html:root:root.ds .hub-text .is-debt {
+  color: #b93a2e;
+}
+
+/* Jadval tuzish */
+html:root:root.ds .tt-plan-chip.is-done {
+  border-color: transparent;
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .tt-plan-chip.is-over {
+  border-color: transparent;
+  background: #ffe5e1;
+  color: #b93a2e;
+}
+
+/* Lidlar taxtasi: ustunlar bir xil sokin fonda, bosqich rangi faqat nuqtada */
+html:root:root.ds .kanban-col {
+  border-radius: 20px;
+  background: var(--soft);
+}
+
+html:root:root.ds .kanban-empty,
+html:root:root.ds .admin-empty {
+  border: 1px dashed #c9d6cf;
+  border-radius: 16px;
+}
+
+/* Admin: ko'rsatkichlar Moliyadagidek — nomi tepada, raqami ostida */
+html:root:root.ds .admin-stat {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 16px 18px;
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  background: var(--cm-paper);
+  box-shadow: none;
+}
+
+html:root:root.ds .admin-stat b {
+  color: var(--cm-ink);
+  font-family: var(--font-main);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+html:root:root.ds .admin-stat span {
+  color: var(--cm-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+html:root:root.ds .admin-bar i {
+  background: var(--cm-student);
+}
+
+html:root:root.ds :is([data-admin-page] > h3, [data-admin-page] section > h3) {
+  color: var(--cm-ink);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+html:root:root.ds .hero-scan-slogan {
+  margin: 0;
+  color: #b7c6cd;
+  font-size: 13px;
+}
+
+@media (min-width: 960px) {
+  /* O'qituvchi paneli: ikkala tugma yonma-yon, izoh va bepul hisob bitta qatorda ostida */
+  html:root:root.ds .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
+  }
+
+  html:root:root.ds .hero-actions .btn {
+    width: auto;
+    min-height: 46px;
+    margin: 0;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+
+  html:root:root.ds .hero-actions .btn-ghost {
+    order: 1;
+  }
+
+  html:root:root.ds .hero-actions .hero-scan-slogan {
+    order: 2;
+    text-align: left;
+  }
+
+  html:root:root.ds .hero-actions .hero-free-checks {
+    order: 3;
+    margin: 0;
+  }
+
+  html:root:root.ds .admin-seg {
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  html:root:root.ds .admin-seg-btn {
+    flex: none;
+    padding: 0 20px;
+  }
+
+  html:root:root.ds .tpq-drop[data-attach-subjects] {
+    width: fit-content;
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+
+  html:root:root.ds.web-signed-in .row-between > .btn:is(#class-new-exam-button, #class-attach-exam-button) {
+    flex: none;
+    width: auto;
+    min-width: 200px;
+  }
+
+  html:root:root.ds .kanban-col {
+    flex: 1 1 0;
+    min-width: 196px;
+  }
+}
+
+/* Ro'yxat ichidagi kartalar: chegara faqat tashqi kartada, qatorlar orasida chiziq */
+html:root:root.ds .student-list:has(> .student-card) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  background: var(--cm-paper);
+}
+
+html:root:root.ds :is(.student-list .student-card, .home-list .home-card) {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+html:root:root.ds :is(.student-list .student-card + .student-card, .home-list .home-card + .home-card) {
+  border-top: 1px solid var(--cm-hair);
+}
+
+html:root:root.ds :is(.student-card.is-tappable, button.student-card, .home-list .home-card):hover {
+  background: #f6f9f7;
+}
+
+html:root:root.ds .pay-month {
+  padding: 12px 2px;
+  border: 0;
+  border-radius: 0;
+  cursor: default;
+}
+
+html:root:root.ds .pay-month + .pay-month {
+  border-top: 1px solid var(--cm-hair);
+}
+
+html:root:root.ds .pay-month > .rate-badge {
+  flex: none;
+}
+
+/* Ustoz kuni: ko'rsatkichlar oq kartada, nomi tepada */
+html:root:root.ds .ttoday-tile:nth-child(n) {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 16px 18px;
+  background: var(--cm-paper);
+  color: var(--cm-ink);
+  box-shadow: inset 0 0 0 1px var(--cm-hair);
+}
+
+html:root:root.ds .ttoday-tile:nth-child(n) b {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+html:root:root.ds .ttoday-tile:nth-child(n) small {
+  color: var(--cm-muted);
+  font-size: 13px;
+}
+
+html:root:root.ds .ttoday-tile.is-review b {
+  color: #8a5200;
+}
+
+/* Do'konim va ustoz balansi: Moliyadagi to'q karta */
+html:root:root.ds .shop-revenue {
+  padding: 22px 24px;
+  background: var(--cm-ink);
+  color: #ffffff;
+}
+
+html:root:root.ds .shop-revenue > small,
+html:root:root.ds .shop-revenue .fin-note {
+  color: #b7c6cd;
+  font-weight: 500;
+}
+
+html:root:root.ds .shop-revenue-sum b {
+  font-size: 42px;
+  letter-spacing: -0.03em;
+}
+
+html:root:root.ds .shop-revenue-sum span {
+  color: #b7c6cd;
+}
+
+html:root:root.ds .shop-revenue-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+html:root:root.ds .shop-revenue-grid div:nth-child(n) {
+  flex-direction: column-reverse;
+  gap: 2px;
+  padding: 0;
+  background: none;
+  color: #ffffff;
+}
+
+html:root:root.ds .shop-revenue-grid b {
+  font-size: 19px;
+}
+
+html:root:root.ds .shop-revenue-grid small {
+  color: #b7c6cd;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+html:root:root.ds :is(.shop-revenue .btn, .game-hero .btn.game-hero-play) {
+  --btn-bg: #ffffff;
+  border-color: #ffffff;
+  background: #ffffff;
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .shop-revenue .btn + .btn {
+  --btn-bg: transparent;
+  border-color: rgba(255, 255, 255, 0.3);
+  background: transparent;
+  color: #ffffff;
+}
+
+/* Liga, o'yinlar, AI ustoz */
+html:root:root.ds :is(.league-hero, .duel-card) {
+  border: 1px solid var(--cm-hair);
+  border-radius: 24px;
+  background: var(--cm-paper);
+}
+
+html:root:root.ds .league-stats div {
+  background: var(--soft);
+}
+
+html:root:root.ds .league-stats b {
+  font-size: 24px;
+}
+
+html:root:root.ds .adv-hero {
+  padding: 22px 24px;
+  border-radius: 24px;
+  background: var(--cm-ink);
+  box-shadow: none;
+}
+
+html:root:root.ds .adv-hero::before {
+  display: none;
+}
+
+html:root:root.ds .adv-hero small {
+  color: #b7c6cd;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* Tur belgilari bir xil rangda */
+html:root:root.ds .tpq-kind {
+  --kind-tint: #ddf5e6;
+  color: #0a7d3a;
+}
+
+html:root:root.ds .game-row-icon:nth-child(n) {
+  border-radius: 13px;
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+/* E'tibor kerak: sabablar Moliyadagi ogohlantirish ranglarida */
+html:root:root.ds .risk-card {
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+}
+
+html:root:root.ds .risk-reasons li:nth-child(n) {
+  background: #fff1d9;
+  color: #8a5200;
+}
+
+html:root:root.ds .risk-reasons li:is(.is-debt, .is-drop) {
+  background: #ffe5e1;
+  color: #b93a2e;
+}
+
+html:root:root.ds .risk-reasons li :is(.ph, svg) {
+  color: currentColor;
+}
+
+html:root:root.ds .test-kind-banner:nth-child(n) {
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+  background: var(--cm-paper);
+}
+
+html:root:root.ds .purchase-tab {
+  border-radius: 12px;
+}
+
+html:root:root.ds .page > h3 {
+  margin: 24px 2px 12px;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+html:root:root.ds .t-list > .t-list-item + .t-list-item {
+  border-top: 1px solid var(--cm-hair);
+}
+
+html:root:root.ds .t-list {
+  border-radius: 20px;
+}
+
+html:root:root.ds .shop-revenue #topup-button :is(svg, svg *) {
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .account-money-go {
+  color: #0a7d3a;
+}
+
+html:root:root.ds .duel-actions .btn {
+  min-height: 48px;
+  margin: 0;
+}
+
+html:root:root.ds .home-head {
+  margin-bottom: 14px;
+}
+
+/* Davomat ulushlari — Moliya grafiklaridagi ranglar */
+html:root:root.ds :is(.att-stack i, .att-legend i, .atd-group i).is-present { background: #7fd13b; }
+html:root:root.ds :is(.att-stack i, .att-legend i, .atd-group i).is-late { background: #4f9fbd; }
+html:root:root.ds :is(.att-stack i, .att-legend i, .atd-group i).is-excused { background: #f5a524; }
+html:root:root.ds :is(.att-stack i, .att-legend i, .atd-group i).is-absent { background: #f2574a; }
+
+@media (min-width: 960px) {
+  html:root:root.ds.web-signed-in .page > h2 {
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  /* Ikki ustunli ro'yxat: chiziqlar ustunlar va qatorlar orasida */
+  html:root:root.ds.web-signed-in .home-list .home-card:nth-child(2) {
+    border-top: 0;
+  }
+
+  html:root:root.ds.web-signed-in .home-list .home-card:nth-child(even) {
+    border-left: 1px solid var(--cm-hair);
+  }
+
+  html:root:root.ds .ttoday-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  /* Yonma-yon tugmalar matniga yarasha, butun qatorga cho'zilmaydi */
+  html:root:root.ds.web-signed-in:not(.fin-mode) .page :is(.two-buttons, .results-actions, .contact-actions):not(.card *, .panel *, form *) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  html:root:root.ds.web-signed-in:not(.fin-mode) .page :is(.two-buttons, .results-actions, .contact-actions):not(.card *, .panel *, form *) > .btn {
+    flex: none;
+    width: auto;
+    min-width: 180px;
+    min-height: 46px;
+    margin: 0;
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+
+  html:root:root.ds.web-signed-in .row-between:has(> #class-new-exam-button) {
+    justify-content: flex-start;
+  }
+
+  html:root:root.ds.web-signed-in :is(.hero-card, .shop-revenue, .game-hero, .league-empty, .mistake-empty, .duel-actions) > .btn {
+    width: fit-content;
+    min-width: 220px;
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+
+  html:root:root.ds.web-signed-in :is(.league-empty, .mistake-empty) > .btn {
+    margin-right: auto;
+    margin-left: auto;
+  }
+
+  html:root:root.ds.web-signed-in .duel-actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  html:root:root.ds.web-signed-in .purchase-tabs {
+    display: inline-flex;
+  }
+
+  html:root:root.ds.web-signed-in .purchase-tab {
+    flex: none;
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+}
+
+html:root:root.ds .lesson-state.is-next {
+  background: var(--cm-quiet-tint);
+  color: var(--cm-ink);
+}
+
+html:root:root.ds .role-card .card-icon {
+  background: #ddf5e6;
+  color: #0a7d3a;
+}
+
+/* «Yaratish»: kompyuterdagi chap menyuda doirasiz, oddiy belgi */
+@media (min-width: 960px) {
+  html:root:root.ds.web-signed-in .nav-item[data-nav="create"] .nav-icon,
+  html:root:root.ds.web-signed-in .nav-item[data-nav="create"].active .nav-icon {
+    background: none;
+    box-shadow: none;
+    color: #0a7d3a;
+  }
+}

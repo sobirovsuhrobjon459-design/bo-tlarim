@@ -688,6 +688,7 @@ function showPage(html, { exitRoot = false } = {}) {
   addPageBrand(appElement.firstElementChild);
   syncFinanceNav(appElement.firstElementChild);
   syncSchoolNav();
+  syncDesign(appElement.firstElementChild);
   animatePageEntrance(appElement.firstElementChild);
   window.scrollTo(0, scrollTarget);
   exitRootPage = exitRoot;
@@ -4404,7 +4405,7 @@ function renderSchoolGroups(school) {
   showPage(`
     <div data-school-tab="groups">
       ${schoolSubHeader("Fan guruhlari")}
-      ${school.can_create_classes ? `<button class="btn" id="create-group-button" style="margin:0 0 12px">+ Guruh ochish</button>` : ""}
+      ${school.can_create_classes ? `<button class="btn" data-head id="create-group-button" style="margin:0 0 12px">+ Guruh ochish</button>` : ""}
       <p class="subtitle" style="margin:0">Masalan, ingliz tili darajalari bo'yicha: o'quvchilar turli sinflardan, har biri o'z sinfida ham qoladi. ⭐ — siz o'qituvchi bo'lgan guruh.</p>
       <div id="groups-list" style="margin-top:14px"><p class="subtitle" style="margin:6px 0 0">⏳ Yuklanmoqda...</p></div>
     </div>
@@ -6109,7 +6110,7 @@ async function renderStudentProfile(schoolClass, studentId) {
       </div>
       ${rateBadge(stats)}
     </div>
-    ${student.can_set_status && instKind === "school" ? `<button class="btn" id="student-status-button" style="margin-top:10px">🔄 Holatni o'zgartirish</button>` : ""}
+    ${student.can_set_status && instKind === "school" ? `<button class="btn" data-head id="student-status-button" style="margin-top:10px">🔄 Holatni o'zgartirish</button>` : ""}
     ${
       student.trial
         ? `<div class="trial-note">🧪 <span><b>Sinov darsida</b> — to'lov hisoblanmaydi. Qolsa, faollashtiring: to'lov shu oydan boshlanadi.</span></div>
@@ -10245,13 +10246,13 @@ function openSchoolTab(tab) {
   Menyu faqat maktab sahifasidan kirilgan bo'lsa chiqadi (tarixda maktab sahifasi bor).
 */
 const SCHOOL_NAV_PAGES = {
-  renderMySchool: "school", renderSchoolProfile: "profile", renderSchoolGroups: "groups", renderUnassigned: "unassigned",
+  renderMySchool: "school", renderSchoolProfile: "profile", renderSchoolProfileEdit: "profile", renderSchoolGroups: "groups", renderUnassigned: "unassigned",
   renderSchoolClasses: "classes", renderCreateClass: "classes", renderDeleteClass: "classes",
   renderClassAttendanceTab: "classes", renderClassStudentsTab: "classes", renderClassTasksTab: "classes",
   renderClassSubjectTasks: "classes", renderClassResultsTab: "classes", renderStudentProfile: "classes",
   renderAttendanceForm: "classes", renderAttendanceShare: "classes", renderAttendanceDetail: "classes",
   renderAssignmentForm: "classes", renderAssignmentStats: "classes", renderAssignmentDetail: "classes",
-  renderQuarterGrades: "classes", renderClassTestDetail: "classes", renderClassTestForm: "classes",
+  renderPupilLogins: "classes", renderQuarterGrades: "classes", renderClassTestDetail: "classes", renderClassTestForm: "classes",
   renderSchedule: "schedule", renderTimetableSection: "schedule", renderAnnouncements: "announcements",
   renderSchoolResults: "results", renderSchoolClassTests: "results",
   renderPaymentsSummary: "payments", renderClassPayments: "payments", renderStudentPayments: "payments",
@@ -10260,6 +10261,33 @@ const SCHOOL_NAV_PAGES = {
   renderBranches: "branches", renderSchoolTeachers: "teachers", renderStaffDetail: "teachers",
   renderAtRisk: "", renderParentReplies: "", renderReviewQueue: "",
 };
+
+// Chap menyudan to'g'ridan-to'g'ri ochiladigan sahifalar: kompyuterda «←» ko'rsatilmaydi (Moliyadagi kabi)
+const SCHOOL_ROOT_PAGES = new Set([
+  "renderMySchool", "renderSchoolProfile", "renderSchoolGroups", "renderUnassigned", "renderSchoolClasses", "renderSchedule",
+  "renderAnnouncements", "renderSchoolResults", "renderPaymentsSummary", "renderDorm", "renderLeads", "renderCashDesk",
+  "renderFinanceSalaries", "renderBranches", "renderSchoolTeachers",
+]);
+
+/*
+  Umumiy ko'rinish: hamma bo'lim «Moliya» bilan bir xil rang, shrift va shaklda (theme-web.css oxiridagi html.ds).
+  Mehmon sahifasi va o'quvchi kabinetining o'z ko'rinishi bor — ularga tegmaydi.
+  Saytda, kompyuterda asosiy amal (data-head, suzuvchi «+») sarlavhaning o'ng tomoniga chiqadi; telefonda o'z joyida.
+*/
+function syncDesign(page) {
+  const html = document.documentElement;
+  const guest = NEEDS_LOGIN && !appSession;
+  html.classList.toggle("ds", !guest && !html.classList.contains("pupil-page"));
+  html.classList.toggle("school-root", html.classList.contains("school-mode") && SCHOOL_ROOT_PAGES.has(navLastRenderer));
+  const header = page.querySelector(".page-header");
+  if (!header || !html.classList.contains("web-signed-in") || !FIN_WIDE.matches) return;
+  const actions = [...page.querySelectorAll("[data-head], .cm-fab"), ...appElement.querySelectorAll(":scope > .fab")];
+  if (!actions.length) return;
+  const box = document.createElement("div");
+  box.className = "page-head-actions";
+  box.append(...actions);
+  header.append(box);
+}
 
 function schoolNavElement() {
   let nav = document.getElementById("school-nav");
@@ -11070,7 +11098,7 @@ async function renderBranches() {
              <p>Markazingiz bir nechta manzilda ishlasa, har birini filial qilib oching. Guruhlar filiallarga bo'linadi va har filialning o'quvchilari, tushumi va davomati yonma-yon ko'rinadi.</p>
            </section>`
     }
-    ${data.can_edit ? `<button class="btn" id="branch-add">+ Filial qo'shish</button>` : ""}
+    ${data.can_edit ? `<button class="btn" data-head id="branch-add">+ Filial qo'shish</button>` : ""}
   `);
   wireSchoolSubPage();
   document.getElementById("branch-add")?.addEventListener("click", () => openBranchSheet(null));
@@ -17233,7 +17261,7 @@ async function renderDorm() {
       <h2 style="margin:0;flex:1">Yotoqxona</h2>
     </div>
     ${dormStatsHtml(totals)}
-    ${dorm.rooms.length ? `<button class="btn btn-ghost" id="dorm-share" style="margin-top:12px">📤 Hisobotni yuborish (rasm, matn, PDF)</button>` : ""}
+    ${dorm.rooms.length ? `<button class="btn btn-ghost" data-head id="dorm-share" style="margin-top:12px">📤 Hisobotni yuborish (rasm, matn, PDF)</button>` : ""}
     <p class="section-label" style="margin-top:18px">Binolar</p>
     ${
       dorm.buildings.length
@@ -17242,7 +17270,7 @@ async function renderDorm() {
             dorm.can_manage ? " Pastdagi «+ Bino qo'shish» bilan birinchi binoni qo'shing (masalan: A bino)." : ""
           }</p></div>`
     }
-    ${dorm.can_manage ? `<button class="btn" id="dorm-add-building" style="margin-top:12px">+ Bino qo'shish</button>` : ""}
+    ${dorm.can_manage ? `<button class="btn" data-head id="dorm-add-building" style="margin-top:12px">+ Bino qo'shish</button>` : ""}
   `);
   wireSchoolSubPage();
   document.getElementById("dorm-share")?.addEventListener("click", () => openDormShareSheet(totals));
@@ -17298,7 +17326,7 @@ async function renderDormBuilding(buildingId) {
       ${manage ? `<button type="button" class="icon-button" id="dorm-building-settings" aria-label="Bino sozlamalari">⚙️</button>` : ""}
     </div>
     ${dormStatsHtml(building)}
-    ${manage ? `<button class="btn" id="dorm-add-room" style="margin-top:12px">+ Xona qo'shish</button>` : ""}
+    ${manage ? `<button class="btn" data-head id="dorm-add-room" style="margin-top:12px">+ Xona qo'shish</button>` : ""}
     ${
       buildingId === null
         ? `<p class="subtitle" style="margin:10px 0 0">Bu xonalar binolar qo'shilishidan oldin ochilgan. Xona sozlamalarida (⚙️) ularni binoga o'tkazing.</p>`
@@ -17386,7 +17414,7 @@ async function renderDormRoom(roomId) {
     }</p>
     ${
       room.occupied
-        ? `<button class="btn" id="dorm-check-button">🌙 Kechki yo'qlama${room.today ? " — olingan (tahrirlash)" : ""}</button>
+        ? `<button class="btn" data-head id="dorm-check-button">🌙 Kechki yo'qlama${room.today ? " — olingan (tahrirlash)" : ""}</button>
            ${room.today ? dormCountsHtml(room.today) : ""}`
         : ""
     }
@@ -19783,7 +19811,7 @@ function planProgressHtml(plan) {
   const total = plan.reduce((sum, row) => sum + row.hours, 0);
   const done = plan.reduce((sum, row) => sum + Math.min(row.placed, row.hours), 0);
   return `
-    <p class="section-label" style="margin-top:16px">O'quv reja · ${done}/${total} SOAT JADVALDA</p>
+    <p class="section-label" style="margin-top:16px">O'quv reja · ${done}/${total} soat jadvalda</p>
     <div class="tt-plan">
       ${plan
         .map((row) => {
@@ -20685,7 +20713,7 @@ async function renderAnnouncements() {
   showPage(`
     <div data-school-tab="announcements">
       ${schoolSubHeader("E'lonlar")}
-      ${canPost ? `<button class="btn" id="new-announcement-button" style="margin:0 0 14px">+ Yangi e'lon</button>` : ""}
+      ${canPost ? `<button class="btn" data-head id="new-announcement-button" style="margin:0 0 14px">+ Yangi e'lon</button>` : ""}
       <div class="announce-list">${cards}</div>
     </div>
   `);
@@ -21032,7 +21060,7 @@ function renderSchoolClasses(school, scope = "mine") {
       ${schoolSubHeader(mine ? "Mening sinflarim" : isSoloTutor(school) ? "Guruhlarim" : "Barcha sinflar")}
       ${
         !mine && school.can_create_classes
-          ? `<button class="btn" id="create-class-button" style="margin:0 0 12px">+ Sinf yaratish</button>`
+          ? `<button class="btn" data-head id="create-class-button" style="margin:0 0 12px">+ Sinf yaratish</button>`
           : ""
       }
       <p class="subtitle" style="margin:0">${
@@ -21212,7 +21240,7 @@ function renderSchoolProfile(school) {
           : ""
       }
 
-      <button class="btn" id="edit-school-profile" style="margin-top:20px">✏️ Profilni tahrirlash</button>
+      <button class="btn" data-head id="edit-school-profile" style="margin-top:20px">✏️ Profilni tahrirlash</button>
       ${isSoloTutor(school) ? "" : `<button class="btn btn-ghost" id="leave-school-button" style="margin-top:10px">🚪 Maktabdan chiqish</button>`}
       ${
         !isOwner(school)
@@ -35235,7 +35263,7 @@ function lpCards({ page, find, all, during, whenSeen }) {
 // Kirmagan mehmon uchun sayt bosh sahifasi (landing); "Telegramda ochish" tugmalari kirish oynasini ochadi
 function renderWebLogin(errorText = "") {
   document.getElementById("web-sidebar")?.remove();
-  document.documentElement.classList.remove("web-signed-in");
+  document.documentElement.classList.remove("web-signed-in", "ds");
   const rating = LP_PUPILS.map((pupil) => [pupil.name, lpScore(pupil)]); // yuqoridagi skaner sahnasi bilan bir xil
   // Hafta kunlari: 1 — keldi, 0 — kelmadi, 2 — kechikdi
   const attendance = [["Dilnoza", "11111"], ["Jasur", "11011"], ["Madina", "11112"], ["Sardor", "10111"]];
