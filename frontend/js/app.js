@@ -10457,7 +10457,7 @@ function renderMySchool(school, { refresh = true } = {}) {
 
       <div id="school-attention">${schoolAttentionHtml(school, schoolOverviewCache)}</div>
 
-      <p class="section-label" style="margin-top:22px">Bo'limlar</p>
+      <p class="section-label school-tiles-label" style="margin-top:22px">Bo'limlar</p>
       <div class="school-tiles">
         ${isSoloTutor(school)
           ? schoolMenuItem("classes-all", svgIcon("users"), "Guruhlarim", '<i class="menu-count" data-count="all">…</i>')
@@ -33798,6 +33798,9 @@ const GUIDES = {
     { el: "#school-quick-actions", title: "Tezkor amallar", text: "Kundalik ishlar — bir bosishda." },
     { el: '[data-school-menu="classes-mine"]', title: "Mening sinflarim", text: "Kurator bo'lgan va darsga kiradigan sinflaringiz." },
     { el: '[data-school-menu="teachers"]', title: "Xodimlar", text: "O'qituvchilar ro'yxati va ularni qo'shish." },
+    // Kompyuterda plitkalar yashirin — o'rniga chap menyudagi bandlar ko'rsatiladi (ko'rinmaydigan qadam tashlab ketiladi)
+    { el: '#school-nav [data-school-side="classes-mine"]', title: "Mening sinflarim", text: "Kurator bo'lgan va darsga kiradigan sinflaringiz." },
+    { el: '#school-nav [data-school-side="teachers"]', title: "Xodimlar", text: "O'qituvchilar ro'yxati va ularni qo'shish." },
     { el: '#school-nav-host [data-school-nav="profile"]', title: "Profil", text: "Fanlaringiz, telefon raqamingiz va sozlamalar." },
   ],
   class: [

@@ -8861,6 +8861,11 @@ button.fin-series-item {
     left: 256px;
   }
 
+  /* Bo'limlar chap menyuda turibdi — sahifa o'rtasida takrorlanmaydi (telefonda menyu yo'q, plitkalar qoladi) */
+  html.school-mode :is(.school-tiles, .school-tiles-label) {
+    display: none;
+  }
+
   html.fin-mode #finance-nav,
   html.school-mode #school-nav {
     position: fixed;
