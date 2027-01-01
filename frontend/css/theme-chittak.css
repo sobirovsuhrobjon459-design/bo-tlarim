@@ -8842,25 +8842,27 @@ button.fin-series-item {
 }
 
 @media (min-width: 960px) {
-  /* :root:root — keyin yuklanadigan theme-web.css (html.web-signed-in …) qoidalaridan ustun turadi */
-  html:root:root.fin-mode body {
+  /* :root:root — keyin yuklanadigan theme-web.css (html.web-signed-in …) qoidalaridan ustun turadi.
+     school-mode — maktab bo'limlarining chap menyusi: Moliya menyusi bilan bir xil joy va o'lcham, almashganda sakramaydi */
+  html:root:root:is(.fin-mode, .school-mode) body {
     padding-left: 256px;
   }
 
-  html:root:root.fin-mode .web-sidebar {
+  html:root:root:is(.fin-mode, .school-mode) .web-sidebar {
     display: none;
   }
 
-  html:root:root.fin-mode #app {
+  html:root:root:is(.fin-mode, .school-mode) #app {
     max-width: 1184px;
     padding: 26px 32px 48px;
   }
 
-  html:root:root.fin-mode :is(.toast, .support-row-bottom) {
+  html:root:root:is(.fin-mode, .school-mode) :is(.toast, .support-row-bottom) {
     left: 256px;
   }
 
-  html.fin-mode .fin-nav {
+  html.fin-mode #finance-nav,
+  html.school-mode #school-nav {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 31;

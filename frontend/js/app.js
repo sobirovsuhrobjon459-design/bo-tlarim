@@ -687,6 +687,7 @@ function showPage(html, { exitRoot = false } = {}) {
   syncPupilBackground();
   addPageBrand(appElement.firstElementChild);
   syncFinanceNav(appElement.firstElementChild);
+  syncSchoolNav();
   animatePageEntrance(appElement.firstElementChild);
   window.scrollTo(0, scrollTarget);
   exitRootPage = exitRoot;
@@ -1554,10 +1555,13 @@ function hideBottomNav() {
 // Web saytda kompyuterda bo'lim menyulari pastda emas, chap menyuda turadi; telefonda — pastda
 function placeNavHosts() {
   const slot = document.getElementById("web-subnav");
-  const inSidebar = Boolean(slot) && window.matchMedia("(min-width: 960px)").matches;
-  const parent = inSidebar ? slot : document.body;
+  const wide = window.matchMedia("(min-width: 960px)").matches;
+  const inSidebar = Boolean(slot) && wide;
+  // Maktabning chap menyusi ochiq: sinf menyusi o'sha menyuda (yonib turgan band ostida)
+  const schoolSlot = wide && document.documentElement.classList.contains("school-mode") ? document.getElementById("school-subnav") : null;
   NAV_HOST_IDS.forEach((id) => {
     const host = document.getElementById(id);
+    const parent = schoolSlot && id === "class-nav-host" ? schoolSlot : inSidebar ? slot : document.body;
     if (host && host.parentElement !== parent) parent.appendChild(host);
   });
 }
@@ -10235,6 +10239,113 @@ function openSchoolTab(tab) {
 }
 
 /*
+  Saytda (kompyuterda) maktab bo'limlari chap menyuda — Moliya menyusi bilan bir xil ko'rinish va joy:
+  bo'lim almashganda ham, Moliya'ga kirib-chiqqanda ham chap tomon sakramaydi. Sahifa → menyu bandi
+  (sahifani chizgan funksiya bo'yicha); ro'yxatda yo'q sahifada menyu yopiladi va saytning o'z menyusi qaytadi.
+  Menyu faqat maktab sahifasidan kirilgan bo'lsa chiqadi (tarixda maktab sahifasi bor).
+*/
+const SCHOOL_NAV_PAGES = {
+  renderMySchool: "school", renderSchoolProfile: "profile", renderSchoolGroups: "groups", renderUnassigned: "unassigned",
+  renderSchoolClasses: "classes", renderCreateClass: "classes", renderDeleteClass: "classes",
+  renderClassAttendanceTab: "classes", renderClassStudentsTab: "classes", renderClassTasksTab: "classes",
+  renderClassSubjectTasks: "classes", renderClassResultsTab: "classes", renderStudentProfile: "classes",
+  renderAttendanceForm: "classes", renderAttendanceShare: "classes", renderAttendanceDetail: "classes",
+  renderAssignmentForm: "classes", renderAssignmentStats: "classes", renderAssignmentDetail: "classes",
+  renderQuarterGrades: "classes", renderClassTestDetail: "classes", renderClassTestForm: "classes",
+  renderSchedule: "schedule", renderTimetableSection: "schedule", renderAnnouncements: "announcements",
+  renderSchoolResults: "results", renderSchoolClassTests: "results",
+  renderPaymentsSummary: "payments", renderClassPayments: "payments", renderStudentPayments: "payments",
+  renderDorm: "dorm", renderDormBuilding: "dorm", renderDormRoom: "dorm", renderDormCheckForm: "dorm",
+  renderLeads: "leads", renderCashDesk: "cash-desk", renderCashShifts: "cash-desk", renderFinanceSalaries: "payroll",
+  renderBranches: "branches", renderSchoolTeachers: "teachers", renderStaffDetail: "teachers",
+  renderAtRisk: "", renderParentReplies: "", renderReviewQueue: "",
+};
+
+function schoolNavElement() {
+  let nav = document.getElementById("school-nav");
+  if (nav) return nav;
+  nav = document.createElement("aside");
+  nav.id = "school-nav";
+  nav.className = "fin-nav school-nav";
+  nav.setAttribute("aria-label", "Maktab bo'limlari");
+  document.body.appendChild(nav);
+  nav.addEventListener(
+    "click",
+    guarded(async (event) => {
+      const button = event.target.closest("[data-school-side]");
+      if (!button || !(await confirmLeave())) return;
+      const target = button.dataset.schoolSide;
+      if (target === "brand") await loadHome();
+      else if (target === "school") renderMySchool(currentSchool);
+      else await openSchoolMenu(target);
+    })
+  );
+  return nav;
+}
+
+// Yonib turadigan band: sinf sahifalari — qaysi ro'yxatdan kirilgan bo'lsa, o'sha
+function schoolNavActiveId() {
+  const id = SCHOOL_NAV_PAGES[navLastRenderer];
+  if (id === "payments" && currentSchool?.can_see_all_payments) return "finance";
+  if (id !== "classes") return id;
+  if (isSoloTutor()) return "classes-all";
+  if (navLastRenderer !== "renderSchoolClasses" && currentClass?.is_group) return "groups";
+  return `classes-${lastClassesScope}`;
+}
+
+// Bandlar, tartibi va kimga ko'rinishi — maktab sahifasidagi «Bo'limlar» plitkalari bilan bir xil (renderMySchool)
+function schoolNavItems(school) {
+  const overview = schoolOverviewCache;
+  const solo = isSoloTutor(school);
+  return [
+    ["school", "school", "Maktab"],
+    ...(solo
+      ? [["classes-all", "users", "Guruhlarim"]]
+      : [["classes-mine", "star", "Mening sinflarim"], ["classes-all", "layers", "Barcha sinflar"], ["groups", "users", "Fan guruhlari"]]),
+    ["schedule", "calendar", "Dars jadvali"],
+    ["announcements", "megaphone", "E'lonlar"],
+    overview?.can?.payments && !school.can_see_all_payments && ["payments", "wallet", "O'quvchi to'lovlari"],
+    isLeader(school) && ["results", "chart", "Test natijalari"],
+    overview?.unassigned != null && ["unassigned", "user", "Biriktirilmaganlar"],
+    school.dorm && ["dorm", "house", "Yotoqxona"],
+    isCenterBoard(school) && ["leads", "target", "Lidlar"],
+    school.can_see_all_payments && ["finance", "chart", "Moliya"],
+    school.can_cash_desk && ["cash-desk", "cash", "Kassa"],
+    school.can_payroll && ["payroll", "cash", "Ish haqi"],
+    isLeader(school) && !solo && ["branches", "layers", "Filiallar"],
+    !solo && ["teachers", "users", "Xodimlar"],
+    ["profile", "user", "Profil"],
+  ].filter(Boolean);
+}
+
+// Har sahifa chizilganda (showPage): menyu ko'rinadimi va qaysi band yonadi. Sinf menyusi (O'quvchilar,
+// Davomat, ...) shu menyuda, yonib turgan band ostida turadi
+function syncSchoolNav() {
+  const html = document.documentElement;
+  const id = schoolNavActiveId();
+  const fromSchool = navLastRenderer === "renderMySchool" || navHistory.some((entry) => entry.page === "renderMySchool");
+  const open = id !== undefined && fromSchool && !financeNavOpen && Boolean(currentSchool) && html.classList.contains("web-signed-in");
+  html.classList.toggle("school-mode", open);
+  // innerHTML qayta yozilganda sinf menyusi o'chib ketmasin — vaqtincha body'ga
+  document.getElementById("school-nav")?.querySelectorAll(".bottom-nav").forEach((host) => document.body.appendChild(host));
+  if (open) {
+    const school = currentSchool;
+    schoolNavElement().innerHTML = `
+      <button type="button" class="fin-nav-head" data-school-side="school" aria-label="${escapeHtml(school.name)} sahifasiga">
+        <span class="fin-nav-mark">${phIcon(ICON_NAMES.school, "fin-svg")}</span><span><b data-raw>${escapeHtml(school.name)}</b><small>${escapeHtml(schoolRoleLabel(school))}</small></span>
+      </button>
+      <nav>${schoolNavItems(school)
+        .map(
+          ([key, icon, title]) => `<button type="button" class="fin-nav-item${key === id ? " is-active" : ""}" data-school-side="${key}"${key === id ? ' aria-current="page"' : ""}>
+            ${phIcon(ICON_NAMES[icon] || icon, "fin-svg")}<span>${title}</span></button>${key === id ? `<div class="school-subnav" id="school-subnav"></div>` : ""}`
+        )
+        .join("")}</nav>
+      <button type="button" class="fin-nav-brand" data-school-side="brand"><img src="/img/chittak-icon.png" alt=""><span>Bosh sahifa</span></button>`;
+  }
+  placeNavHosts();
+}
+
+/*
   Tab darhol eslangan ma'lumot bilan chiziladi, keyin maktab fonda qayta
   so'raladi (yangi o'qituvchi qo'shilgan bo'lishi mumkin). O'zgargan bo'lsa
   va foydalanuvchi hali shu tabda bo'lsa — jimgina yangilanadi.
@@ -10355,7 +10466,7 @@ function renderMySchool(school, { refresh = true } = {}) {
             + schoolMenuItem("groups", svgIcon("users"), "Fan guruhlari", '<i class="menu-count" data-count="groups">…</i>')}
         <span id="school-schedule-tile" style="display:contents">${schoolScheduleTileHtml(schoolOverviewCache)}</span>
         ${schoolMenuItem("announcements", svgIcon("megaphone"), "E'lonlar", isTutor() ? "O'quvchi va ota-onalarga" : "Maktab va sinflar")}
-        <span id="school-payments-tile" style="display:contents">${schoolPaymentsTileHtml(schoolOverviewCache)}</span>
+        <span id="school-payments-tile" style="display:contents">${schoolPaymentsTileHtml(schoolOverviewCache, school)}</span>
         ${isLeader(school) ? schoolMenuItem("results", svgIcon("chart"), "Test natijalari", "Sinflar bo'yicha", "wide") : ""}
         <span id="school-unassigned-tile" style="display:contents">${schoolUnassignedTileHtml(schoolOverviewCache)}</span>
         ${school.dorm ? schoolMenuItem("dorm", svgIcon("house"), "Yotoqxona", "Xonalar va kechki yo'qlama", "wide") : ""}
@@ -11502,11 +11613,68 @@ function renderFinanceRoles() {
   «Moliya» bosh ekrani — rahbar uchun: sof foyda, bajariladigan ishlar (muddati kelgan doimiy xarajat, oshgan chegara,
   va'da kuni), qo'lda bor pul. Tafsilot ichki sahifalarda. Karta bosilsa — hisob-kitob ochiladi.
 */
-async function renderFinance(month = financeMonth) {
+/*
+  Moliya bosh sahifasi darhol ochilsin: oxirgi olingan ma'lumot eslab qolinadi (maktab sahifasida
+  fonda oldindan olinadi), bosilganda shu bilan chiziladi, yangisi fonda so'raladi. Har qanday
+  o'zgartirishdan (to'lov, xarajat) keyin api() eslanganini tozalaydi — unda odatdagidek kutiladi.
+*/
+const financeCacheKey = (month, wide) => `finance:${schoolId ?? ""}:${month || "now"}:${wide ? "wide" : "narrow"}`;
+let financeRedrawKey = ""; // fonda kelgan ma'lumot bilan qayta chizilmoqda — yana so'ralmaydi
+
+function loadFinanceHome(month, wide) {
+  const key = financeCacheKey(month, wide);
+  // Kelayotgan so'rov belgisi ham eslanganlar orasida: o'zgartirish bo'lsa (api() ularni tozalaydi), belgi ham
+  // o'chadi — unda o'sha so'rovning javobi eski hisoblanadi: qayta ishlatilmaydi va eslab qolinmaydi
+  const marker = `${key}:loading`;
+  const pending = pageDataCache.get(marker);
+  if (pending) return pending;
   const query = month ? `?month=${month}` : "";
   // Grafik va prognozlar faqat keng ekranda ko'rsatiladi: telefonda ular uchun ortiqcha so'rov ketmaydi
+  const request = Promise.all([api(`/api/schools/finance${query}`), wide ? api(`/api/schools/finance/overview${query}`) : null]).then(
+    (result) => {
+      if (pageDataCache.get(marker) === request) {
+        pageDataCache.delete(marker);
+        pageDataCache.set(key, result);
+        pageDataCache.set(financeCacheKey(result[0].month, wide), result);
+      }
+      return result;
+    },
+    (error) => {
+      if (pageDataCache.get(marker) === request) pageDataCache.delete(marker);
+      throw error;
+    }
+  );
+  pageDataCache.set(marker, request);
+  return request;
+}
+
+function prefetchFinanceHome() {
+  if (!currentSchool?.can_see_all_payments) return;
   const wide = FIN_WIDE.matches;
-  const [data, overview] = await Promise.all([api(`/api/schools/finance${query}`), wide ? api(`/api/schools/finance/overview${query}`) : null]);
+  if (!pageDataCache.has(financeCacheKey(financeMonth, wide))) loadFinanceHome(financeMonth, wide).catch(() => {});
+}
+
+function refreshFinanceHome(month, wide, cached) {
+  const key = financeCacheKey(month, wide);
+  loadFinanceHome(month, wide)
+    .then((fresh) => {
+      if (JSON.stringify(fresh) === JSON.stringify(cached)) return;
+      // Hali shu oyning dashboardida va oyna (to'lov, xarajat) yoki forma ochilmagan bo'lsa — jimgina qayta chiziladi
+      const here = navLastRenderer === "renderFinance" && document.querySelector(".fin-home") && financeMonth === fresh[0].month;
+      if (!here || document.querySelector(".sheet-backdrop") || unsavedChanges) return;
+      financeRedrawKey = key;
+      renderFinance(month).catch(() => {});
+    })
+    .catch(() => {});
+}
+
+async function renderFinance(month = financeMonth) {
+  const wide = FIN_WIDE.matches;
+  const key = financeCacheKey(month, wide);
+  const cached = pageDataCache.get(key);
+  const [data, overview] = cached || (await loadFinanceHome(month, wide));
+  if (cached && financeRedrawKey !== key) refreshFinanceHome(month, wide, cached);
+  financeRedrawKey = "";
   financeMonth = data.month;
   lastFinance = data;
   // Yakka repetitor o'ziga ish haqi yozmaydi (oldin yozilgan bo'lsa, ko'rinib turadi)
@@ -17625,9 +17793,12 @@ async function loadSchoolOverview() {
     fill("school-attention", schoolAttentionHtml(currentSchool, overview));
     fill("school-announcements", schoolAnnouncementsHtml(overview));
     fill("school-chart", schoolChartHtml(overview));
-    fill("school-payments-tile", schoolPaymentsTileHtml(overview));
+    fill("school-payments-tile", schoolPaymentsTileHtml(overview, currentSchool));
     fill("school-unassigned-tile", schoolUnassignedTileHtml(overview));
     fill("school-schedule-tile", schoolScheduleTileHtml(overview));
+    syncSchoolNav(); // chap menyudagi «O'quvchi to'lovlari», «Biriktirilmaganlar» shu ma'lumotga bog'liq
+    // «Moliya» bosilganda darhol ochilsin — ma'lumoti fonda oldindan olinadi
+    prefetchFinanceHome();
   } catch (_) {
     /* holat ko'rinmasa ham bo'limlar ishlaydi */
   }
@@ -17867,8 +18038,11 @@ function schoolChartHtml(overview) {
     </div>`;
 }
 
-function schoolPaymentsTileHtml(overview) {
+function schoolPaymentsTileHtml(overview, school) {
   if (!overview?.can?.payments) return "";
+  // «Moliya» ko'rinsa, o'quvchi to'lovlari uning ichida — alohida plitka kerak emas.
+  // Moliyani ko'rmaydiganlar (sinf rahbari, kassir) uchun plitka qoladi.
+  if (school?.can_see_all_payments) return "";
   const stats = overview.stats || {};
   const note = overview.needs_fee
     ? "Summa belgilanmagan"
