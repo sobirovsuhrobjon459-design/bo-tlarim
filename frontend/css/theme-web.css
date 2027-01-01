@@ -2661,3 +2661,172 @@ html.web-mode body:has(.lp) {
   .lp-scan-pupil u { transition: none; }
   .lp-beam { display: none; }
 }
+
+/* ---------- O'quvchi kabineti ranglari kirish sahifasidek ----------
+   Oq fon, bitta to'q karta; laym to'q yuzada, «Keyingi qadam» tugmasi va hoshiyasida;
+   yashil faqat boshqa asosiy tugmalar va «darsda bor» belgisida.
+   Qizil faqat kechikkan, kelmagan va past natijada. Hammasi faqat rang: o'lcham va joylashuv o'zgarmaydi. */
+
+html:root.pupil-page .page {
+  --kab-ink: #0b1f2a;
+  --kab-soft: #edf2ef;
+  --kab-pale: #f6f9f7;
+}
+
+/* Fanlar har xil rangda emas: belgi bir xil, tanlangani to'q va laym */
+html:root.pupil-page .page :is(.subj-c0, .subj-c1, .subj-c2, .subj-c3, .subj-c4, .subj-c5) {
+  --subj: var(--kab-ink);
+  --subj-bg: var(--kab-soft);
+  --subj-ink: var(--kab-ink);
+}
+
+html:root.pupil-page .page .subj-tile.active .subj-mark,
+html:root.pupil-page .page .subj-hero .subj-mark,
+html:root.pupil-page .page .info-lesson.is-live .info-lesson-no,
+html:root.pupil-page .page .res-tag.is-best {
+  background: var(--kab-ink);
+  color: #a8f063;
+}
+
+/* To'q karta: belgilar laym, kechikkan plitka to'la qizil emas, qizil hoshiyali */
+html:root.pupil-page .pupil-hero .status-chip:not(.is-home, .is-leave, .is-sick, .is-trial) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+html:root.pupil-page .pupil-hero .status-chip:not(.is-home, .is-leave, .is-sick, .is-trial) .ph,
+html:root.pupil-page .pupil-hero-now:not(.is-live) .ph {
+  color: #a8f063;
+}
+
+html:root.pupil-page .pupil-hero .pupil-hero-stat.is-bad {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1.5px #e5484d;
+}
+
+html:root.pupil-page .pupil-hero-now.is-live,
+html:root.pupil-page .pupil-hero-now.is-live .ph {
+  color: #0b1f2a;
+}
+
+/* Hozir ketayotgan dars: to'q hoshiya */
+html:root.pupil-page .page .info-lesson.is-live {
+  border-color: var(--kab-ink);
+}
+
+/* Oq kartalardagi belgilar va ichki yuzalar */
+html:root.pupil-page .page .info-tile-icon,
+html:root.pupil-page .page .info-row > .subj-task-icon,
+html:root.pupil-page .page .subj-task-icon,
+html:root.pupil-page .page .res-row-icon {
+  background: var(--kab-soft);
+  color: var(--kab-ink);
+}
+
+html:root.pupil-page .page .subj-next .subj-task-icon {
+  background: #ffffff;
+}
+
+html:root.pupil-page .page .subj-next {
+  border-left-color: #a8f063; /* «Boshlash» tugmasi bilan bir rangda */
+  background: var(--kab-pale);
+}
+
+html:root.pupil-page .page :is(.subj-next-kicker, .subj-next .subj-task-text small, .asg-comment small) {
+  color: #4f6670;
+}
+
+html:root.pupil-page .page :is(.subj-hero-next, .subj-hero-stats div, .res-compare, .res-delta, .res-medal, .res-chart-caption, .asg-comment),
+html:root.pupil-page .page .asg-hero .asg-chip:not(.is-late) {
+  background: var(--kab-pale);
+}
+
+html:root.pupil-page .page :is(.pupil-tabs, .subj-filter) {
+  background: var(--kab-soft);
+}
+
+/* Yorliqlar: shoshilinch bo'lmagani sokin, kechikkani qizilligicha qoladi */
+html:root.pupil-page .page :is(.subj-chip, .subj-due, .res-pct):not(.is-late, .is-low),
+html:root.pupil-page .page .subj-score {
+  background: var(--kab-soft);
+  color: var(--kab-ink);
+}
+
+html:root.pupil-page .page .subj-due:not(.is-late, .is-soon),
+html:root.pupil-page .page .subj-score.is-wait {
+  color: #4f6670;
+}
+
+html:root.pupil-page .page :is(.subj-chip, .asg-chip) :is(.ph-late, .ph-star, .ph-warn) {
+  color: inherit;
+}
+
+/* Halqa va grafiklar: to'q chiziq, oxirgi nuqta laym */
+html:root.pupil-page .page :is(.subj-ring, .att-ring .subj-ring) .subj-ring-bg,
+html:root.pupil-page .page :is(.att-ring, .asg-result):not(.is-low) .subj-ring-bg {
+  stroke: var(--kab-soft);
+}
+
+html:root.pupil-page .page .subj-focus:not(.att-summary) .subj-ring-fg,
+html:root.pupil-page .page :is(.att-ring, .asg-result):not(.is-low) .subj-ring-fg {
+  stroke: var(--kab-ink);
+}
+
+html:root.pupil-page .page .subj-focus:not(.att-summary) .subj-ring b,
+html:root.pupil-page .page :is(.att-ring, .asg-result):not(.is-low) .subj-ring b {
+  color: var(--kab-ink);
+}
+
+html:root.pupil-page .page .asg-result:not(.is-low) {
+  border-color: #ddefe2;
+  background: #ffffff;
+}
+
+html:root.pupil-page .page .res-line {
+  stroke: var(--kab-ink);
+}
+
+html:root.pupil-page .page .res-area {
+  fill: rgba(11, 31, 42, 0.05);
+}
+
+html:root.pupil-page .page .res-dot i {
+  background: var(--kab-ink);
+}
+
+html:root.pupil-page .page .res-dot.active i {
+  background: #a8f063;
+  box-shadow: 0 0 0 2px var(--kab-ink);
+}
+
+html:root.pupil-page .page .res-compare-row.is-mine .res-compare-bar i,
+html:root.pupil-page .page .res-subject-bar i,
+html:root.pupil-page .page .res-item:not(.is-low) .res-item-bar i,
+html:root.pupil-page .page .wb-box i.on {
+  background: var(--kab-ink);
+}
+
+html:root.pupil-page .page .res-item:not(.is-low) .res-item-score b,
+html:root.pupil-page .page .wb-stats .is-good b {
+  color: var(--kab-ink);
+}
+
+/* «Keyingi qadam» tugmasi to'q kartadagi bosh harflar kvadrati kabi laym, ro'yxatdagilari to'q */
+html:root.pupil-page .page .subj-next .subj-go {
+  background: #a8f063;
+  color: var(--kab-ink);
+}
+
+html:root.pupil-page .page .subj-task .subj-go {
+  background: var(--kab-ink);
+  color: #ffffff;
+}
+
+html:root.pupil-page .page .btn-ghost .ph {
+  color: var(--kab-ink);
+}
+
+/* Davomat: «bor» bosh sahifadagi yashilda */
+html:root.pupil-page .page :is(.att-stack, .att-legend) .is-present {
+  background: #00c853;
+}
