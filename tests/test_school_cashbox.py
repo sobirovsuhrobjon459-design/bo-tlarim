@@ -2,7 +2,7 @@
 
 import base64
 import io
-from datetime import timedelta
+from datetime import datetime
 
 from test_api import SessionLocal, as_user, client, main, utcnow
 from test_review_queue import _setup
@@ -24,11 +24,11 @@ def test_maktab_kassasi(monkeypatch):
     client.put("/api/schools/fee", headers=as_user(701), json={"monthly_fee": 400_000, "from_month": "0000-00"})
     students = client.get(f"/api/classes/{cid}", headers=as_user(701)).json()["students"]
     vali = next(item["id"] for item in students if item["full_name"] == "Aliyev Vali")
-    with SessionLocal() as db:  # Vali 2 oy oldin qo'shilgan — 3 oy qarz
-        db.get(ClassStudent, vali).created_at = utcnow() - timedelta(days=62)
-        db.commit()
     current = main._current_month()
     months = [main._shift_month(current, -2), main._shift_month(current, -1), current]
+    with SessionLocal() as db:  # Vali 2 oy oldin (oy o'rtasida) qo'shilgan — test qaysi kuni ishlasa ham 3 oy qarz
+        db.get(ClassStudent, vali).created_at = datetime.strptime(f"{months[0]}-15", "%Y-%m-%d")
+        db.commit()
 
     # Kassa ulanmagan — online to'lov yo'q
     me = client.get("/api/pupil/me", headers=pupils[0]).json()
