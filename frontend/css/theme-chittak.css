@@ -2823,6 +2823,42 @@ button.tt-cell {
   margin: 8px 4px 0;
 }
 
+/* Natijalar sahifani surib yubormaydi: maydon ostida ochiladigan kichik oyna (~5 qator),
+   qolgani ichida aylantiriladi. Telefonda ham, kompyuterda ham bir xil */
+.student-search {
+  position: relative;
+  z-index: 20;
+}
+
+#student-search-results {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+}
+
+#student-search-results.is-closed {
+  display: none;
+}
+
+#student-search-results > .student-search-list {
+  max-height: min(50vh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #c5d3cc transparent;
+  box-shadow: 0 16px 40px rgba(8, 30, 40, 0.16);
+}
+
+#student-search-results > .student-search-empty {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--cm-paper, #fff);
+  box-shadow: 0 16px 40px rgba(8, 30, 40, 0.16);
+}
+
 /* ---------- 👤 O'quvchi markazi: holat, bo'limlar ---------- */
 
 .status-chip {
