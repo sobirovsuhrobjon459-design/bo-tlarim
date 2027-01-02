@@ -10328,7 +10328,7 @@ const SCHOOL_NAV_PAGES = {
   renderSchoolResults: "results", renderSchoolClassTests: "results",
   renderPaymentsSummary: "payments", renderClassPayments: "payments", renderStudentPayments: "payments",
   renderDorm: "dorm", renderDormBuilding: "dorm", renderDormRoom: "dorm", renderDormCheckForm: "dorm",
-  renderLeads: "leads", renderCashDesk: "cash-desk", renderCashShifts: "cash-desk", renderFinanceSalaries: "payroll",
+  renderLeads: "leads", renderFinanceSalaries: "payroll",
   renderBranches: "branches", renderSchoolTeachers: "teachers", renderStaffDetail: "teachers",
   renderAtRisk: "", renderParentReplies: "", renderReviewQueue: "",
 };
@@ -10336,7 +10336,7 @@ const SCHOOL_NAV_PAGES = {
 // Chap menyudan to'g'ridan-to'g'ri ochiladigan sahifalar: kompyuterda «←» ko'rsatilmaydi (Moliyadagi kabi)
 const SCHOOL_ROOT_PAGES = new Set([
   "renderMySchool", "renderSchoolProfile", "renderSchoolGroups", "renderUnassigned", "renderSchoolClasses", "renderSchedule",
-  "renderAnnouncements", "renderSchoolResults", "renderPaymentsSummary", "renderDorm", "renderLeads", "renderCashDesk",
+  "renderAnnouncements", "renderSchoolResults", "renderPaymentsSummary", "renderDorm", "renderLeads",
   "renderFinanceSalaries", "renderBranches", "renderSchoolTeachers",
 ]);
 
@@ -12587,47 +12587,6 @@ function openCashCountSheet(data, onSaved) {
   );
 }
 
-/* --- Kassir oynasi: bugun o'zi olgan to'lovlar --- */
-
-async function renderCashDesk() {
-  const data = await api("/api/schools/finance/desk");
-  showPage(`
-    <div class="cm-page fin-page">
-      ${schoolPageHeader("Kassa", "back-to-finance")}
-      <section class="cm-card fin-income-head">
-        <small>Bugun siz qabul qildingiz</small>
-        <b class="fin-wallet-total">${formatNumber(data.total)}<em>so'm</em></b>
-        ${data.by_method.length ? `<div class="fin-wallet-row">${data.by_method.map((row) => `<span><small>${escapeHtml(row.label)}</small><b>${formatNumber(row.amount)}</b></span>`).join("")}</div>` : ""}
-      </section>
-      <section class="cm-card fin-links">
-        <button type="button" class="fin-link" id="desk-shift">
-          <span class="fin-link-icon">${phIcon("wallet")}</span>
-          <span class="fin-link-main"><b>Kassa smenasi</b><small>${data.shift ? `ochiq, ${shiftTime(data.shift.opened_at)} dan` : "yopiq, pulni sanab oching"}</small></span><i aria-hidden="true">›</i>
-        </button>
-      </section>
-      <p class="section-label">Bugungi to'lovlar</p>
-      <section class="cm-card fin-links">${
-        data.items
-          .map(
-            (row, index) => `
-              <button type="button" class="fin-pay" data-desk="${index}">
-                <span class="fin-link-main"><b>${escapeHtml(row.student_name)}</b><small>№ ${row.receipt_no}, ${escapeHtml(row.month_label)}, ${escapeHtml(row.method_label.toLowerCase())}${row.cancelled ? ", bekor qilingan" : ""}</small></span>
-                <b class="fin-pay-sum${row.cancelled ? " is-neutral" : ""}">${formatNumber(row.amount)}</b>
-              </button>`
-          )
-          .join("") || `<p class="cm-empty">Bugun hali to'lov olinmadi.</p>`
-      }</section>
-      <div class="fin-dock is-single"><button type="button" id="desk-pay">To'lov olish</button></div>
-    </div>
-  `);
-  document.querySelector('[data-action="back-to-finance"]').addEventListener("click", () => renderMySchool(currentSchool));
-  document.getElementById("desk-shift").addEventListener("click", guarded(() => renderCashShifts(renderCashDesk)));
-  document.getElementById("desk-pay").addEventListener("click", () => openQuickPaymentSheet(() => renderCashDesk()));
-  document.querySelectorAll("[data-desk]").forEach((button) =>
-    button.addEventListener("click", guarded(() => renderStudentPayments(data.items[Number(button.dataset.desk)].class_id, data.items[Number(button.dataset.desk)].student_id, null, renderCashDesk)))
-  );
-}
-
 /* --- Xarajatni tasdiqlash --- */
 
 function openPendingSheet(item, canApprove, onSaved) {
@@ -14389,7 +14348,6 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "set-fee") openFeeSheet();
   else if (target === "take-attendance") await pickClassThen("Davomat — sinfni tanlang", attendanceClassChoices(), startAttendanceFor);
   else if (target === "add-results") await pickClassThen("Test natijasi — sinfni tanlang", attendanceClassChoices(), startClassTestFor);
-  else if (target === "cash-desk") await renderCashDesk();
   else if (target === "payroll") await renderFinanceSalaries();
   else if (target === "accept-payment" && currentSchool?.can_see_all_payments) openQuickPaymentSheet(() => renderMySchool(currentSchool));
   else if (target === "accept-payment") await pickClassThen("To'lov — sinfni tanlang", paymentClassChoices(), (id) => renderClassPayments(id));

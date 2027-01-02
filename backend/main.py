@@ -21593,25 +21593,6 @@ def close_cash_shift(body: CashCountIn, user: User = Depends(get_current_user), 
     return cash_shifts(user, db)
 
 
-@app.get("/api/schools/finance/desk")
-def cash_desk(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Kassir oynasi: bugun o'zi qabul qilgan to'lovlar va kassa holati."""
-    member = _desk_member(db, user)
-    rows = db.scalars(select(TuitionPayment).where(
-        TuitionPayment.school_id == member.school_id, TuitionPayment.created_by == user.id,
-        TuitionPayment.paid_on == _local_today(), TuitionPayment.method.not_in(("payme", "click")))
-        .order_by(TuitionPayment.id.desc())).all()
-    live = [row for row in rows if row.cancelled_at is None]
-    by_method: dict[str, int] = {}
-    for row in live:
-        by_method[row.method] = by_method.get(row.method, 0) + row.amount
-    current = _open_shift(db, member.school_id)
-    return {"items": [{**_payment_view(db, row), "student_id": row.student_id, "student_name": row.student_name,
-                       "class_id": row.class_id} for row in rows],
-            "count": len(live), "total": sum(row.amount for row in live), "by_method": _method_rows(by_method),
-            "shift": _cash_shift_view(db, current) if current else None}
-
-
 # ----- Mukofot, jarima va ushlanma; ish haqi vedomosti -----
 
 

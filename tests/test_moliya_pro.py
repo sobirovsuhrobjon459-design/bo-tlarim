@@ -280,8 +280,6 @@ def test_kassir_yoq_moliyachi_kassani_yuritadi():
     _call("PUT", f"/api/schools/members/{teacher}/position", headers, 422, position="cashier")
     accountant = _position(teacher, "accountant")
     payment = _pay(accountant, group, student, 300_000)["payment"]["id"]
-    desk = _call("GET", "/api/schools/finance/desk", accountant)
-    assert desk["total"] == 300_000 and desk["items"][0]["student_name"] == "Aliyev Vali"
     _call("POST", "/api/schools/finance/shifts/open", accountant, counted=0)
     assert _card(accountant, group, student)["can_cancel"] is True
     _call("POST", f"/api/payments/{payment}/cancel", accountant, reason="Xato kiritildi")
