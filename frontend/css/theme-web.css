@@ -1992,19 +1992,6 @@ html.web-mode body:has(.lp) {
   .lp-nav nav .lp-nav-signin {
     border-color: transparent;
   }
-}
-
-/* Tor telefonlar (360 px): logotip ham, ikkala tugma ham bir qatorga sig'sin */
-@media (max-width: 400px) {
-  .lp .lp-brand {
-    font-size: 20px;
-    gap: 8px;
-  }
-
-  .lp .lp-brand img {
-    width: 30px;
-    height: 30px;
-  }
 
   .lp-brand {
     font-size: 22px;
@@ -2043,6 +2030,19 @@ html.web-mode body:has(.lp) {
   .lp-footer-about,
   .lp-footer-contact {
     grid-column: 1 / -1;
+  }
+}
+
+/* Tor telefonlar (360 px): logotip ham, ikkala tugma ham bir qatorga sig'sin */
+@media (max-width: 400px) {
+  .lp .lp-brand {
+    font-size: 20px;
+    gap: 8px;
+  }
+
+  .lp .lp-brand img {
+    width: 30px;
+    height: 30px;
   }
 }
 

@@ -35562,6 +35562,7 @@ function renderWebLogin(errorText = "") {
             <a href="#lp-how">Qanday ishlaydi</a>
             <a href="#lp-pro" data-lp-pro hidden>Chittak Pro</a>
             <button type="button" data-lp-login>Kirish</button>
+            <button type="button" data-lp-login="register">Ro'yxatdan o'tish</button>
           </div>
           <div class="lp-footer-col">
             <h4>Hujjatlar</h4>
@@ -35576,7 +35577,6 @@ function renderWebLogin(errorText = "") {
               @chittakapp
             </a>
             <a href="tel:+998905370738">
-            <button type="button" data-lp-login="register">Ro'yxatdan o'tish</button>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg>
               +998 90 537 07 38
             </a>
@@ -35598,6 +35598,7 @@ function renderWebLogin(errorText = "") {
           <h2 id="web-login-title">Kirish</h2>
           <p class="subtitle" id="web-login-lead"></p>
           <button class="btn" id="web-login-button" type="button">✈️ Telegram orqali kirish</button>
+          <p class="web-login-hint" id="web-login-hint"></p>
           <p class="web-login-status" id="web-login-status">${escapeHtml(errorText)}</p>
           <button class="btn btn-ghost" id="lp-modal-close" type="button">Yopish</button>
         </div>
@@ -35612,26 +35613,11 @@ function renderWebLogin(errorText = "") {
   // Oyna ochiq paytda orqadagi sahifa klaviaturaga berk; yopilganda fokus bosilgan tugmaga qaytadi
   const behind = [...modal.parentElement.children].filter((element) => element !== modal);
   let opener = null;
-          <p class="web-login-hint" id="web-login-hint"></p>
   const closeModal = () => {
     modal.classList.remove("is-open");
     behind.forEach((element) => (element.inert = false));
     opener?.focus({ preventScroll: true });
   };
-  const openModal = (button) => {
-    opener = button;
-    modal.classList.add("is-open");
-    behind.forEach((element) => (element.inert = true));
-    modal.querySelector("button, a, input")?.focus({ preventScroll: true });
-  };
-  // Bitta tinglovchi: keyin chiziladigan «Chittak Pro» bo'limidagi tugmalar ham ishlaydi
-  modal.parentElement.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-lp-login]");
-    if (button) openModal(button);
-  });
-  if (errorText) openModal(null);
-  document.addEventListener("keydown", function onKey(event) {
-    if (!modal.isConnected) return document.removeEventListener("keydown", onKey);
   // Ro'yxatdan o'tish alohida emas: Telegram orqali birinchi kirishda akkaunt o'zi ochiladi
   // (confirm_app_login → remember_bot_user). Shuning uchun oyna bitta, faqat yozuvlari bosilgan tugmaga qarab almashadi
   // Kod kiritish bosqichida karta ichi almashgan bo'ladi (startWebLogin) — unda yozuvlarga tegilmaydi
@@ -35647,9 +35633,23 @@ function renderWebLogin(errorText = "") {
       : "Akkauntingiz yo'qmi? Birinchi kirishda u o'zi ochiladi.";
   };
   setModalMode(false);
+  const openModal = (button) => {
+    opener = button;
+    setModalMode(button?.dataset.lpLogin === "register");
+    modal.classList.add("is-open");
+    behind.forEach((element) => (element.inert = true));
+    modal.querySelector("button, a, input")?.focus({ preventScroll: true });
+  };
+  // Bitta tinglovchi: keyin chiziladigan «Chittak Pro» bo'limidagi tugmalar ham ishlaydi
+  modal.parentElement.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-lp-login]");
+    if (button) openModal(button);
+  });
+  if (errorText) openModal(null);
+  document.addEventListener("keydown", function onKey(event) {
+    if (!modal.isConnected) return document.removeEventListener("keydown", onKey);
     if (event.key === "Escape" && modal.classList.contains("is-open")) closeModal();
   });
-    setModalMode(button?.dataset.lpLogin === "register");
   document.querySelectorAll("[data-pupil-login]").forEach((button) => button.addEventListener("click", guarded(renderPupilEntry)));
   document.getElementById("lp-modal-close").addEventListener("click", closeModal);
   modal.addEventListener("click", (event) => {
