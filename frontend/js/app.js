@@ -26254,22 +26254,60 @@ async function openProOffer(reason = "essay") {
   const info = await api("/api/teacher/balance").catch(() => null);
   if (info?.subscription_active) return;
   const plans = info?.subscription_plans || [];
-  const cheapest = plans.length ? Math.min(...plans.map((plan) => Math.round(plan.price / plan.months))) : 0;
+  // Oyiga eng arzon tushadigan tarif: narx va necha oylik ekani yonma-yon ko'rsatiladi
+  const best = plans.reduce(
+    (acc, plan) => {
+      const perMonth = Math.round(plan.price / plan.months);
+      return !acc || perMonth < acc.perMonth ? { perMonth, months: plan.months } : acc;
+    },
+    null
+  );
   const texts = {
-    essay: ["🤖 AI esse tekshiruvi — Pro'da", "AI esseni o'qib, ballni o'zi qo'yadi va qisqa izoh yozadi. Har birini tekshirib chiqish shart emas."],
-    "task-ai": ["✨ AI tavsiyasi — Pro'da", "AI javobni o'qib, taxminiy ball va izoh beradi — «qo'yish» bilan bir bosishda."],
-    badge: ["⭐ O'quvchilar sizni Pro belgisi bilan ko'radi", "Pro belgisi testingiz sahifasida chiqadi: o'quvchi va ota-onalarda ishonch uyg'otadi."],
+    essay: ["AI esse tekshiruvi — Pro'da", "AI esseni o'qib, ballni o'zi qo'yadi va qisqa izoh yozadi. Har birini tekshirib chiqish shart emas."],
+    "task-ai": ["AI tavsiyasi — Pro'da", "AI javobni o'qib, taxminiy ball va izoh beradi — «qo'yish» bilan bir bosishda."],
+    badge: ["O'quvchilar sizni Pro belgisi bilan ko'radi", "Pro belgisi testingiz sahifasida chiqadi: o'quvchi va ota-onalarda ishonch uyg'otadi."],
   };
   const [title, text] = texts[reason] || texts.essay;
+  const essayPrice = info?.pro_essay_price || 500;
+  const freeAi = info?.pro_ai?.limit || 0;
+  const perks = [
+    ["list-checks", "Cheksiz tekshiruv", "Natijalar uchun token yechilmaydi"],
+    [
+      "sparkle",
+      "Claude AI tekshiruvi",
+      freeAi
+        ? `Esse va yozma topshiriq: oyiga ${freeAi} ta bepul, keyin har biri ${formatNumber(essayPrice)} so'm`
+        : `Esse va yozma topshiriq: har biri ${formatNumber(essayPrice)} so'm`,
+    ],
+    ["medal", "Pro belgisi", "O'quvchilar uni testingiz sahifasida ko'radi"],
+  ];
   const { sheet, close } = openSheet(`
     <div class="pro-offer">
+      <span class="pro-offer-eyebrow">${phIcon("crown")} Chittak Pro</span>
       <h3>${title}</h3>
-      <p class="subtitle">${text}</p>
-      ${proPerksHtml(info)}
+      <p class="pro-offer-lead">${text}</p>
+      <ul class="pro-offer-perks">
+        ${perks
+          .map(
+            ([icon, name, note]) => `
+          <li>
+            <span class="pro-offer-ico">${phIcon(icon)}</span>
+            <span><b>${name}</b><small>${note}</small></span>
+          </li>`
+          )
+          .join("")}
+      </ul>
       ${
-        plans.length
-          ? `<button class="btn" type="button" id="pro-offer-buy">⭐ Pro olish · oyiga ${formatNumber(cheapest)} so'mdan</button>`
-          : `<p class="subtitle">Chittak Pro hozircha sotilmayapti.</p>`
+        best
+          ? `<div class="pro-offer-deal">
+               <div class="pro-offer-price">
+                 <span>Narxi</span>
+                 <b>${formatNumber(best.perMonth)} so'm<small> / oy</small></b>
+                 ${best.months > 1 ? `<em>${best.months} oylik tarifda</em>` : ""}
+               </div>
+               <button class="btn" type="button" id="pro-offer-buy">Pro olish</button>
+             </div>`
+          : `<p class="pro-offer-lead">Chittak Pro hozircha sotilmayapti.</p>`
       }
       <button class="btn btn-ghost" type="button" data-sheet-close>Hozir emas</button>
     </div>`);

@@ -13234,7 +13234,114 @@ button.hero-chip.is-pro {
 .pro-offer .btn + .btn {
   margin-top: 8px;
 }
-
+/* Pro taklif oynasi: brend ranglari — to'q ko'k karta (narx + tugma), laym urg'u, och yashil ikonkalar */
+.pro-offer-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 5px 10px 5px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-lime, #a8f063);
+  background: var(--b-ink, #0b1f2a);
+}
+.pro-offer-eyebrow .ph { width: 15px; height: 15px; }
+.pro-offer h3 {
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.pro-offer-lead {
+  margin: 0 0 16px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+.pro-offer-perks {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.pro-offer-perks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 0;
+}
+.pro-offer-perks li + li { border-top: 1px solid var(--color-border); }
+.pro-offer-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--b-soft, #eaf7ee);
+  color: var(--b-text-green, #0a7d3a);
+}
+.pro-offer-ico .ph { width: 19px; height: 19px; }
+.pro-offer-perks b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--color-text);
+}
+.pro-offer-perks small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+.pro-offer-deal {
+  padding: 16px;
+  border-radius: 18px;
+  color: #fff;
+  background: var(--b-dark, #0b1f2a);
+}
+.pro-offer-price {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  row-gap: 2px;
+  margin-bottom: 14px;
+}
+.pro-offer-price > span {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.pro-offer-price b {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+.pro-offer-price b small {
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.7);
+}
+.pro-offer-price em {
+  grid-column: 2;
+  text-align: right;
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--b-lime, #a8f063);
+}
+html:root:root.ds .pro-offer-deal .btn,
+html:root .pro-offer-deal .btn {
+  width: 100%;
+  color: var(--b-ink, #0b1f2a);
+  background: var(--b-lime, #a8f063);
+  border-color: transparent;
+}
+html:root:root .pro-offer-deal .btn:hover { filter: brightness(1.05); }
+.pro-offer-deal + .btn { margin-top: 10px; }
 /* «Natijalarim» kartasi: faqat natijalar grafigi (rang kartadan olinadi — to'q ham, laym ham mos) */
 .pupil-chart {
   gap: 12px;
