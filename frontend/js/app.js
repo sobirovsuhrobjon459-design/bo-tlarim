@@ -3788,8 +3788,9 @@ function parseLeaderHome(value) {
   return id ? { kind, id: Number(id) } : null;
 }
 
+// Rejim oynasida muassasasi alohida qator bo'lib chiqadiganlar: ega, direktor, zam direktor va moliyachi
 function isLeaderPlace(kind, role, position) {
-  return kind !== "club" && (role === "owner" || ["director", "deputy"].includes(position));
+  return kind !== "club" && (role === "owner" || ["director", "deputy", "accountant"].includes(position));
 }
 
 function setPupilMode(toPupil) {
@@ -3886,7 +3887,9 @@ function modeSwitcherListHtml(name, photoUrl) {
         <span class="mode-item-avatar"><span class="mode-item-place">${leaderPlaceIcon(item.kind)}</span></span>
         <span class="mode-item-text">
           <b>${escapeHtml(item.name)}${item.verified ? VERIFIED_BADGE : ""}</b>
-          <span><i>${item.role === "owner" ? `${item.kind === "course" ? "Markaz" : "Maktab"} admini` : POSITION_TITLES[item.position]}</i> · davomat, to'lovlar</span>
+          <span><i>${item.role === "owner" ? `${item.kind === "course" ? "Markaz" : "Maktab"} admini` : POSITION_TITLES[item.position]}</i> · ${
+            item.role !== "owner" && item.position === "accountant" ? "to'lovlar, moliya" : "davomat, to'lovlar"
+          }</span>
         </span>
         ${mark(leaderHome?.id === item.school_id)}
       </button>`;
