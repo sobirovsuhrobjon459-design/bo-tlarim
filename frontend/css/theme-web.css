@@ -3160,7 +3160,7 @@ html:root:root.ds :is(.hero-card, .admin-hero) {
   box-shadow: none;
 }
 
-html:root:root.ds :is(.hero-card, .admin-hero) :is(b, .results-hero-value, .school-hero-value, .admin-hero-value) {
+html:root:root.ds :is(.hero-card, .admin-hero) :is(b, .results-hero-value, .school-hero-value, .admin-hero-value):not(:where(.school-hero-stats, .school-hero-stats *)) {
   font-family: var(--font-main);
   font-variant-numeric: tabular-nums;
 }
@@ -3172,13 +3172,21 @@ html:root:root.ds :is(.results-hero-value, .school-hero-value, .admin-hero-value
   letter-spacing: -0.03em;
 }
 
+/* Maktab kartasi: to'q sirt, burchagida yashil tovlanish */
+html:root:root.ds .hero-card.school-hero {
+  background:
+    radial-gradient(110% 95% at 100% 0%, rgba(0, 200, 83, 0.24), rgba(0, 200, 83, 0) 58%),
+    var(--cm-ink);
+}
+
 html:root:root.ds .school-hero-label {
   color: #b7c6cd;
   font-size: 13px;
   font-weight: 500;
 }
 
-html:root:root.ds :is(.hero-stats, .admin-hero-stats) {
+/* Maktab kartasidagi uchta ramka (.school-hero-stats) bu qoidalardan tashqarida: ko'rinishi theme-chittak.css da */
+html:root:root.ds :is(.hero-stats, .admin-hero-stats):not(:where(.school-hero-stats, .school-hero-stats *)) {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 28px;
@@ -3187,7 +3195,7 @@ html:root:root.ds :is(.hero-stats, .admin-hero-stats) {
   border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
 
-html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) {
+html:root:root.ds :is(.hero-stat, .admin-hero-stats > *):not(:where(.school-hero-stats, .school-hero-stats *)) {
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
@@ -3201,17 +3209,17 @@ html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) {
   text-align: left;
 }
 
-html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) b {
+html:root:root.ds :is(.hero-stat, .admin-hero-stats > *):not(:where(.school-hero-stats, .school-hero-stats *)) b {
   color: #ffffff;
   font-size: 19px;
   font-weight: 800;
 }
 
-html:root:root.ds .hero-stat.is-warn b {
+html:root:root.ds .hero-stat.is-warn:not(:where(.school-hero-stats, .school-hero-stats *)) b {
   color: #ffb3a9;
 }
 
-html:root:root.ds :is(.hero-stat, .admin-hero-stats > *) small {
+html:root:root.ds :is(.hero-stat, .admin-hero-stats > *):not(:where(.school-hero-stats, .school-hero-stats *)) small {
   color: #b7c6cd;
   font-size: 13px;
   font-weight: 500;
