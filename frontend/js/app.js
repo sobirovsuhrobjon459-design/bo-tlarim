@@ -2100,7 +2100,8 @@ async function renderStreakPage() {
 }
 
 // "Mening maktabim": har bir muassasa — nomi, lavozimi, sinflari (rahbarga) va kuratorlik sinfi
-function homePlacesHtml(data) {
+// label — sarlavhani almashtirish uchun; listClass — ro'yxatga qo'shimcha klass (masalan «Ta'lim muassasalari» sahifasida)
+function homePlacesHtml(data, label = "", listClass = "") {
   const places = data?.places || [];
   if (!places.length) return "";
   const titles = { school: "Mening maktabim", course: "Mening o'quv markazim", club: "Repetitor kabinetim" };
@@ -2122,8 +2123,8 @@ function homePlacesHtml(data) {
       missing ? `Davomat olinmagan: ${missing} ta ${terms.group}` : ""
     );
   });
-  const label = places.length > 1 ? "Mening muassasalarim" : titles[places[0].kind] || titles.school;
-  return `<p class="section-label">${label}</p><div class="home-list">${cards.join("")}</div>`;
+  const title = label || (places.length > 1 ? "Mening muassasalarim" : titles[places[0].kind] || titles.school);
+  return `<p class="section-label">${title}</p><div class="home-list${listClass ? ` ${listClass}` : ""}">${cards.join("")}</div>`;
 }
 
 // O'quvchi sifatida kirilgan maktablar (kabinet seanslari shu qurilmada eslangan) — faqat o'quvchi ko'rinishida.
@@ -4220,6 +4221,10 @@ function renderHome(userName, backendOk) {
   O'qituvchi va O'quvchi bo'limlari — bosh menyuda alohida tugma ("Test markazi" papkasi olib tashlangan).
   Bo'limlar ichidagi "←" tugmalari o'z papkasiga qaytaradi (bosh sahifaga emas).
 */
+function folderPlacesHtml() {
+  return homePlacesHtml(homeData, "Sizning ta'lim muassasalaringiz", "is-mine");
+}
+
 function renderSchoolFolder() {
   // Bo'limlar ro'yxati — yangisini qo'shish uchun shu yerga bitta qator yetadi
   // Oxirgi ustun — bo'lim ochilganda nima bo'lishi (hozircha tayyorlari kam)
@@ -4239,12 +4244,37 @@ function renderSchoolFolder() {
       <h2 style="margin:0;flex:1">Ta'lim muassasalari</h2>
     </div>
     ${choosingRole ? `<div class="ts-note"><span>ℹ️</span><span>Bu bo'lim muassasa rahbarlari uchun. O'qituvchi yoki o'quvchi bo'lsangiz, ortga qaytib, o'z rolingizni tanlang.</span></div>` : ""}
-    <p class="subtitle fade-up">Bo'limni tanlang</p>
+    <div id="folder-places">${folderPlacesHtml()}</div>
+    ${homeData?.places?.length ? `<p class="section-label" id="folder-sections-label">Yangi ochish yoki qo'shilish</p>` : `<p class="subtitle fade-up" id="folder-sections-label">Bo'limni tanlang</p>`}
 
     ${sections.map(([action, icon, title, description]) => roleCard(action, icon, title, description)).join("")}
   `);
 
   document.querySelector('[data-action="home"]').addEventListener("click", loadHome);
+  // Tezkor kirish: a'zo bo'lgan muassasalari tepada (bosh sahifadagi kartalar bilan bir xil).
+  // Ma'lumot hali yo'q bo'lsa — fonda olinadi va keyin chiziladi.
+  document.getElementById("folder-places").addEventListener(
+    "click",
+    guarded(async (event) => {
+      const place = event.target.closest("[data-home-place]");
+      if (place) await enterInstitution(place.dataset.homePlace, Number(place.dataset.homeSchool));
+    })
+  );
+  if (!homeData) {
+    api("/api/home")
+      .then((fresh) => {
+        homeData = fresh;
+        const box = document.getElementById("folder-places");
+        if (!box) return;
+        box.innerHTML = folderPlacesHtml();
+        const label = document.getElementById("folder-sections-label");
+        if (fresh?.places?.length && label) {
+          label.className = "section-label";
+          label.textContent = "Yangi ochish yoki qo'shilish";
+        }
+      })
+      .catch(() => {});
+  }
   sections.forEach(([action, , , , open]) => {
     document.querySelector(`[data-action="${action}"]`).addEventListener("click", guarded(open));
   });

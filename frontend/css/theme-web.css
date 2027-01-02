@@ -4046,3 +4046,8 @@ html:root:root.ds .role-card .card-icon {
     color: #0a7d3a;
   }
 }
+
+/* «Ta'lim muassasalari»: o'z muassasalari ro'yxati yashil ramkada — pastdagi «yangi ochish» bo'limlaridan ajralib tursin */
+html:root:root.ds .home-list.is-mine {
+  border: 1.5px solid #bfe6cc;
+}
