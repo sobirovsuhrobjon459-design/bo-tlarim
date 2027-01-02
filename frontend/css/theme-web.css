@@ -4086,10 +4086,6 @@ html:root:root.ds .shop-revenue #topup-button :is(svg, svg *) {
   color: var(--cm-ink);
 }
 
-html:root:root.ds .account-money-go {
-  color: #0a7d3a;
-}
-
 html:root:root.ds .duel-actions .btn {
   min-height: 48px;
   margin: 0;

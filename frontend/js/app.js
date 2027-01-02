@@ -34595,49 +34595,60 @@ async function renderAccount() {
   // Balans — bitta umumiy hisob, hamma uchun ko'rinadi (o'quvchi uni pullik test va AI ustozga ishlatadi).
   // Moliya havolasi, tokenlar va obuna — faqat o'qituvchi rejimida.
   const teacherMode = account.is_teacher && !pupilMode;
-  const balanceHtml = `<p class="section-label" style="margin-top:20px">Balans</p>
-       <div class="account-balance">
-         ${
-           teacherMode
-             ? `<button class="account-stat account-money" type="button" id="account-open-finance">
-                  <small>Hisobdagi pul</small>
-                  <b>${formatNumber(account.balance || 0)} so'm</b>
-                  <span class="account-money-go">Moliya ›</span>
-                </button>
-                <div class="account-stat">
-                  <small>Tokenlar</small>
-                  <b>${formatNumber(account.credits)} ta</b>
-                </div>
-                <div class="account-stat${account.subscription_active ? " is-active" : ""}">
-                  <small>Oylik obuna</small>
-                  <b>${account.subscription_active ? `${subscriptionUntilText(account.subscription_until)} gacha` : "Yo'q"}</b>
-                </div>`
-             : `<div class="account-stat account-money">
-                  <small>Hisobdagi pul</small>
-                  <b>${formatNumber(account.balance || 0)} so'm</b>
-                  <span class="subtitle" style="font-size:12px">Pullik testlar va AI ustoz shundan to'lanadi</span>
-                </div>`
-         }
-       </div>
-       ${teacherMode ? "" : `<button class="btn btn-ghost" type="button" id="account-topup" style="margin:10px 0 0">＋ Hisobni to'ldirish</button>`}
-       ${
-         teacherMode
-           ? `<div class="account-buy">
-                <button class="btn btn-ghost" type="button" data-buy="tokens" style="margin:0">🎫 Token sotib olish</button>
-                <button class="btn btn-ghost" type="button" data-buy="subscription" style="margin:0">⭐ Obuna olish</button>
-              </div>`
-           : ""
-       }`;
+  const subActive = account.subscription_active;
 
-  // Profilni almashtirish (o'quvchi ↔ o'qituvchi) — profil kartasining darhol ostida
-  const switchButton = (id, label, icon = "🔄") =>
-    `<button class="btn btn-ghost" type="button" id="${id}" style="margin:10px 0 0">${icon} ${label}</button>`;
-  // Hali o'qituvchi bo'lmagan: ro'yxatdan o'tish oqimi ochiladi (enterTeacherArea)
-  const switchHtml = !account.is_teacher
-    ? switchButton("account-become-teacher", "O'qituvchi sifatida ro'yxatdan o'tish", "🧑‍🏫")
+  // Bosh karta (sahifadagi yagona to'q karta): kim, hisobdagi pul, o'qituvchiga tokenlar va obuna, asosiy amallar
+  const heroStats = teacherMode
+    ? `<div class="acc-hero-stats">
+         <div><small>Tokenlar</small><b>${formatNumber(account.credits)} <em>ta</em></b></div>
+         <div class="${subActive ? "is-on" : ""}"><small>Oylik obuna</small>
+           <b>${subActive ? `${subscriptionUntilText(account.subscription_until)} gacha` : "Yo'q"}</b></div>
+       </div>`
+    : "";
+  const heroActions = teacherMode
+    ? `<button class="acc-hero-btn is-main" type="button" data-buy="tokens">${phIcon("ticket")}Token sotib olish</button>
+       <button class="acc-hero-btn" type="button" data-buy="subscription">${phIcon("star")}Obuna olish</button>
+       <button class="acc-hero-btn" type="button" id="account-open-finance">${phIcon("wallet")}Moliya</button>`
+    : `<button class="acc-hero-btn is-main" type="button" id="account-topup">${phIcon("plus")}Hisobni to'ldirish</button>`;
+  const heroHtml = `
+    <section class="acc-hero">
+      <div class="acc-hero-id">
+        ${memberAvatarHtml({ name: account.full_name, photo_url: account.photo_url || telegram?.initDataUnsafe?.user?.photo_url }, 60)}
+        <div class="acc-hero-name">
+          <b>${escapeHtml(account.full_name || "—")}</b>
+          <small>${account.username ? `@${escapeHtml(account.username)} · ` : ""}ID ${account.tg_id}</small>
+          <span class="acc-hero-role">${teacherMode ? "O'qituvchi" : "O'quvchi"} rejimi</span>
+        </div>
+      </div>
+      <div class="acc-hero-money">
+        <small>Hisobdagi pul</small>
+        <b>${formatNumber(account.balance || 0)} <em>so'm</em></b>
+        ${teacherMode ? "" : `<p>Pullik testlar va AI ustoz shundan to'lanadi</p>`}
+      </div>
+      ${heroStats}
+      <div class="acc-hero-actions">${heroActions}</div>
+    </section>`;
+
+  // Sozlamalar ro'yxati: rejimni almashtirish, tanishtiruv, chiqish, hisobni o'chirish
+  const menuRow = (id, icon, title, note, tone = "") =>
+    `<button class="acc-menu-row${tone ? ` is-${tone}` : ""}" type="button" id="${id}">
+       <span class="acc-menu-icon">${phIcon(icon)}</span>
+       <span class="acc-menu-text"><b>${title}</b>${note ? `<small>${note}</small>` : ""}</span>
+       ${phIcon("caret-right", "acc-menu-go")}
+     </button>`;
+  // Profilni almashtirish (o'quvchi ↔ o'qituvchi). Hali o'qituvchi bo'lmagan: ro'yxatdan o'tish oqimi (enterTeacherArea)
+  const switchRow = !account.is_teacher
+    ? menuRow("account-become-teacher", "chalkboard-teacher", "O'qituvchi sifatida ro'yxatdan o'tish", "Test tuzish, titul tekshirish", "accent")
     : pupilMode
-      ? switchButton("account-mode-teacher", "O'qituvchi bo'limiga o'tish")
-      : switchButton("account-become-student", "O'quvchi bo'limiga o'tish");
+      ? menuRow("account-mode-teacher", "arrows-clockwise", "O'qituvchi bo'limiga o'tish", "Testlar, natijalar, Moliya", "accent")
+      : menuRow("account-become-student", "arrows-clockwise", "O'quvchi bo'limiga o'tish", "Test ishlash, natijalarim", "accent");
+  const menuHtml = `
+    <div class="acc-menu">
+      ${switchRow}
+      ${menuRow("account-guides", "play-circle", "Tanishtiruvni qayta ko'rish", "Har bo'limda qisqa ko'rsatma")}
+      ${NEEDS_LOGIN && appSession ? menuRow("account-logout", "sign-out", "Akkauntdan chiqish", "Shu qurilmada") : ""}
+      ${menuRow("account-delete", "trash", "Hisobni o'chirish", "Butunlay, qaytarib bo'lmaydi", "danger")}
+    </div>`;
 
   const telegramRow = account.via_telegram
     ? `<div class="device-row">
@@ -34665,36 +34676,26 @@ async function renderAccount() {
       <h2 style="margin:0;flex:1">Akkaunt</h2>
     </div>
 
-    <div class="card account-card" style="cursor:default">
-      ${memberAvatarHtml({ name: account.full_name, photo_url: account.photo_url || telegram?.initDataUnsafe?.user?.photo_url }, 56)}
-      <div class="card-body">
-        <h3 style="margin:0">${escapeHtml(account.full_name || "—")}</h3>
-        <p class="subtitle" style="margin:4px 0 0">${account.username ? `@${escapeHtml(account.username)} · ` : ""}Telegram ID ${account.tg_id}</p>
+    <div class="acc-layout">
+      <div class="acc-col">
+        ${heroHtml}
+        <div class="acc-block-head">
+          <p class="section-label">Faol qurilmalar</p>
+          <small>${account.sessions.length + (telegramRow ? 1 : 0)} ta</small>
+        </div>
+        <div class="panel device-list">
+          ${telegramRow}${sessionRows || (telegramRow ? "" : `<p class="subtitle" style="margin:0">Faol qurilma yo'q</p>`)}
+        </div>
+        <div class="acc-devices-foot">
+          <small>${account.idle_days} kun ishlatilmagan qurilmadan avtomatik chiqiladi.</small>
+          ${others ? `<button class="link-button" type="button" id="revoke-other-sessions">Boshqa ${others} ta qurilmadan chiqish</button>` : ""}
+        </div>
+      </div>
+      <div class="acc-col">
+        <p class="section-label acc-side-label">Sozlamalar</p>
+        ${menuHtml}
       </div>
     </div>
-
-    ${switchHtml}
-
-    ${balanceHtml}
-
-    <p class="section-label" style="margin-top:20px">Faol qurilmalar</p>
-    <div class="panel device-list">
-      ${telegramRow}${sessionRows || (telegramRow ? "" : `<p class="subtitle" style="margin:0">Faol qurilma yo'q</p>`)}
-    </div>
-    ${
-      others
-        ? `<button class="btn btn-ghost" type="button" id="revoke-other-sessions" style="margin-top:10px">🚪 Boshqa barcha qurilmalardan chiqish</button>`
-        : ""
-    }
-    <p class="subtitle" style="margin:8px 4px 0;font-size:13px">${account.idle_days} kun ishlatilmagan qurilmadan avtomatik chiqiladi.</p>
-
-    ${
-      NEEDS_LOGIN && appSession
-        ? `<button class="btn btn-danger" type="button" id="account-logout" style="margin-top:22px">🚪 Akkauntdan chiqish</button>`
-        : ""
-    }
-    <button class="btn btn-ghost" type="button" id="account-guides" style="margin-top:22px">🧑‍🏫 Tanishtiruvni qayta ko'rish</button>
-    <button class="btn btn-ghost" type="button" id="account-delete" style="margin-top:12px;color:#c0392b">🗑 Hisobni o'chirish</button>
   `);
 
   // Barcha bo'limlar tanishtiruvi qaytadan yoqiladi — bosh sahifadan boshlanadi
