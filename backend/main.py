@@ -624,6 +624,16 @@ def _upgrade_sheet_versions() -> None:
 _upgrade_sheet_versions()
 
 
+def _merge_cashiers_into_accountants() -> None:
+    """Kassir lavozimi olib tashlandi: uning ishini moliyachi qiladi — eski kassirlar moliyachi bo'ladi."""
+    with engine.begin() as connection:
+        if "school_members" in inspect(engine).get_table_names():
+            connection.execute(text("UPDATE school_members SET position = 'accountant' WHERE position = 'cashier'"))
+
+
+_merge_cashiers_into_accountants()
+
+
 def _clear_unassigned_student_codes() -> None:
     """ID oralig'i belgilanmagan sinflarda ID bo'lmaydi (ilgari avtomatik berilganlari olinadi)."""
     with engine.begin() as connection:
@@ -16243,7 +16253,6 @@ def _school_view(db: Session, member: SchoolMember, user: User) -> dict:
             select(SchoolClass.id).where(SchoolClass.school_id == school.id, SchoolClass.deleted_at.is_(None),
                                          SchoolClass.curator_user_id == user.id).limit(1)) else None,
         "can_see_all_payments": _sees_all_finance(member),
-        "can_cash_desk": member.position == "cashier" and member.role != "owner",
         "can_payroll": member.position == "hr" and member.role != "owner",
         "fee_due_day": school.fee_due_day,
         # Yotoqxona: rahbariyat va tarbiyachilar ochadi (faqat maktabda)
@@ -17441,9 +17450,9 @@ def _school_class(db: Session, user: User, class_id: int) -> tuple[SchoolClass, 
 
 
 POSITION_LABELS = {"director": "Direktor", "deputy": "Zam direktor"}  # rahbariyat
-# Rahbariyatga kirmaydigan lavozimlar — faqat o'z sohasi: moliyachi — to'lovlar, kassir — to'lov qabul
-# qilish va kassa, kadrlar — ish haqi, komendant — yotoqxona
-STAFF_POSITION_LABELS = {"accountant": "Moliyachi", "cashier": "Kassir", "hr": "Kadrlar", "commandant": "Komendant"}
+# Rahbariyatga kirmaydigan lavozimlar — faqat o'z sohasi: moliyachi — to'lovlar, to'lov qabul qilish va kassa,
+# kadrlar — ish haqi, komendant — yotoqxona. Kassir alohida lavozim emas: uning ishi moliyachida
+STAFF_POSITION_LABELS = {"accountant": "Moliyachi", "hr": "Kadrlar", "commandant": "Komendant"}
 ALL_POSITION_LABELS = {**POSITION_LABELS, **STAFF_POSITION_LABELS}
 
 
@@ -17489,14 +17498,8 @@ def _can_manage_class(school_class: SchoolClass, member: SchoolMember) -> bool:
 
 
 def _can_see_payments(school_class: SchoolClass, member: SchoolMember) -> bool:
-    """Moliyaviy ma'lumotlar (to'lov, qarz, narx): rahbariyat va moliyachi — hamma sinf, kurator — faqat o'z sinfi.
-    Kassir ham hamma sinfdan to'lov oladi, lekin bekor qilish, chegirma va muzlatishga ruxsati yo'q (_no_cashier)."""
-    return _sees_all_finance(member) or member.position == "cashier" or school_class.curator_user_id == member.user_id
-
-
-def _no_cashier(member: SchoolMember) -> None:
-    if member.position == "cashier" and member.role != "owner":
-        raise HTTPException(status_code=403, detail="Kassir faqat to'lov qabul qiladi. Buni moliyachi yoki direktor qiladi")
+    """Moliyaviy ma'lumotlar (to'lov, qarz, narx): rahbariyat va moliyachi — hamma sinf, kurator — faqat o'z sinfi."""
+    return _sees_all_finance(member) or school_class.curator_user_id == member.user_id
 
 
 def _require_director(member: SchoolMember) -> None:
@@ -21495,8 +21498,8 @@ def delete_finance_file(file_id: int, user: User = Depends(get_current_user), db
 
 def _desk_member(db: Session, user: User) -> SchoolMember:
     member = _require_school_member(db, user)
-    if not (_can_set_fees(member) or member.position == "cashier"):
-        raise HTTPException(status_code=403, detail="Kassani admin, direktor, moliyachi yoki kassir yuritadi")
+    if not _can_set_fees(member):
+        raise HTTPException(status_code=403, detail="Kassani admin, direktor yoki moliyachi yuritadi")
     return member
 
 
@@ -21547,13 +21550,13 @@ def _count_cash(db: Session, member: SchoolMember, user: User, counted: int) -> 
 @app.get("/api/schools/finance/shifts")
 def cash_shifts(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     member = _require_school_member(db, user)
-    if not (_sees_all_finance(member) or member.position == "cashier"):
-        raise HTTPException(status_code=403, detail="Kassani admin, direktor, moliyachi yoki kassir ko'radi")
+    if not _sees_all_finance(member):
+        raise HTTPException(status_code=403, detail="Kassani admin, direktor yoki moliyachi ko'radi")
     rows = db.scalars(select(CashShift).where(CashShift.school_id == member.school_id, CashShift.closed_at.is_not(None))
                       .order_by(CashShift.id.desc()).limit(30)).all()
     current = _open_shift(db, member.school_id)
     return {"open": _cash_shift_view(db, current) if current else None, "items": [_cash_shift_view(db, row) for row in rows],
-            "cash": _cash_amount(db, member.school_id), "can_edit": _can_set_fees(member) or member.position == "cashier"}
+            "cash": _cash_amount(db, member.school_id), "can_edit": _can_set_fees(member)}
 
 
 @app.post("/api/schools/finance/shifts/open")
@@ -22607,7 +22610,6 @@ def freeze_student(class_id: int, student_id: int, body: FreezeIn, user: User = 
                    db: Session = Depends(get_db)):
     """O'quvchini muzlatish: shu oylarga qarz yozilmaydi. To'langan oyni muzlatib bo'lmaydi; ko'pi bilan 6 oy."""
     _, member, _, student = _payments_student(db, user, class_id, student_id)
-    _no_cashier(member)
     if body.to_month < body.from_month:
         raise HTTPException(status_code=422, detail="Oxirgi oy boshlanish oyidan oldin bo'lmasin")
     months, month = [], body.from_month
@@ -22636,7 +22638,6 @@ def freeze_student(class_id: int, student_id: int, body: FreezeIn, user: User = 
 def unfreeze_student(class_id: int, student_id: int, freeze_id: int, user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
     _, member, _, student = _payments_student(db, user, class_id, student_id)
-    _no_cashier(member)
     freeze = db.get(StudentFreeze, freeze_id)
     if not freeze or freeze.student_id != student.id or freeze.cancelled_at is not None:
         raise HTTPException(status_code=404, detail="Muzlatish topilmadi")
@@ -22725,7 +22726,7 @@ def student_payments(class_id: int, student_id: int, user: User = Depends(get_cu
         "total_debt": total_debt, "overdue": overdue, "overpaid": overpaid, "advance": advance, "state": state,
         "paid_total": sum(paid.values()), "code": student.student_code, "phone": student.phone or "",
         "contracts": contracts, "contract": next((row for row in contracts if row["from_month"] <= _current_month() <= row["to_month"]), None),
-        "reminders": reminders, "can_cancel": member.position != "cashier" or member.role == "owner",
+        "reminders": reminders, "can_cancel": True,
         "payments": _with_files(db, "payment", _with_refunds(db, [_payment_view(db, payment) for payment in payments])),
         "telegram": _student_telegram_roles(db, student),
     }
@@ -22734,7 +22735,6 @@ def student_payments(class_id: int, student_id: int, user: User = Depends(get_cu
 @app.put("/api/classes/{class_id}/students/{student_id}/discount")
 def set_discount(class_id: int, student_id: int, body: DiscountIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _, member, _, student = _payments_student(db, user, class_id, student_id)
-    _no_cashier(member)
     before, student.discount_percent = student.discount_percent or 0, body.percent
     if before != body.percent:
         _audit(db, student.school_class.school_id, user, "discount", f"{student.full_name}: {before}% → {body.percent}%")
@@ -22843,7 +22843,6 @@ def _school_payment(db: Session, user: User, payment_id: int) -> tuple[TuitionPa
 def cancel_payment(payment_id: int, body: PaymentCancelIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Xato kiritilgan to'lovni bekor qilish — o'chirilmaydi, sababi bilan tarixda qoladi."""
     payment, member = _school_payment(db, user, payment_id)
-    _no_cashier(member)
     if payment.cancelled_at is not None:
         raise HTTPException(status_code=409, detail="Bu to'lov allaqachon bekor qilingan")
     _require_open_month(db.get(PrivateSchool, payment.school_id), payment.paid_on)
@@ -23580,7 +23579,7 @@ def school_overview(user: User = Depends(get_current_user), db: Session = Depend
     ]
 
     # Qarzdorlar (joriy oy): rahbariyat — butun maktab, kurator — o'z sinflari
-    payment_classes = real_classes if _sees_all_finance(member) or member.position == "cashier" else real_curated
+    payment_classes = real_classes if _sees_all_finance(member) else real_curated
     debtors = debt_sum = None
     if payment_classes and any(_class_fee(school, item) > 0 for item in payment_classes):
         # class_payments bilan bir xil hisob, lekin butun maktab uchun bitta to'lov va muzlatish so'rovi

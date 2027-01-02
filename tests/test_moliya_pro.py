@@ -1,5 +1,5 @@
 """Muassasa «Moliya»si, kengaytirilgan qism: shartnoma, hisob-faktura, tasdiqlash, hujjat, smena, mukofot-jarima,
-kassir va kadrlar ruxsatlari, ko'rsatkichlar, harakatlar hisoboti va eksport."""
+kadrlar ruxsatlari, kassir o'rniga moliyachi, ko'rsatkichlar, harakatlar hisoboti va eksport."""
 
 import base64
 import io
@@ -272,24 +272,19 @@ def test_mukofot_jarima_va_kadrlar():
     _call("GET", "/api/schools/finance/payroll", _position(teacher, None), 403)
 
 
-def test_kassir_ruxsatlari():
+def test_kassir_yoq_moliyachi_kassani_yuritadi():
+    """Kassir lavozimi olib tashlangan: uning ishini (to'lov qabul qilish, kassa smenasi) moliyachi qiladi."""
     headers, group, teacher = _place()
     _fee(headers, group)
     student = _student(headers, group)
-    cashier = _position(teacher, "cashier")
-    payment = _pay(cashier, group, student, 300_000)["payment"]["id"]
-    desk = _call("GET", "/api/schools/finance/desk", cashier)
+    _call("PUT", f"/api/schools/members/{teacher}/position", headers, 422, position="cashier")
+    accountant = _position(teacher, "accountant")
+    payment = _pay(accountant, group, student, 300_000)["payment"]["id"]
+    desk = _call("GET", "/api/schools/finance/desk", accountant)
     assert desk["total"] == 300_000 and desk["items"][0]["student_name"] == "Aliyev Vali"
-    _call("POST", "/api/schools/finance/shifts/open", cashier, counted=0)
-    url = f"/api/classes/{group['id']}/students/{student}"
-    assert _card(cashier, group, student)["can_cancel"] is False
-    _call("POST", f"/api/payments/{payment}/cancel", cashier, 403, reason="Xato kiritildi")
-    _call("PUT", f"{url}/discount", cashier, 403, percent=50)
-    _call("POST", f"{url}/waive", cashier, 403, month=NOW, reason="Kechirildi")
-    _call("POST", f"{url}/contracts", cashier, 403, amount=1, from_month=NOW, to_month=NOW)
-    _call("POST", f"/api/payments/{payment}/refund", cashier, 403, amount=1, happened_on=TODAY)
-    for path in ("finance", "finance/overview", "finance/payroll", "finance/debtors", "finance/contracts", "finance/operations?from=2026-01-01&to=2026-01-02"):
-        assert client.get(f"/api/schools/{path}", headers=cashier).status_code == 403, path
+    _call("POST", "/api/schools/finance/shifts/open", accountant, counted=0)
+    assert _card(accountant, group, student)["can_cancel"] is True
+    _call("POST", f"/api/payments/{payment}/cancel", accountant, reason="Xato kiritildi")
 
 
 def test_korsatkichlar_va_prognoz():

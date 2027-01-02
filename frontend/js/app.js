@@ -10218,7 +10218,6 @@ const POSITION_BADGES = {
   director: `<span class="badge badge-blue">🎓 Direktor</span>`,
   deputy: `<span class="badge badge-blue">🎖 Zam direktor</span>`,
   accountant: `<span class="badge badge-blue">💰 Moliyachi</span>`,
-  cashier: `<span class="badge badge-blue">💵 Kassir</span>`,
   hr: `<span class="badge badge-blue">🗂 Kadrlar</span>`,
   commandant: `<span class="badge badge-blue">🏠 Komendant</span>`,
 };
@@ -10412,7 +10411,6 @@ function schoolNavItems(school) {
     school.dorm && ["dorm", "house", "Yotoqxona"],
     isCenterBoard(school) && ["leads", "target", "Lidlar"],
     school.can_see_all_payments && ["finance", "chart", "Moliya"],
-    school.can_cash_desk && ["cash-desk", "cash", "Kassa"],
     school.can_payroll && ["payroll", "cash", "Ish haqi"],
     isLeader(school) && !solo && ["branches", "layers", "Filiallar"],
     !solo && ["teachers", "users", "Xodimlar"],
@@ -10581,7 +10579,6 @@ function renderMySchool(school, { refresh = true } = {}) {
           ? schoolMenuItem("leads", svgIcon("target"), "Lidlar", isTutor() ? "Yangi o'quvchilar va sinov darsi" : "Yangi mijozlar va sinov darsi", "wide")
             + schoolMenuItem("finance", svgIcon("chart"), "Moliya", isSoloTutor(school) ? "Kirim, xarajat va sof foyda" : "Kirim, ish haqi, xarajat va foyda", "wide")
           : school.can_see_all_payments ? schoolMenuItem("finance", svgIcon("chart"), "Moliya", "Kirim, ish haqi, xarajat va foyda", "wide") : ""}
-        ${school.can_cash_desk ? schoolMenuItem("cash-desk", svgIcon("cash"), "Kassa", "To'lov olish va kassa smenasi", "wide") : ""}
         ${school.can_payroll ? schoolMenuItem("payroll", svgIcon("cash"), "Ish haqi", "Maosh, mukofot, jarima va vedomost", "wide") : ""}
         ${isLeader(school) && !isSoloTutor(school) ? schoolMenuItem("branches", svgIcon("layers"), "Filiallar", "Manzillar bo'yicha solishtirish", "wide") : ""}
         ${isSoloTutor(school) ? "" : schoolMenuItem("teachers", svgIcon("users"), "Xodimlar", `${school.members.length} ta xodim`, "wide")}
@@ -11426,7 +11423,7 @@ function openWalletSheet(data, onSaved) {
 
 /* ---------- Moliya menyusi ----------
   Kompyuterda (960px dan keng) chap ustunda turadi, telefonda sarlavhadagi tugma ochadigan «Bo'limlar» sahifasida.
-  Faqat moliyani to'liq ko'radiganlarga chiqadi; kassir va kadrlar o'z sahifasida ishlaydi.
+  Faqat moliyani to'liq ko'radiganlarga chiqadi; kadrlar o'z sahifasida ishlaydi.
 */
 const FIN_WIDE = window.matchMedia("(min-width: 960px)");
 const FIN_ICONS = {
@@ -11689,8 +11686,7 @@ function renderFinanceRoles() {
   const roles = [
     ["owner", "Admin", "Hamma narsa: moliya, rollar, kassa va oylarni yopish"],
     ["director", "Direktor", "Moliyani to'liq ko'radi, katta xarajatlarni tasdiqlaydi"],
-    ["accountant", "Moliyachi", "To'lov, xarajat, narx, ish haqi va hisobotlar"],
-    ["cashier", "Kassir", "Faqat to'lov qabul qiladi, chek beradi va smenani yuritadi"],
+    ["accountant", "Moliyachi", "To'lov qabul qilish, kassa, xarajat, narx, ish haqi va hisobotlar"],
     ["hr", "Kadrlar", "Faqat ish haqi, mukofot va jarimalar"],
   ];
   const people = (role) => members.filter((member) => (role === "owner" ? member.role === "owner" : member.role !== "owner" && member.position === role));
@@ -14395,7 +14391,7 @@ async function openSchoolMenu(target, classId = null) {
   else if (target === "add-results") await pickClassThen("Test natijasi — sinfni tanlang", attendanceClassChoices(), startClassTestFor);
   else if (target === "cash-desk") await renderCashDesk();
   else if (target === "payroll") await renderFinanceSalaries();
-  else if (target === "accept-payment" && (currentSchool?.can_see_all_payments || currentSchool?.can_cash_desk)) openQuickPaymentSheet(() => renderMySchool(currentSchool));
+  else if (target === "accept-payment" && currentSchool?.can_see_all_payments) openQuickPaymentSheet(() => renderMySchool(currentSchool));
   else if (target === "accept-payment") await pickClassThen("To'lov — sinfni tanlang", paymentClassChoices(), (id) => renderClassPayments(id));
   else if (target === "open-class") await renderClass(Number(classId));
   else if (target === "class-payments") await renderClassPayments(Number(classId));
@@ -18172,7 +18168,7 @@ function schoolChartHtml(overview) {
 function schoolPaymentsTileHtml(overview, school) {
   if (!overview?.can?.payments) return "";
   // «Moliya» ko'rinsa, o'quvchi to'lovlari uning ichida — alohida plitka kerak emas.
-  // Moliyani ko'rmaydiganlar (sinf rahbari, kassir) uchun plitka qoladi.
+  // Moliyani ko'rmaydiganlar (sinf rahbari) uchun plitka qoladi.
   if (school?.can_see_all_payments) return "";
   const stats = overview.stats || {};
   const note = overview.needs_fee
@@ -21072,10 +21068,11 @@ function formatDate(isoDate) {
 }
 
 // Lavozim nomlari: direktor va zam direktor — rahbariyat; moliyachi va komendant — o'z sohasi
-const POSITION_TITLES = { director: "Direktor", deputy: "Zam direktor", accountant: "Moliyachi", cashier: "Kassir", hr: "Kadrlar", commandant: "Komendant" };
+const POSITION_TITLES = { director: "Direktor", deputy: "Zam direktor", accountant: "Moliyachi", hr: "Kadrlar", commandant: "Komendant" };
 
 /*
-  Lavozim tayinlash (faqat admin): Direktor — bitta; Zam direktor, Moliyachi, Kassir, Kadrlar, Komendant — bir nechta.
+  Lavozim tayinlash (faqat admin): Direktor — bitta; Zam direktor, Moliyachi, Kadrlar, Komendant — bir nechta.
+  Kassir alohida lavozim emas: to'lov qabul qilish va kassa smenasi — moliyachining ishi.
   Sinf ochish, kurator tayinlash va sinfni o'chirish — faqat admin va direktor;
   zam direktor o'qituvchi qo'shadi va davomatlarni tahrirlaydi. O'quvchilarni
   admin, direktor va o'sha sinfning kuratori qo'shadi.
@@ -21085,8 +21082,7 @@ function openPositionSheet(member, { canAssign = true, onDone = renderSchoolTeac
     { id: "", icon: "👤", title: "O'qituvchi", note: "Davomat oladi, kurator bo'lsa sinfini boshqaradi" },
     { id: "deputy", icon: "🎖", title: "Zam direktor", note: "O'qituvchi qo'shadi, davomatlarni tahrirlaydi" },
     { id: "director", icon: "🎓", title: "Direktor", note: "Admin ishlari: sinf ochadi, kurator tayinlaydi, sinfni o'chiradi" },
-    { id: "accountant", icon: "💰", title: "Moliyachi", note: "Barcha sinflar to'lovi, qarzlar, narxlar va moliya hisoboti" },
-    { id: "cashier", icon: "💵", title: "Kassir", note: "To'lov qabul qiladi, chek beradi, kassa smenasini yuritadi" },
+    { id: "accountant", icon: "💰", title: "Moliyachi", note: "To'lov qabul qiladi, kassa smenasi, qarzlar, narxlar va moliya hisoboti" },
     { id: "hr", icon: "🗂", title: "Kadrlar", note: "Ish haqi, mukofot va jarimalar, oylik vedomost" },
     { id: "commandant", icon: "🏠", title: "Komendant", note: "Yotoqxona: xonalar, joylashtirish, tarbiyachilar, hisobot" },
   ];
@@ -34682,19 +34678,17 @@ async function renderAccount() {
       <div class="acc-hero-actions">${heroActions}</div>
     </section>`;
 
-  // Sozlamalar ro'yxati: rejimni almashtirish, tanishtiruv, chiqish, hisobni o'chirish
+  // Sozlamalar ro'yxati: tanishtiruv, chiqish, hisobni o'chirish
   const menuRow = (id, icon, title, note, tone = "") =>
     `<button class="acc-menu-row${tone ? ` is-${tone}` : ""}" type="button" id="${id}">
        <span class="acc-menu-icon">${phIcon(icon)}</span>
        <span class="acc-menu-text"><b>${title}</b>${note ? `<small>${note}</small>` : ""}</span>
        ${phIcon("caret-right", "acc-menu-go")}
      </button>`;
-  // Profilni almashtirish (o'quvchi ↔ o'qituvchi). Hali o'qituvchi bo'lmagan: ro'yxatdan o'tish oqimi (enterTeacherArea)
+  // Rol akkauntda almashtirilmaydi (tepadagi rol kartasidan). Hali o'qituvchi bo'lmagan: ro'yxatdan o'tish oqimi (enterTeacherArea)
   const switchRow = !account.is_teacher
     ? menuRow("account-become-teacher", "chalkboard-teacher", "O'qituvchi sifatida ro'yxatdan o'tish", "Test tuzish, titul tekshirish", "accent")
-    : pupilMode
-      ? menuRow("account-mode-teacher", "arrows-clockwise", "O'qituvchi bo'limiga o'tish", "Testlar, natijalar, Moliya", "accent")
-      : menuRow("account-become-student", "arrows-clockwise", "O'quvchi bo'limiga o'tish", "Test ishlash, natijalarim", "accent");
+    : "";
   const menuHtml = `
     <div class="acc-menu">
       ${switchRow}
@@ -34770,9 +34764,6 @@ async function renderAccount() {
     "click",
     guarded(async () => openWalletTopUp((homeSnapshot || (await api("/api/me"))).payment_providers))
   );
-  // O'qituvchi ham o'quvchi bo'limiga qaytishi mumkin (ikki tomonlama o'tish)
-  document.getElementById("account-become-student")?.addEventListener("click", guarded(() => switchHomeMode(true)));
-  document.getElementById("account-mode-teacher")?.addEventListener("click", guarded(() => switchHomeMode(false)));
   // Pul balansi plitkasi — Moliya bo'limiga o'tadi
   document.getElementById("account-open-finance")?.addEventListener("click", guarded(renderTeacherFinance));
   document.querySelectorAll("[data-revoke-session]").forEach((button) =>
@@ -35918,15 +35909,15 @@ function renderWebSidebar(active, userName) {
       ${item("pupil-cabinet", svgIcon("cap"), "Maktab kabineti")}`;
   /*
     Rol ilovadagidek tepadagi kartadan tanlanadi, bandlar shu rolga qarab o'zgaradi.
-    O'qituvchi bo'limi ochiq bo'lsa, uning menyusi (web-subnav) «Bosh sahifa» ostida turadi,
-    «O'qituvchi paneli» bandi esa yashiriladi (CSS) — bitta joy ikki marta ko'rinmasin
+    O'qituvchi bo'limi ochiq bo'lsa, uning menyusi (web-subnav) «Bosh sahifa» ostida turadi.
+    «O'qituvchi paneli» bandi chap menyuda yo'q — bo'limga bosh sahifadagi tugma orqali kiriladi
   */
   sidebar.innerHTML = `
     <div class="web-brand"><span class="web-logo">${WEB_LOGO}</span><span>Chittak</span></div>
     ${webRoleCardHtml(name, homeSnapshot?.photo_url)}
     <nav class="web-nav" aria-label="Asosiy menyu">
       ${item("home", WEB_NAV_ICONS.home, "Bosh sahifa")}
-      ${pupilView ? pupilItems : item("teacher", ROLE_ICONS.teacher, "O'qituvchi paneli")}
+      ${pupilView ? pupilItems : ""}
     </nav>
     <div class="web-subnav" id="web-subnav"></div>
     <nav class="web-nav web-nav-more" aria-label="Boshqa bo'limlar">

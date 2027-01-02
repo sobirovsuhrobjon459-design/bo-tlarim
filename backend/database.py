@@ -3676,9 +3676,10 @@ class StudentsBulkIn(BaseModel):
 
 
 class PositionIn(BaseModel):
-    """Xodim lavozimi: direktor, zam direktor, moliyachi, kassir, kadrlar, komendant yoki oddiy o'qituvchi (bo'sh)."""
+    """Xodim lavozimi: direktor, zam direktor, moliyachi, kadrlar, komendant yoki oddiy o'qituvchi (bo'sh).
+    Kassir lavozimi olib tashlangan — to'lov qabul qilish va kassa smenasi moliyachining ishi."""
 
-    position: Literal["director", "deputy", "accountant", "cashier", "hr", "commandant"] | None = None
+    position: Literal["director", "deputy", "accountant", "hr", "commandant"] | None = None
 
 
 class CuratorIn(BaseModel):
