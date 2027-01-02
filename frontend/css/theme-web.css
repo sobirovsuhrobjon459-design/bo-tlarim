@@ -2881,8 +2881,9 @@ html:root:root.ds .link-button {
   font-size: 14px;
 }
 
-/* Tugmalar */
-html:root:root.ds :is(.btn, .cls-add) {
+/* Tugmalar. «Test ishlash» kartasi (.solver-code) va «Titulni tekshirish» (.teacher-create) o'z ko'rinishida
+   qoladi: theme-chittak.css. :where — qoidaning kuchi (specificity) o'zgarmasligi uchun. */
+html:root:root.ds :is(.btn, .cls-add):not(:where(.solver-code *)) {
   border: 1px solid var(--cm-ink);
   border-radius: 14px;
   background: var(--cm-ink);
@@ -2890,7 +2891,7 @@ html:root:root.ds :is(.btn, .cls-add) {
   font-weight: 700;
 }
 
-html:root:root.ds .btn:not(.btn-ghost, .btn-danger):hover,
+html:root:root.ds .btn:not(.btn-ghost, .btn-danger):not(:where(.solver-code *)):hover,
 html:root:root.ds .cls-add:hover {
   background: #17323f;
 }
@@ -3232,30 +3233,6 @@ html:root:root.ds .hero-actions .btn.btn-ghost :is(.ph, svg) {
 html:root:root.ds .branch-total {
   padding: 20px 24px;
   border-radius: 24px;
-}
-
-/* O'qituvchi bosh sahifasi: titul tekshirish */
-html:root:root.ds .teacher-create {
-  border-radius: 24px;
-}
-
-html:root:root.ds .tc-scan {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-
-html:root:root.ds .tc-scan:hover {
-  background: rgba(255, 255, 255, 0.13);
-  filter: none;
-}
-
-html:root:root.ds .tc-scan-icon {
-  background: #a8f063;
-  color: var(--cm-ink);
-}
-
-html:root:root.ds .tc-scan-text small {
-  color: #b7c6cd;
 }
 
 /* Kiritish maydonlari */
