@@ -3336,6 +3336,111 @@ html:root:root.ds .nav-item[data-nav="create"].active .nav-icon {
     color: var(--cm-muted);
   }
 
+  /* Bandlar biroz ixcham — kichik noutbukda ham «Akkaunt» pastga tushib ketmasin */
+  html:root:root.ds :is(.web-nav-item, .web-subnav .nav-item) {
+    min-height: 40px;
+  }
+
+  /* Rol kartasi — ilovadagi «Rejimni tanlang» qatori; bosilsa shu oyna karta tagida ochiladi */
+  html:root:root.ds .web-role {
+    min-height: 60px;
+    padding: 10px;
+    border: 1px solid var(--cm-hair);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--cm-ink);
+    cursor: pointer;
+  }
+
+  html:root:root.ds .web-role:hover,
+  html:root:root.ds .web-role[aria-haspopup]:focus-visible {
+    border-color: #cfe9d8;
+    background: #f3faf5;
+  }
+
+  html:root:root.ds .web-role .mode-item-text b {
+    display: block;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+
+  html:root:root.ds .web-role .mode-item-text span {
+    font-size: 12.5px;
+  }
+
+  html:root:root.ds .web-role-caret {
+    display: inline-flex;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--cm-muted);
+  }
+
+  html:root:root.ds .web-role-caret svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* O'qituvchi bo'limi ochiq: uning menyusi «Bosh sahifa» ostida, chiziqsiz; «O'qituvchi paneli» bandi yashirinadi */
+  html:root:root.ds.web-signed-in .web-subnav {
+    margin-top: -12px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  html:root:root.ds .web-sidebar:has(.web-subnav > #bottom-nav-host:not([hidden])) [data-web-nav="teacher"] {
+    display: none;
+  }
+
+  html:root:root.ds .web-nav-more {
+    padding-top: 12px;
+    border-top: 1px solid var(--cm-hair);
+  }
+
+  html:root:root.ds .web-nav-more:not(:has(button)) {
+    display: none;
+  }
+
+  /* Akkaunt va chiqish — bitta qator (ism tepadagi rol kartasida) */
+  html:root:root.ds .web-account {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  html:root:root.ds .web-account .web-nav-item {
+    flex: 1;
+  }
+
+  html:root:root.ds .web-nav-out {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--cm-muted);
+    cursor: pointer;
+  }
+
+  html:root:root.ds .web-nav-out:hover {
+    background: #f3faf5;
+    color: var(--cm-ink);
+  }
+
+  html:root:root.ds .web-nav-out svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Rol chap menyuda tanlanadi — bosh sahifa sarlavhasidagi «O'qituvchi ⌄» takrorlanmaydi */
+  html:root:root.ds.web-signed-in #home-mode-chip {
+    display: none;
+  }
+
   /* Sahifa kengligi va sarlavhasi */
   html:root:root.ds.web-signed-in #app {
     max-width: 1184px;
