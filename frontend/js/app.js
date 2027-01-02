@@ -3858,10 +3858,14 @@ async function switchToLeader(kind, id) {
   await loadHome();
 }
 
-// Rejim tugmasi: bosh sahifa sarlavhasida, sana yonida kichik «O'qituvchi ⌄» / «O'quvchi ⌄» / «Rahbar ⌄»
+/*
+  Rejim tugmasi: bosh sahifa sarlavhasida, sana yonida kichik «O'qituvchi ⌄» / «O'quvchi ⌄» / «Maktab ⌄» / «Markaz ⌄».
+  Rahbar ko'rinishida rol o'rniga muassasa turi turadi — maktabdami yoki markazdami, ko'rinsin.
+  Saytda bu tugma yashirin: u yerda chap menyudagi kartada rol yoziladi.
+*/
 function homeModeChipHtml() {
   if (!isTeacher) return "";
-  const label = leaderHome ? "Rahbar" : pupilMode ? "O'quvchi" : "O'qituvchi";
+  const label = leaderHome ? (leaderHome.kind === "course" ? "Markaz" : "Maktab") : pupilMode ? "O'quvchi" : "O'qituvchi";
   const icon = leaderHome ? leaderPlaceIcon(leaderHome.kind) : phIcon(pupilMode ? "student" : "chalkboard-teacher");
   return `
     <button type="button" class="mode-chip${pupilMode ? " is-pupil" : ""}" id="home-mode-chip" aria-haspopup="dialog" title="Rejimni almashtirish">
