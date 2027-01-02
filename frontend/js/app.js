@@ -35922,7 +35922,6 @@ function renderWebSidebar(active, userName) {
     <div class="web-subnav" id="web-subnav"></div>
     <nav class="web-nav web-nav-more" aria-label="Boshqa bo'limlar">
       ${isTeacher ? "" : item("teacher", ROLE_ICONS.teacher, "O'qituvchi bo'lish")}
-      ${pupilView && isTeacher ? "" : item("school-folder", ROLE_ICONS.school, "Muassasa")}
       ${isAdmin ? item("admin", ROLE_ICONS.admin, "Admin") : ""}
     </nav>
     ${webAccountRowHtml(active)}
