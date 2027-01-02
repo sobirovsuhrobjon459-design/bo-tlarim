@@ -3436,8 +3436,9 @@ html:root:root.ds .nav-item[data-nav="create"].active .nav-icon {
     height: 20px;
   }
 
-  /* Rol chap menyuda tanlanadi — bosh sahifa sarlavhasidagi «O'qituvchi ⌄» takrorlanmaydi */
-  html:root:root.ds.web-signed-in #home-mode-chip {
+  /* Rol chap menyuda tanlanadi — bosh sahifa sarlavhasidagi «O'qituvchi ⌄» takrorlanmaydi.
+     Maktab/Moliya menyusi ochiq bo'lsa (rahbar ko'rinishi) asosiy menyu yashirin — tugma qoladi, aks holda rejimdan chiqib bo'lmaydi */
+  html:root:root.ds.web-signed-in:not(.school-mode, .fin-mode) #home-mode-chip {
     display: none;
   }
 
