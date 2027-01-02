@@ -3915,9 +3915,12 @@ function openModeSwitcher(chip, name, photoUrl) {
         guarded(async () => {
           const { modePick, modeKind, modeSchool } = button.dataset;
           close();
+          // Joriy rejim qayta tanlansa — shu rejimning bosh sahifasi (maktab yoki Moliya ichidan qaytish uchun)
           if (modePick === "leader") {
             if (leaderHome?.id !== Number(modeSchool)) await switchToLeader(modeKind, modeSchool);
+            else if (await confirmLeave()) await loadHome();
           } else if (leaderHome || (modePick === "pupil") !== pupilMode) await switchHomeMode(modePick === "pupil");
+          else if (await confirmLeave()) await loadHome();
         })
       )
     );
@@ -10337,6 +10340,8 @@ function schoolNavElement() {
   nav.addEventListener(
     "click",
     guarded(async (event) => {
+      const common = event.target.closest("[data-web-nav]"); // profil, akkaunt, chiqish — asosiy menyudagidek
+      if (common) return handleWebNav(common);
       const button = event.target.closest("[data-school-side]");
       if (!button || !(await confirmLeave())) return;
       const target = button.dataset.schoolSide;
@@ -10395,17 +10400,22 @@ function syncSchoolNav() {
   document.getElementById("school-nav")?.querySelectorAll(".bottom-nav").forEach((host) => document.body.appendChild(host));
   if (open) {
     const school = currentSchool;
+    // Tepada — asosiy menyudagi profil tugmasi (bosilsa rejimlar ro'yxati), pastda — Akkaunt va chiqish.
+    // «Bosh sahifa» faqat rahbar ko'rinishi emas bo'lsa: rahbarda bosh sahifa shu maktabning o'zi
+    const asHome = leaderHome?.id === school.id;
     schoolNavElement().innerHTML = `
-      <button type="button" class="fin-nav-head" data-school-side="school" aria-label="${escapeHtml(school.name)} sahifasiga">
-        <span class="fin-nav-mark">${phIcon(ICON_NAMES.school, "fin-svg")}</span><span><b data-raw>${escapeHtml(school.name)}</b><small>${escapeHtml(schoolRoleLabel(school))}</small></span>
-      </button>
-      <nav>${schoolNavItems(school)
+      ${webMenuTopHtml(webPlaceOf(school))}
+      <nav>${
+        asHome
+          ? ""
+          : `<button type="button" class="fin-nav-item" data-school-side="brand">${WEB_NAV_ICONS.home.replace("<svg", '<svg class="fin-svg"')}<span>Bosh sahifa</span></button>`
+      }${schoolNavItems(school)
         .map(
           ([key, icon, title]) => `<button type="button" class="fin-nav-item${key === id ? " is-active" : ""}" data-school-side="${key}"${key === id ? ' aria-current="page"' : ""}>
             ${phIcon(ICON_NAMES[icon] || icon, "fin-svg")}<span>${title}</span></button>${key === id ? `<div class="school-subnav" id="school-subnav"></div>` : ""}`
         )
         .join("")}</nav>
-      <button type="button" class="fin-nav-brand" data-school-side="brand"><img src="/img/chittak-icon.png" alt=""><span>Bosh sahifa</span></button>`;
+      ${webAccountRowHtml()}`;
   }
   placeNavHosts();
 }
@@ -11443,6 +11453,8 @@ function financeNavElement() {
   nav.addEventListener(
     "click",
     guarded(async (event) => {
+      const common = event.target.closest("[data-web-nav]"); // profil, akkaunt, chiqish — asosiy menyudagidek
+      if (common) return handleWebNav(common);
       const button = event.target.closest("[data-fin-nav]");
       if (!button || !(await confirmLeave())) return;
       const target = button.dataset.finNav;
@@ -11474,6 +11486,7 @@ function syncFinanceNav(page) {
   if (!financeNavOpen) return;
   const debtors = lastFinance?.debt_all?.count || 0;
   financeNavElement().innerHTML = `
+    ${webMenuTopHtml(webPlaceOf(currentSchool))}
     <button type="button" class="fin-nav-head" data-fin-nav="back" aria-label="${escapeHtml(currentSchool.name)} sahifasiga qaytish">
       <span class="fin-nav-mark">${finIcon("wallet")}</span><span><b>Moliya</b><small>${escapeHtml(currentSchool.name)}</small></span>
     </button>
@@ -11483,7 +11496,7 @@ function syncFinanceNav(page) {
           ${finIcon(item.icon)}<span>${item.title}</span>${item.id === "debtors" && debtors ? `<em>${debtors}</em>` : ""}</button>`
       )
       .join("")}</nav>
-    <button type="button" class="fin-nav-brand" data-fin-nav="brand"><img src="/img/chittak-icon.png" alt=""><span>Bosh sahifa</span></button>`;
+    ${webAccountRowHtml()}`;
 
   const header = page.querySelector(".page-header");
   if (header && navLastRenderer !== "renderFinanceSections") {
@@ -35710,20 +35723,83 @@ function setWebNavActive(key) {
   });
 }
 
-// Menyu tepasidagi rol kartasi — ilovadagi «Rejimni tanlang» qatori; o'qituvchida bosilsa rol tanlanadi
-function webRoleCardHtml(name, photoUrl) {
+/*
+  Menyu tepasidagi profil tugmasi — ilovadagi «Kim sifatida kirasiz?» qatori; o'qituvchida bosilsa rejimlar ro'yxati
+  ochiladi (tanlangach yopiladi). Hamma chap menyuda (asosiy, maktab, Moliya) bir xil joyda turadi.
+  place — maktab yoki Moliya menyusida: odam o'rnida muassasa belgisi, nomi va lavozimi
+*/
+function webRoleCardHtml(name, photoUrl, place = null) {
   const pupil = !isTeacher || (pupilMode && !leaderHome);
-  const label = leaderHome ? "Rahbar" : pupil ? "O'quvchi" : "O'qituvchi";
+  const label = place ? place.label : leaderHome ? "Rahbar" : pupil ? "O'quvchi" : "O'qituvchi";
+  const avatar = place
+    ? `<span class="mode-item-place">${leaderPlaceIcon(place.kind)}</span>`
+    : `${memberAvatarHtml({ name, photo_url: photoUrl }, 40)}
+        <span class="mode-item-badge${pupil ? " is-pupil" : ""}">${phIcon(pupil ? "student" : "chalkboard-teacher")}</span>`;
   return `
     <button type="button" class="mode-item web-role" data-web-nav="role"${isTeacher ? ' aria-haspopup="dialog"' : ""}
       title="${isTeacher ? "Rejimni almashtirish" : "Akkaunt"}">
-      <span class="mode-item-avatar">
-        ${memberAvatarHtml({ name, photo_url: photoUrl }, 40)}
-        <span class="mode-item-badge${pupil ? " is-pupil" : ""}">${phIcon(pupil ? "student" : "chalkboard-teacher")}</span>
-      </span>
-      <span class="mode-item-text"><b>${escapeHtml(name || "Akkaunt")}</b><span><i class="${pupil ? "is-pupil" : ""}">${label}</i></span></span>
+      <span class="mode-item-avatar">${avatar}</span>
+      <span class="mode-item-text"><b data-raw>${escapeHtml((place ? place.name : name) || "Akkaunt")}</b><span><i class="${pupil && !place ? "is-pupil" : ""}">${escapeHtml(label)}</i></span></span>
       ${isTeacher ? `<span class="web-role-caret">${WEB_NAV_ICONS.upDown}</span>` : ""}
     </button>`;
+}
+
+// Chap menyu tepasi: Chittak belgisi va profil tugmasi — qaysi bo'limda bo'lmasin, bir xil
+function webMenuTopHtml(place = null) {
+  return `
+    <div class="web-brand"><span class="web-logo">${WEB_LOGO}</span><span>Chittak</span></div>
+    ${webRoleCardHtml(homeSnapshot?.full_name || "", homeSnapshot?.photo_url, place)}`;
+}
+
+// Chap menyu pasti: Akkaunt va chiqish — bitta qator
+function webAccountRowHtml(active = "") {
+  return `
+    <div class="web-account">
+      <button type="button" class="web-nav-item${active === "account" ? ' active" aria-current="page' : ""}" data-web-nav="account">
+        <span class="web-nav-icon">${svgIcon("user")}</span><span>Akkaunt</span></button>
+      <button type="button" class="web-nav-out" data-web-nav="logout" aria-label="Chiqish" title="Chiqish">${WEB_NAV_ICONS.logout}</button>
+    </div>`;
+}
+
+// Maktab va Moliya menyusidagi profil tugmasi ochiq oynadagi belgilangan qator bilan bir xil: rahbar ko'rinishida —
+// muassasa nomi va lavozimi, aks holda (o'qituvchi maktabga kirgan) — odamning o'zi
+function webPlaceOf(school) {
+  if (leaderHome?.id !== school.id) return null;
+  return { kind: school.kind, name: school.name, label: schoolRoleLabel(school) };
+}
+
+// Chap menyudagi umumiy tugmalar (profil, akkaunt, chiqish, bosh sahifa) — hamma menyuda bitta ishlov
+async function handleWebNav(item) {
+  const target = item.dataset.webNav;
+  if (target === "logout") {
+    await appLogout();
+    return;
+  }
+  if (!(await confirmLeave())) return;
+  // Profil tugmasi: o'qituvchida — rejimlar ro'yxati (tugma tagida), qolganlarga — akkaunt
+  if (target === "role") {
+    if (!isTeacher) {
+      setWebNavActive("account");
+      await renderAccount();
+      return;
+    }
+    if (!homeData) await refreshHomePlaces(); // rahbar bo'lgan muassasalar ham ro'yxatda chiqsin
+    if (item.isConnected) openModeSwitcher(item, homeSnapshot?.full_name || "", homeSnapshot?.photo_url);
+    return;
+  }
+  setWebNavActive(target);
+  if (target === "home") await loadHome();
+  else if (target === "account") await renderAccount();
+  // Bosh sahifadagi tugmalar bilan bir xil: rol bo'limi (birinchi kirishda — kanal obunasi)
+  else if (target === "school-folder") await withChannelGate(renderSchoolFolder);
+  // «O'qituvchi paneli» — bosh sahifadagi shu nomli tugma bilan bir xil; o'qituvchi bo'lmaganga — ro'yxatdan o'tish
+  else if (target === "teacher") await withChannelGate(enterTeacherArea);
+  // O'quvchi bandlari — bosh sahifadagi tezkor amallarning o'zi
+  else if (WEB_PUPIL_NAV.includes(target)) await HOME_ACTIONS[target]();
+  else if (target === "admin") {
+    setInstKind("school");
+    await renderAdminDashboard();
+  }
 }
 
 // Kompyuterda chap tomonda turadigan menyu (telefonda yashirin — u yerda sahifaning o'z tugmalari bor)
@@ -35740,37 +35816,7 @@ function renderWebSidebar(active, userName) {
       "click",
       guarded(async (event) => {
         const item = event.target.closest("[data-web-nav]");
-        if (!item) return;
-        const target = item.dataset.webNav;
-        if (target === "logout") {
-          await appLogout();
-          return;
-        }
-        if (!(await confirmLeave())) return;
-        // Rol kartasi: o'qituvchida — ilovadagi rol tanlash oynasi (karta tagida), qolganlarga — akkaunt
-        if (target === "role") {
-          if (!isTeacher) {
-            setWebNavActive("account");
-            await renderAccount();
-            return;
-          }
-          if (!homeData) await refreshHomePlaces(); // rahbar bo'lgan muassasalar ham ro'yxatda chiqsin
-          if (item.isConnected) openModeSwitcher(item, userName || homeSnapshot?.full_name || "", homeSnapshot?.photo_url);
-          return;
-        }
-        setWebNavActive(target);
-        if (target === "home") await loadHome();
-        else if (target === "account") await renderAccount();
-        // Bosh sahifadagi tugmalar bilan bir xil: rol bo'limi (birinchi kirishda — kanal obunasi)
-        else if (target === "school-folder") await withChannelGate(renderSchoolFolder);
-        // «O'qituvchi paneli» — bosh sahifadagi shu nomli tugma bilan bir xil; o'qituvchi bo'lmaganga — ro'yxatdan o'tish
-        else if (target === "teacher") await withChannelGate(enterTeacherArea);
-        // O'quvchi bandlari — bosh sahifadagi tezkor amallarning o'zi
-        else if (WEB_PUPIL_NAV.includes(target)) await HOME_ACTIONS[target]();
-        else if (target === "admin") {
-          setInstKind("school");
-          await renderAdminDashboard();
-        }
+        if (item) await handleWebNav(item);
       })
     );
     // Oyna torayib-kengayganda bo'lim menyusi chap menyu va pastki qator orasida ko'chadi
@@ -35809,10 +35855,7 @@ function renderWebSidebar(active, userName) {
       ${pupilView && isTeacher ? "" : item("school-folder", ROLE_ICONS.school, "Muassasa")}
       ${isAdmin ? item("admin", ROLE_ICONS.admin, "Admin") : ""}
     </nav>
-    <div class="web-account">
-      ${item("account", svgIcon("user"), "Akkaunt")}
-      <button type="button" class="web-nav-out" data-web-nav="logout" aria-label="Chiqish" title="Chiqish">${WEB_NAV_ICONS.logout}</button>
-    </div>
+    ${webAccountRowHtml(active)}
   `;
   placeNavHosts();
 }

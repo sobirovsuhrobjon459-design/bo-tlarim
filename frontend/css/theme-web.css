@@ -3436,10 +3436,52 @@ html:root:root.ds .nav-item[data-nav="create"].active .nav-icon {
     height: 20px;
   }
 
-  /* Rol chap menyuda tanlanadi — bosh sahifa sarlavhasidagi «O'qituvchi ⌄» takrorlanmaydi.
-     Maktab/Moliya menyusi ochiq bo'lsa (rahbar ko'rinishi) asosiy menyu yashirin — tugma qoladi, aks holda rejimdan chiqib bo'lmaydi */
-  html:root:root.ds.web-signed-in:not(.school-mode, .fin-mode) #home-mode-chip {
+  /* Rejim chap menyu tepasidagi profil tugmasidan tanlanadi (asosiy, maktab va Moliya menyusida bir xil) —
+     sahifa sarlavhasidagi «O'qituvchi ⌄» / «Rahbar ⌄» takrorlanmaydi */
+  html:root:root.ds.web-signed-in #home-mode-chip {
     display: none;
+  }
+
+  /* Maktab va Moliya menyusida ham asosiy menyudagi tepa (Chittak, profil) va past (Akkaunt, chiqish) */
+  html:root:root.ds .fin-nav .web-brand {
+    margin: 0;
+  }
+
+  html:root:root.ds .fin-nav .web-role {
+    flex: none;
+    gap: 10px;
+    border-radius: 16px;
+  }
+
+  html:root:root.ds .fin-nav .web-role .mode-item-place {
+    width: 40px;
+    height: 40px;
+  }
+
+  html:root:root.ds .fin-nav .web-role .mode-item-place svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  html:root:root.ds .fin-nav .web-role .mode-item-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  html:root:root.ds .fin-nav .web-account {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--cm-hair);
+  }
+
+  html:root:root.ds .fin-nav .web-account .web-nav-item {
+    width: auto;
+    border-radius: 14px;
+  }
+
+  html:root:root.ds #finance-nav .fin-nav-head {
+    padding-bottom: 6px;
+    border-bottom: 0;
   }
 
   /* Sahifa kengligi va sarlavhasi */
