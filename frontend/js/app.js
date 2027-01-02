@@ -2131,7 +2131,8 @@ function homePlacesHtml(data, label = "", listClass = "") {
     );
   });
   const title = label || (places.length > 1 ? "Mening muassasalarim" : titles[places[0].kind] || titles.school);
-  return `<p class="section-label">${title}</p><div class="home-list${listClass ? ` ${listClass}` : ""}">${cards.join("")}</div>`;
+  // is-places: har muassasa alohida karta, oralarida bo'shliq (bitta ramkaga yopishib qolmasin)
+  return `<p class="section-label">${title}</p><div class="home-list is-places${listClass ? ` ${listClass}` : ""}">${cards.join("")}</div>`;
 }
 
 // O'quvchi sifatida kirilgan maktablar (kabinet seanslari shu qurilmada eslangan) — faqat o'quvchi ko'rinishida.
@@ -3904,11 +3905,41 @@ function modeSwitcherListHtml(name, photoUrl) {
         ${mark(!leaderHome && pupil === pupilMode)}
       </button>`;
   // data-raw: o'quv markaz sahifasida ham maktab qatoridagi so'zlar «markaz»ga almashmasin
-  return `<div class="mode-list" data-raw>${leaderPlaces().map(place).join("")}${row(false)}${row(true)}</div>`;
+  return `<div class="mode-list" data-raw>${leaderPlaces().map(place).join("")}${row(false)}${row(true)}</div>${modeInstitutionHtml()}`;
+}
+
+// Rollar ostidagi «Muassasa ochish»: faqat o'qituvchi akkauntida — yonma-yon uchta kartochka.
+// Bosilgani o'sha turning sahifasini ochadi (ochish yoki taklif bilan qo'shilish)
+const MODE_INSTITUTIONS = [
+  ["school", () => ROLE_ICONS.privateSchool, "Maktab"],
+  ["course", () => ROLE_ICONS.course, "Markaz"],
+  ["club", () => ROLE_ICONS.club, "Repetitor"],
+];
+
+function modeInstitutionHtml() {
+  if (!isTeacher) return "";
+  const tile = ([kind, icon, title]) => `
+      <button type="button" class="mode-inst-tile" data-mode-open="${kind}">
+        <span class="mode-item-place">${icon()}</span><b>${title}</b>
+      </button>`;
+  return `<p class="mode-section-label">Muassasa ochish</p>
+    <div class="mode-inst" data-raw>${MODE_INSTITUTIONS.map(tile).join("")}</div>`;
 }
 
 function openModeSwitcher(chip, name, photoUrl) {
-  const pick = (root, close) =>
+  const pick = (root, close) => {
+    root.querySelectorAll("[data-mode-open]").forEach((button) =>
+      button.addEventListener(
+        "click",
+        guarded(async () => {
+          close();
+          if (!(await confirmLeave())) return;
+          // Muassasa ochish o'qituvchi ko'rinishida turadi (menyu ham shunday): boshqa rejimda bo'lsa — avval qaytadi
+          if (pupilMode || leaderHome) await switchHomeMode(false);
+          await withChannelGate(() => openInstitutionList(button.dataset.modeOpen));
+        })
+      )
+    );
     root.querySelectorAll("[data-mode-pick]").forEach((button) =>
       button.addEventListener(
         "click",
@@ -3924,6 +3955,7 @@ function openModeSwitcher(chip, name, photoUrl) {
         })
       )
     );
+  };
 
   // Keng ekranli saytda — tugma tagida kichik menyu, telefonda — pastdan oyna
   if (ON_WEB && window.innerWidth >= 760) {
@@ -3966,22 +3998,16 @@ function homeBodyHtml() {
   if (pupilMode) return solverBodyHtml();
   const hasPlaces = Boolean(homeData?.places?.length);
   const quick = homeQuickActions(hasPlaces);
+  // «Ta'lim muassasasi» kartasi yo'q: muassasa endi rejim oynasidan ochiladi («Muassasa ochish»)
   const sections = [
-    homeCard(
-      ROLE_ICONS.school,
-      "Ta'lim muassasasi",
-      hasPlaces ? "Yangi muassasa ochish yoki boshqasiga qo'shilish" : "Maktab, o'quv markazi, repetitor",
-      'data-action="school-folder"'
-    ),
     isAdmin ? homeCard(ROLE_ICONS.admin, "Admin panel", "Statistika va boshqaruv", 'data-action="admin"') : "",
-  ];
+  ].filter(Boolean);
   return `
     ${teacherCreateHtml()}
     ${homeQuickHtml(quick)}
     ${homeResumeHtml(homeData)}
     ${homePlacesHtml(homeData)}
-    <p class="section-label">Barcha bo'limlar</p>
-    <div class="home-list">${sections.join("")}</div>`;
+    ${sections.length ? `<p class="section-label">Barcha bo'limlar</p><div class="home-list">${sections.join("")}</div>` : ""}`;
 }
 
 function drawHomeBody(container) {
@@ -15971,14 +15997,21 @@ async function renderPupilHome() {
       }`;
   };
 
-  // 3) Fanlar bo'yicha davomat — eng pasti yuqorida
+  // 3) Fanlar bo'yicha davomat — eng pasti yuqorida. Taqvimdan oldin turadi va yig'iladi:
+  // yopiq (›) — faqat sarlavha, bir bosishda hamma fan ochiladi (⌄), yana bosilsa yopiladi.
   const attSubjects = me.subjects
     .filter((item) => item.attendance && item.attendance.total)
     .map((item) => ({ name: item.name, ...item.attendance }))
     .sort((a, b) => a.rate - b.rate);
+  const attWeakCount = attSubjects.filter((item) => item.rate < 80).length;
   const attSubjectsHtml =
     attSubjects.length >= 2
-      ? `<p class="section-label" style="margin:18px 2px 8px">Fanlar bo'yicha davomat (%)</p>
+      ? `<details class="att-subj-toggle">
+         <summary>
+           <span class="section-label">Fanlar bo'yicha davomat (%)</span>
+           <small>${attSubjects.length} ta fan${attWeakCount ? ` · <span class="is-weak">${attWeakCount} tasi e'tibor kerak</span>` : ""}</small>
+           <svg class="cls-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+         </summary>
          <div class="res-subjects">
            ${attSubjects
              .map(
@@ -15993,13 +16026,14 @@ async function renderPupilHome() {
                  </div>`
              )
              .join("")}
-         </div>`
+         </div>
+       </details>`
       : "";
 
   const attendancePanelHtml = `
     ${attSummaryHtml}
-    ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">Oylik taqvim</p><div id="att-calendar">${calendarHtml()}</div>` : ""}
-    ${attSubjectsHtml}`;
+    ${attSubjectsHtml}
+    ${attHistory.length ? `<p class="section-label" style="margin:18px 2px 8px">Oylik taqvim</p><div id="att-calendar">${calendarHtml()}</div>` : ""}`;
 
   // 🪪 Bosh karta: salomlashuv, ID / maktab / holat, bugungi dars va 4 ta bosiladigan ko'rsatkich (bosilsa — o'sha tab).
   // G'oyalar: Duolingo / Khan Academy bosh ekrani (salom + bugungi holat), maktab ilovalari (hozirgi dars).
@@ -33893,7 +33927,7 @@ const GUIDES = {
     { el: "#home-new-test .tc-new", title: "Yangi test", text: "Test turini tanlang va kalitni kiriting — titul, kod va natijalar o'zi tayyor bo'ladi." },
     { el: ".home-quick", title: "Tezkor amallar", text: "Eng ko'p kerak bo'ladigan ishlar — bir bosishda." },
     { el: '.home-quick [data-action="teacher"]', title: "O'qituvchi", text: "Test yaratish, titul chiqarish, varaqlarni skanerlash va natijalar." },
-    { el: '.home-list [data-action="school-folder"]', title: "Ta'lim muassasasi", text: "Maktab, o'quv markazi yoki repetitor: sinflar, davomat, jadval va to'lovlar." },
+    { el: "#home-mode-chip", title: "Rejim va muassasa", text: "O'qituvchi va o'quvchi rejimi shu yerda almashadi. Maktab, o'quv markaz yoki repetitorlik ham shu yerdan ochiladi." },
     { el: "#home-account-button", title: "Akkaunt", text: "Token, obuna va qurilmalar. Tanishtiruvni shu yerdan qayta ko'rasiz." },
     { done: true, title: "Barakalla! Tayyor", text: "Bo'limni tanlang — u yerda ham yordam beraman." },
   ],
@@ -34817,12 +34851,18 @@ async function renderDeleteAccount() {
   );
 }
 
+// Hisob o'chgach seans bo'sh — sahifa «mehmon» bo'lib qoladi: eski foydalanuvchining yon menyusi olib tashlanadi,
+// karta esa umumiy ko'rinish ranglarida (.acc-gone, theme-web.css) chiziladi
 function renderAccountDeleted() {
+  document.getElementById("web-sidebar")?.remove();
+  document.documentElement.classList.remove("web-signed-in");
   showPage(`
-    <div class="result-number">👋</div>
-    <h2 style="text-align:center">Hisobingiz o'chirildi</h2>
-    <p class="subtitle" style="text-align:center">Ma'lumotlaringiz o'chirildi. Xohlasangiz, istalgan payt qaytadan ro'yxatdan o'tishingiz mumkin.</p>
-    <button class="btn" type="button" id="account-deleted-close" style="margin-top:16px">${telegram?.close && !NEEDS_LOGIN ? "Yopish" : "Bosh sahifa"}</button>
+    <div class="acc-gone">
+      <span class="acc-gone-icon">${phIcon("check-circle")}</span>
+      <h2>Hisobingiz o'chirildi</h2>
+      <p>Ma'lumotlaringiz o'chirildi. Xohlasangiz, istalgan payt qaytadan ro'yxatdan o'tishingiz mumkin.</p>
+      <button class="btn" type="button" id="account-deleted-close">${telegram?.close && !NEEDS_LOGIN ? "Yopish" : "Bosh sahifa"}</button>
+    </div>
   `);
   document.getElementById("account-deleted-close").addEventListener("click", () => {
     if (telegram?.close && !NEEDS_LOGIN) telegram.close();

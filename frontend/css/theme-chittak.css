@@ -3941,6 +3941,23 @@ h1 {
   border-top: 1px solid var(--color-border);
 }
 
+/* Muassasalar ro'yxati: har biri alohida karta, oralarida bo'shliq */
+.home-list.is-places {
+  display: grid;
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.home-list.is-places .home-card,
+.home-list.is-places .home-card + .home-card {
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-surface);
+}
+
 /* Bosh sahifa: test kodi — kiritish joyi va tugma bir qatorda */
 .home-code {
   display: flex;
@@ -13906,6 +13923,64 @@ html:root .broadcast-sheet .btn[disabled]:hover {
   border-radius: 50%;
 }
 
+/* Rollar ostidagi «Muassasa ochish»: yonma-yon uchta kartochka */
+.mode-section-label {
+  margin: 16px 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.mode-pop .mode-section-label {
+  margin: 10px 10px 6px;
+}
+
+.mode-inst {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.mode-pop .mode-inst {
+  padding: 0 4px 4px;
+}
+
+.mode-inst-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px 4px 10px;
+  font: inherit;
+  background: #fff;
+  border: 1px solid #e6ece8;
+  border-radius: 14px;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.mode-inst-tile:hover {
+  background: #f6faf7;
+}
+
+.mode-inst-tile .mode-item-place {
+  width: 40px;
+  height: 40px;
+}
+
+.mode-inst-tile .mode-item-place svg {
+  width: 21px;
+  height: 21px;
+}
+
+.mode-inst-tile b {
+  font-size: 13px;
+  color: var(--b-ink, #0b1f2a);
+}
+
 .mode-pop {
   position: absolute;
   z-index: 60;
@@ -14638,6 +14713,17 @@ html:root .atd-history-head select { width: auto; max-width: 62%; min-height: 0;
 .atd-lesson summary .cls-go { transition: transform 0.18s ease; }
 .atd-lesson[open] summary .cls-go { transform: rotate(90deg); }
 .atd-lesson > .atd-subject { border-top: 1px solid var(--color-border); }
+
+/* O'quvchi davomati: fanlar bo'yicha — yig'iladigan blok, yopiq ›, ochiq ⌄ */
+.att-subj-toggle { margin: 18px 0 4px; }
+.att-subj-toggle > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 2px; list-style: none; cursor: pointer; user-select: none; }
+.att-subj-toggle > summary::-webkit-details-marker { display: none; }
+.att-subj-toggle > summary .section-label { margin: 0; }
+.att-subj-toggle > summary small { flex: 1; min-width: 0; text-align: right; font-size: 12.5px; font-weight: 600; color: var(--color-text-muted); }
+.att-subj-toggle > summary small .is-weak { color: var(--color-danger, #d64545); }
+.att-subj-toggle > summary .cls-go { transition: transform 0.18s ease; }
+.att-subj-toggle[open] > summary .cls-go { transform: rotate(90deg); }
+.att-subj-toggle > .res-subjects { margin-top: 6px; }
 .atd-subject, .atd-times { display: flex; align-items: center; gap: 8px; min-height: 54px; margin: 0; }
 .atd-times { border-top: 1px solid var(--color-border); }
 .atd-subject > :first-child, .atd-times > label { flex: 1; font-size: 14px; font-weight: 500; color: var(--color-text-muted); }

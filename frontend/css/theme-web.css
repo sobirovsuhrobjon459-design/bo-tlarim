@@ -4235,3 +4235,87 @@ html:root:root.ds .role-card .card-icon {
 html:root:root.ds .home-list.is-mine {
   border: 1.5px solid #bfe6cc;
 }
+
+/* Muassasalar ro'yxati (bosh sahifa, «Ta'lim muassasalari»): bitta ramka emas — har biri alohida karta,
+   oralarida bo'shliq. Kompyuterda ikki ustun: ustunlar orasida ham bo'shliq */
+html:root:root.ds .home-list.is-places {
+  display: grid;
+  gap: 12px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+html:root:root.ds .home-list.is-places .home-card,
+html:root:root.ds .home-list.is-places .home-card + .home-card,
+html:root:root.ds.web-signed-in .home-list.is-places .home-card:nth-child(n) {
+  border: 1px solid var(--cm-hair);
+  border-radius: 20px;
+}
+
+html:root:root.ds .home-list.is-places .home-card,
+html:root:root.ds .home-list.is-places .home-card + .home-card {
+  background: var(--cm-paper);
+}
+
+html:root:root.ds .home-list.is-places.is-mine .home-card:nth-child(n) {
+  border: 1.5px solid #bfe6cc;
+}
+
+html:root:root.ds .home-list.is-places .home-card:hover {
+  background: #f6f9f7;
+}
+
+/* Hisob o'chirilgach: mehmon sahifasi (html.ds yo'q), shuning uchun ranglar shu yerda — umumiy ko'rinishnikidek */
+.acc-gone {
+  max-width: 440px;
+  margin: 48px auto 0;
+  padding: 32px 28px 28px;
+  border: 1px solid #e1e9e4;
+  border-radius: 24px;
+  background: #ffffff;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(11, 31, 42, 0.06);
+}
+
+.acc-gone-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  color: #0a7d3a;
+  background: #ddf5e6;
+}
+
+.acc-gone-icon .ph {
+  width: 34px;
+  height: 34px;
+}
+
+.acc-gone h2 {
+  margin: 16px 0 8px;
+  color: #0b1f2a;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.acc-gone p {
+  margin: 0 0 22px;
+  color: #55707a;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+html:root:root .acc-gone .btn {
+  width: 100%;
+  min-height: 50px;
+  border: 0;
+  border-radius: 14px;
+  color: #ffffff;
+  background: #0b1f2a;
+  box-shadow: none;
+  font-weight: 700;
+}
