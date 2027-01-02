@@ -244,12 +244,12 @@ class _OfflineView extends StatelessWidget {
 }
 
 
-// Ochilish ekrani ("Zinapoya") — saytdagi (frontend/index.html) bilan bir xil: to'q yashil fon, to'rtta
+// Ochilish ekrani ("Zinapoya") — saytdagi (frontend/index.html) bilan bir xil: to'q ko'k fon, to'rtta
 // o'sib chiquvchi pog'ona, qush ulardan sakrab yuqoriga chiqadi (qo'ngan pog'ona yashil yonadi), keyin
 // "Chittak" va shior ko'tariladi. Bu yerda yopilishda shunchaki so'nadi: ostida saytdagi xuddi shu ekran
 // turadi va u o'zi qushni uchirib yopiladi (ikkalasi uchsa, qush ikki marta uchib ketgandek ko'rinardi).
-const _splashBg = Color(0xFF033331);
-const _lime = Color(0xFF3EDC7E);
+const _splashBg = Color(0xFF0B1F2A);
+const _splashGreen = Color(0xFF00C853);
 // CSS'dagi cubic-bezier(.22,1,.36,1)
 const _outQuint = Cubic(0.22, 1, 0.36, 1);
 
@@ -338,7 +338,7 @@ class _SplashViewState extends State<_SplashView> with TickerProviderStateMixin 
                 gradient: const LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x993EDC7E), Color(0x0F00A844)],
+                  colors: [Color(0x8000C853), Color(0x0F00C853)],
                 ),
               ),
             ),
@@ -350,9 +350,9 @@ class _SplashViewState extends State<_SplashView> with TickerProviderStateMixin 
                   gradient: const LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [_lime, Color(0x2600A844)],
+                    colors: [_splashGreen, Color(0x2600C853)],
                   ),
-                  boxShadow: [BoxShadow(color: const Color(0x8C3EDC7E), blurRadius: 6 * u)],
+                  boxShadow: [BoxShadow(color: const Color(0x6600C853), blurRadius: 6 * u)],
                 ),
               ),
             ),
@@ -366,7 +366,7 @@ class _SplashViewState extends State<_SplashView> with TickerProviderStateMixin 
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final u = (size.width < 420 ? size.width : 420) / 100; // saytdagi --u
-    final glowSize = size.longestSide * 0.85;
+    final glowSize = (size.width * 1.4).clamp(0.0, 760.0); // saytdagi --g
     final titleSize = (size.width * 0.11).clamp(38.0, 52.0);
     final sloganSize = (size.width * 0.046).clamp(16.0, 20.0);
     final glow = _at(0, 1400, Curves.easeOut);
@@ -382,20 +382,13 @@ class _SplashViewState extends State<_SplashView> with TickerProviderStateMixin 
         );
 
     return Container(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, 0.05),
-          radius: 1.1,
-          colors: [Color(0xFF0A4537), Color(0xFF05362D), Color(0xFF032B27)],
-          stops: [0, 0.45, 1],
-        ),
-      ),
+      color: _splashBg,
       child: Stack(
         children: [
           // O'ng yuqori burchakdan tushayotgan yashil nur: kirishda yonadi, keyin sekin "nafas oladi"
           Positioned(
-            right: -glowSize * 0.42,
-            top: -glowSize * 0.42,
+            right: -glowSize * 0.342,
+            top: -glowSize * 0.263,
             child: AnimatedBuilder(
               animation: Listenable.merge([glow, _breathe]),
               builder: (context, _) => Opacity(
@@ -406,8 +399,9 @@ class _SplashViewState extends State<_SplashView> with TickerProviderStateMixin 
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
-                      colors: [Color(0x9400C853), Color(0x3800C853), Color(0x0000C853)],
-                      stops: [0, 0.34, 0.66],
+                      radius: 0.707, // CSS'dagi farthest-corner
+                      colors: [Color(0x5200C853), Color(0x0000C853)],
+                      stops: [0, 0.65],
                     ),
                   ),
                 ),
@@ -476,10 +470,13 @@ class _SplashViewState extends State<_SplashView> with TickerProviderStateMixin 
                 const SizedBox(height: 10),
                 rise(
                   slogan,
-                  Text(
-                    "Ilg'or ta'lim,\ntezkor natija",
+                  Text.rich(
+                    const TextSpan(
+                      text: "Ilg'or ta'lim,\n",
+                      children: [TextSpan(text: 'tezkor natija', style: TextStyle(color: _splashGreen))],
+                    ),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: _lime, fontSize: sloganSize, fontWeight: FontWeight.w700, height: 1.3),
+                    style: TextStyle(color: Colors.white, fontSize: sloganSize, fontWeight: FontWeight.w700, height: 1.3),
                   ),
                 ),
               ],
