@@ -3934,7 +3934,10 @@ function openModeSwitcher(chip, name, photoUrl) {
     pop.setAttribute("role", "dialog");
     pop.style.left = `${rect.left + window.scrollX}px`;
     pop.style.top = `${rect.bottom + window.scrollY + 8}px`;
-    pop.innerHTML = `<div class="mode-pop-head">Rejimni tanlang</div>${modeSwitcherListHtml(name, photoUrl)}`;
+    // Izoh: o'qituvchi o'quvchi qatori qayerdan chiqqanini tushunsin
+    pop.innerHTML = `<div class="mode-pop-head">Rejimni tanlang</div>
+      <p class="mode-pop-hint">${phIcon("student")}<span>Bitta akkaunt, ikki ko'rinish. O'quvchi sifatida boshqalarning testini ishlaysiz, natijangiz shu yerda saqlanadi.</span></p>
+      ${modeSwitcherListHtml(name, photoUrl)}`;
     document.body.appendChild(pop);
     const close = () => {
       pop.remove();
