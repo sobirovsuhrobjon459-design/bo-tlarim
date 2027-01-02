@@ -3627,8 +3627,64 @@ html:root:root.ds .nav-item[data-nav="create"].active .nav-icon {
     margin: 0;
   }
 
-  html.school-mode [data-school-tab="school"]:has(> .school-hero) > :is(.student-search, .student-search + .section-label, #school-quick-actions) {
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > :is(.section-label:has(+ #school-quick-actions), #school-quick-actions) {
     grid-column: 2;
+  }
+
+  /* Chap ustun: to'q karta, uning ostida qidiruv; o'ng ustun: «Tezkor amallar» */
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > .school-hero {
+    grid-row: 2 / span 2;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > .student-search {
+    grid-column: 1;
+    grid-row: 4;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > .section-label:has(+ #school-quick-actions) {
+    grid-row: 2;
+    margin-top: 0 !important;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > #school-quick-actions {
+    grid-row: 3 / span 2;
+    align-self: start;
+  }
+
+  /* Qidiruv natijalari qator balandligini o'zgartirmaydi: maydon ostida ochiladigan ro'yxat
+     (aks holda chapdagi to'q karta natijalar bilan birga cho'zilib ketadi) */
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) > .student-search {
+    position: relative;
+    z-index: 20;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) #student-search-results {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) #student-search-results.is-closed {
+    display: none;
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) #student-search-results > .student-search-list {
+    /* Kichik oyna: ~5 qator ko'rinadi, qolgani ichida aylantiriladi */
+    max-height: min(50vh, 340px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #c5d3cc transparent;
+    box-shadow: 0 16px 40px rgba(8, 30, 40, 0.16);
+  }
+
+  html.school-mode [data-school-tab="school"]:has(> .school-hero) #student-search-results > .student-search-empty {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--cm-paper, #fff);
+    box-shadow: 0 16px 40px rgba(8, 30, 40, 0.16);
   }
 
   html.school-mode [data-school-tab="school"] > #school-attention:not(:empty) {

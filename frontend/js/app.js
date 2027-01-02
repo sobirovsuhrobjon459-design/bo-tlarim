@@ -10661,9 +10661,22 @@ function wireStudentSearch() {
   };
 
   input.addEventListener("input", () => {
+    box.classList.remove("is-closed");
     clearTimeout(timer);
     timer = setTimeout(() => run().catch(() => {}), 250);
   });
+  // Kompyuterda natijalar maydon ostida ochiladi: tashqariga bosilsa yoki Esc — yopiladi, maydonga qaytilsa — ochiladi
+  input.addEventListener("focus", () => box.classList.remove("is-closed"));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") box.classList.add("is-closed");
+  });
+  if (!wireStudentSearch.outsideBound) {
+    wireStudentSearch.outsideBound = true;
+    document.addEventListener("pointerdown", (event) => {
+      const results = document.getElementById("student-search-results");
+      if (results && !event.target.closest(".student-search")) results.classList.add("is-closed");
+    });
+  }
   box.addEventListener(
     "click",
     guarded(async (event) => {
