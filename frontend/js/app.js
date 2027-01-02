@@ -35389,7 +35389,8 @@ function renderWebLogin(errorText = "") {
               <a href="#lp-how">Qanday ishlaydi</a>
               <a href="#lp-pro" data-lp-pro hidden>Chittak Pro</a>
               <button class="lp-btn lp-btn-sm lp-btn-ghost" type="button" data-pupil-login>🎒 O'quvchi</button>
-              <button class="lp-btn lp-btn-sm" type="button" data-lp-login>Kirish</button>
+              <button class="lp-btn lp-btn-sm lp-btn-ghost lp-nav-signin" type="button" data-lp-login>Kirish</button>
+              <button class="lp-btn lp-btn-sm" type="button" data-lp-login="register">Ro'yxatdan o'tish</button>
             </nav>
           </header>
           <div class="lp-hero-grid">
@@ -35400,7 +35401,7 @@ function renderWebLogin(errorText = "") {
                 Maktablar, o'quv markazlari va repetitorlar uchun: titul skaneri, onlayn testlar, natijalar tahlili va maktab boshqaruvi.
                 Skaner Android ilovada va shu saytda ishlaydi.</p>
               <div class="lp-actions">
-                <button class="lp-btn" type="button" data-lp-login>Telegramda boshlash</button>
+                <button class="lp-btn" type="button" data-lp-login="register">Telegramda boshlash</button>
                 <button class="lp-btn lp-btn-ghost" type="button" data-pupil-login>🎒 Maktab o'quvchisi</button>
                 ${IS_IOS
                   ? `<a class="lp-btn lp-btn-ghost" href="#lp-features">Imkoniyatlarni ko'rish</a>`
@@ -35485,7 +35486,7 @@ function renderWebLogin(errorText = "") {
           <div>
             <h2>Chittak bilan <em>bugun boshlang</em></h2>
             <p>Maktablar, o'quv markazlari va repetitorlar uchun to'liq platforma.<br>Telegramda oching va birinchi testni yarating.</p>
-            <button class="lp-btn" type="button" data-lp-login>Telegramda ochish</button>
+            <button class="lp-btn" type="button" data-lp-login="register">Telegramda ochish</button>
           </div>
           <div class="lp-device" aria-hidden="true">
             <div class="lp-float lp-float-a">
@@ -35572,6 +35573,7 @@ function renderWebLogin(errorText = "") {
               @chittakapp
             </a>
             <a href="tel:+998905370738">
+            <button type="button" data-lp-login="register">Ro'yxatdan o'tish</button>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg>
               +998 90 537 07 38
             </a>
@@ -35589,9 +35591,9 @@ function renderWebLogin(errorText = "") {
       </footer>
 
       <div class="lp-modal${errorText ? " is-open" : ""}" id="lp-modal">
-        <div class="web-login-card" id="web-login-card" role="dialog" aria-modal="true" aria-label="Kirish">
-          <h2>Kirish</h2>
-          <p class="subtitle">Telegram akkauntingiz bilan kiring — testlar, natijalar va tokenlar botdagi bilan bir xil bo'ladi.</p>
+        <div class="web-login-card" id="web-login-card" role="dialog" aria-modal="true" aria-labelledby="web-login-title">
+          <h2 id="web-login-title">Kirish</h2>
+          <p class="subtitle" id="web-login-lead"></p>
           <button class="btn" id="web-login-button" type="button">✈️ Telegram orqali kirish</button>
           <p class="web-login-status" id="web-login-status">${escapeHtml(errorText)}</p>
           <button class="btn btn-ghost" id="lp-modal-close" type="button">Yopish</button>
@@ -35607,6 +35609,7 @@ function renderWebLogin(errorText = "") {
   // Oyna ochiq paytda orqadagi sahifa klaviaturaga berk; yopilganda fokus bosilgan tugmaga qaytadi
   const behind = [...modal.parentElement.children].filter((element) => element !== modal);
   let opener = null;
+          <p class="web-login-hint" id="web-login-hint"></p>
   const closeModal = () => {
     modal.classList.remove("is-open");
     behind.forEach((element) => (element.inert = false));
@@ -35626,8 +35629,24 @@ function renderWebLogin(errorText = "") {
   if (errorText) openModal(null);
   document.addEventListener("keydown", function onKey(event) {
     if (!modal.isConnected) return document.removeEventListener("keydown", onKey);
+  // Ro'yxatdan o'tish alohida emas: Telegram orqali birinchi kirishda akkaunt o'zi ochiladi
+  // (confirm_app_login → remember_bot_user). Shuning uchun oyna bitta, faqat yozuvlari bosilgan tugmaga qarab almashadi
+  // Kod kiritish bosqichida karta ichi almashgan bo'ladi (startWebLogin) — unda yozuvlarga tegilmaydi
+  const setModalMode = (register) => {
+    const title = document.getElementById("web-login-title");
+    if (!title) return;
+    title.textContent = register ? "Ro'yxatdan o'tish" : "Kirish";
+    document.getElementById("web-login-lead").textContent = register
+      ? "Akkaunt Telegram orqali bir daqiqada ochiladi — parol va pochta kerak emas."
+      : "Telegram akkauntingiz bilan kiring — testlar, natijalar va tokenlar botdagi bilan bir xil bo'ladi.";
+    document.getElementById("web-login-hint").textContent = register
+      ? "Akkauntingiz bormi? Shu tugma bilan kirasiz."
+      : "Akkauntingiz yo'qmi? Birinchi kirishda u o'zi ochiladi.";
+  };
+  setModalMode(false);
     if (event.key === "Escape" && modal.classList.contains("is-open")) closeModal();
   });
+    setModalMode(button?.dataset.lpLogin === "register");
   document.querySelectorAll("[data-pupil-login]").forEach((button) => button.addEventListener("click", guarded(renderPupilEntry)));
   document.getElementById("lp-modal-close").addEventListener("click", closeModal);
   modal.addEventListener("click", (event) => {
