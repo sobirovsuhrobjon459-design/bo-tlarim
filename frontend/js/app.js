@@ -35710,6 +35710,7 @@ function renderWebSidebar(active, userName) {
       ${item("home", WEB_NAV_ICONS.home, "Bosh sahifa")}
       ${item("teacher", ROLE_ICONS.teacher, isTeacher ? "O'qituvchi paneli" : "O'qituvchi")}
       ${item("student", ROLE_ICONS.student, isTeacher ? "O'quvchi rejimi" : "O'quvchi")}
+      ${item("school-folder", ROLE_ICONS.school, "Maktab")}
       ${isAdmin ? item("admin", ROLE_ICONS.admin, "Admin") : ""}
     </nav>
     <div class="web-subnav" id="web-subnav"></div>
